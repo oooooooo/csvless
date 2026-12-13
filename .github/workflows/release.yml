@@ -98,3 +98,29 @@ jobs:
             dist/*.tar.gz
             dist/*.zip
             dist/checksums.txt
+
+      # The tap's formula builds from a tag and commit, so it has to be
+      # pointed at each new release; HOMEBREW_TAP_TOKEN can push to
+      # oooooooo/homebrew-tap, which GITHUB_TOKEN cannot.
+      - name: update the Homebrew formula
+        if: steps.tag.outputs.new_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          RELEASE_TAG: ${{ steps.tag.outputs.new_tag }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          git clone "https://x-access-token:${GH_TOKEN}@github.com/oooooooo/homebrew-tap.git" tap
+          sed -i \
+            -e "s/^\(      tag:      \)\".*\"/\1\"${RELEASE_TAG}\"/" \
+            -e "s/^\(      revision: \)\".*\"/\1\"${RELEASE_SHA}\"/" \
+            tap/Formula/csvless.rb
+          if git -C tap diff --quiet; then
+            echo "Formula/csvless.rb already points at ${RELEASE_TAG}"
+            exit 0
+          fi
+          git -C tap config user.name "github-actions[bot]"
+          git -C tap config user.email "github-actions[bot]@users.noreply.github.com"
+          git -C tap add Formula/csvless.rb
+          git -C tap commit -m "chore: release csvless ${RELEASE_TAG} [skip ci]"
+          git -C tap push origin HEAD:main
