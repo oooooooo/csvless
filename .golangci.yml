@@ -1,0 +1,18 @@
+version: "2"
+
+# Beyond the standard set (errcheck, govet, ineffassign, staticcheck,
+# unused), enable a small curated set that catches real bugs and perf
+# smells without style-war noise:
+#   gocritic    — opinionated correctness/perf diagnostics (appendAssign,
+#                 rangeValCopy-class mistakes)
+#   perfsprint  — fmt.Sprintf where a cheaper strconv equivalent exists;
+#                 this codebase cares about per-frame allocations
+#   copyloopvar — flags now-redundant loop-variable copies (Go 1.22+
+#                 changed loop semantics; the copies read as load-bearing
+#                 when they no longer are)
+linters:
+  default: standard
+  enable:
+    - gocritic
+    - perfsprint
+    - copyloopvar

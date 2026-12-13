@@ -1,0 +1,52 @@
+name: benchmark
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+
+      - name: Run benchmarks
+        run: |
+          go test -bench=. -benchmem -count=6 -run='^$' \
+            ./internal/layout/... \
+            ./internal/csvindex/... \
+            ./internal/tui/... \
+            | tee benchmark-output.txt
+
+      - name: Create gh-pages branch if missing
+        run: |
+          if [ -z "$(git ls-remote --heads origin gh-pages)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            empty_tree=$(git hash-object -t tree /dev/null)
+            commit=$(git commit-tree "$empty_tree" -m "Initialize gh-pages branch")
+            git push origin "${commit}:refs/heads/gh-pages"
+          fi
+
+      - name: Store benchmark result
+        uses: benchmark-action/github-action-benchmark@v1.22.2
+        with:
+          name: csvless Go Benchmark
+          tool: go
+          output-file-path: benchmark-output.txt
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          auto-push: true
+          benchmark-data-dir-path: dev/bench
+          alert-threshold: 150%
+          comment-on-alert: true

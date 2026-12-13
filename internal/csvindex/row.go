@@ -1,0 +1,310 @@
+package csvindex
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/csv"
+	"errors"
+	"sync"
+)
+
+// ErrMalformed is a row that isn't valid CSV: a quote inside a field that
+// doesn't start with one, something after a field's closing quote, or a
+// quote never closed. Row returns it along with the row's fields as they
+// are shown: split where a quote opens only at the start of a field, as
+// the index splits records, a quoted field decoded and any other field
+// as its bytes — so that a save can keep every byte the user didn't edit.
+// The error is a *MalformedError, which names the malformed fields.
+var ErrMalformed = errors.New("quotes out of place")
+
+// MalformedError is ErrMalformed for one row. Cols are the indexes of its
+// fields that aren't valid CSV, in increasing order: a save writes an
+// edited field as valid CSV, so the row is valid once each of them is
+// edited.
+type MalformedError struct {
+	Cols []int
+	err  error
+}
+
+func (e *MalformedError) Error() string        { return ErrMalformed.Error() + ": " + e.err.Error() }
+func (e *MalformedError) Unwrap() error        { return e.err }
+func (e *MalformedError) Is(target error) bool { return target == ErrMalformed }
+
+// fieldsReaderPool recycles the bytes.Reader + bufio.Reader pair behind
+// Fields' csv.Reader. csv.NewReader unconditionally buffers its input, so
+// a naive reader-per-call costs a fresh 4KB bufio buffer for every row —
+// and Fields is called row-by-row across whole files (WriteCSV, search
+// confirmation, the filter/sum workers), from multiple worker goroutines
+// at once, which is why this is a Pool rather than a per-File field.
+//
+// Only the buffering layer is pooled; the csv.Reader itself is rebuilt
+// per call. Reusing it would carry its internal line counter across
+// calls, silently shifting the line numbers in *csv.ParseError — which
+// reach users verbatim through the save-failure message. Rebuilding is
+// nearly free: bufio.NewReader (inside csv.NewReader) returns an existing
+// *bufio.Reader of sufficient size as-is instead of wrapping it again, so
+// the pooled buffer is what the csv.Reader ends up reading through.
+var fieldsReaderPool = sync.Pool{
+	New: func() any {
+		br := new(bytes.Reader)
+		return &fieldsReader{br: br, bufr: bufio.NewReaderSize(br, 4096)}
+	},
+}
+
+type fieldsReader struct {
+	br   *bytes.Reader
+	bufr *bufio.Reader
+}
+
+// Fields decodes the fields of a single CSV record given its byte span
+// within data, split on delimiter (',' unless overridden by -d or
+// DetectDelimiter). It re-parses only the bytes for that one record (a
+// cheap, allocation-light operation against an mmap'd slice), never the
+// whole file, so random access to any row stays O(row size) regardless of
+// file size.
+func Fields(data []byte, row Row, delimiter rune) ([]string, error) {
+	return fieldsOf(rowSpan(data, row, delimiterBytes(delimiter)), delimiter)
+}
+
+// fieldsOf is Fields of a record's bytes, span: what encoding/csv decodes,
+// or for a record it refuses, shownFields and ErrMalformed.
+func fieldsOf(span []byte, delimiter rune) ([]string, error) {
+	if len(span) == 0 {
+		return []string{}, nil
+	}
+
+	fr := fieldsReaderPool.Get().(*fieldsReader)
+	fr.br.Reset(span)
+	fr.bufr.Reset(fr.br)
+	r := csv.NewReader(fr.bufr)
+	r.Comma = delimiter
+	r.FieldsPerRecord = -1
+	record, err := r.Read()
+	fieldsReaderPool.Put(fr)
+	if parseErr := (*csv.ParseError)(nil); errors.As(err, &parseErr) {
+		fields, cols := shownFields(span, delimiter)
+		return fields, &MalformedError{Cols: cols, err: err}
+	}
+	return record, err
+}
+
+// shownFields is the fields of span, a record that isn't valid CSV, as
+// they are shown, and the indexes of the malformed ones: split as
+// File.RawFields splits a UTF-8 record, a field that is one quoted
+// section decoded as encoding/csv decodes it, any other field as its
+// bytes. A field with no quote is valid; one with a quote is valid only
+// as one quoted section.
+func shownFields(span []byte, delimiter rune) (fields []string, malformed []int) {
+	raw, _ := splitFields(span, [][]byte{delimiterBytes(delimiter)}, func(int) int { return 1 })
+	fields = make([]string, len(raw))
+	for i, field := range raw {
+		switch {
+		case len(field) > 0 && field[0] == '"' && closingQuote(field, 0) == len(field)-1:
+			field = decodeQuotedFieldBytes(field)
+		case bytes.IndexByte(field, '"') >= 0:
+			malformed = append(malformed, i)
+		}
+		fields[i] = string(field)
+	}
+	return fields, malformed
+}
+
+// splitFields splits raw, a record, into its fields' bytes, quotes
+// included, and the separators between them: a separator is any of
+// delimiters outside a quoted section, and a quoted section opens only
+// where a field starts. step(i) is the length of the character at raw[i];
+// a delimiter is looked for only where a character starts.
+func splitFields(raw []byte, delimiters [][]byte, step func(int) int) (fields, separators [][]byte) {
+	start, inQuote := 0, false
+	for i := 0; i < len(raw); {
+		switch c := raw[i]; {
+		case inQuote && c == '"' && i+1 < len(raw) && raw[i+1] == '"':
+			i += 2
+			continue
+		case c == '"' && (inQuote || i == start):
+			inQuote = !inQuote
+		case !inQuote:
+			if n := delimiterAt(raw[i:], delimiters); n > 0 {
+				fields = append(fields, raw[start:i])
+				separators = append(separators, raw[i:i+n])
+				start = i + n
+				i = start
+				continue
+			}
+		}
+		i += step(i)
+	}
+	return append(fields, raw[start:]), separators
+}
+
+// Field decodes only column col of row, without allocating or decoding
+// any of its other columns. It exists because Fields decodes every column
+// of every row just to look at one of them: extracting a sort key from a
+// wide, multi-million-row file this way makes the key extraction pass, not
+// the sort itself, the dominant cost by far. Field walks the same RFC 4180
+// quoting rules Fields (via encoding/csv) does — a field starting with a
+// quote runs to its matching closing quote, a doubled quote ("") inside
+// meaning a literal quote, everything else (commas, newlines) literal —
+// but every field except col is skipped by index arithmetic alone, with no
+// allocation.
+//
+// A row encoding/csv refuses gets the value the grid shows (see
+// ErrMalformed): a field that is one quoted section decoded, any other
+// field as its bytes, so sorting and searching see the cell as shown.
+//
+// ok is false if row has fewer than col+1 fields.
+func Field(data []byte, row Row, col int, delimiter byte) (value string, ok bool) {
+	b, ok := FieldBytes(data, row, col, delimiter)
+	if !ok {
+		return "", false
+	}
+	return string(b), true
+}
+
+// FieldBytes is Field's zero-copy sibling: same column lookup, same
+// leniency, but an unquoted field (the common case) comes back as a
+// direct sub-slice of data instead of a fresh string() copy, and a quoted
+// field with no escaped quote inside comes back as a sub-slice of its
+// quotes' interior for the same reason — only a quoted field containing a
+// doubled quote ("") pays for an allocation, to unescape it.
+//
+// The returned slice aliases data. Callers that need it to outlive data
+// changing underneath them (e.g. across a growing mmap, or past a
+// mutation) must copy it themselves; callers that only compare, search,
+// or hash it before data could change (the intended use — a search or
+// filter scan testing each field against a pattern) can use it as-is.
+func FieldBytes(data []byte, row Row, col int, delimiter byte) (value []byte, ok bool) {
+	return fieldBytesOf(rowSpan(data, row, []byte{delimiter}), col, delimiter)
+}
+
+// fieldBytesOf is FieldBytes of a record's bytes, span.
+func fieldBytesOf(span []byte, col int, delimiter byte) (value []byte, ok bool) {
+	if col < 0 || len(span) == 0 {
+		return nil, false
+	}
+
+	i := 0
+	for field := 0; ; field++ {
+		end, quoted := fieldEnd(span, i, delimiter)
+		if field == col {
+			if quoted {
+				return decodeQuotedFieldBytes(span[i:end]), true
+			}
+			return span[i:end], true
+		}
+		if end >= len(span) {
+			return nil, false
+		}
+		i = end + 1 // skip the delimiter
+	}
+}
+
+// FieldsFunc calls yield with the zero-copy bytes of every field of row,
+// in column order, stopping early if yield returns false. It exists for a
+// search or filter scan that wants to test each field against a pattern
+// without Fields' cost: Fields decodes every column into a fresh []string
+// (encoding/csv.Reader's own buffering plus one allocation per field)
+// even when the scan only needs to know whether any field matches and
+// stops at the first hit. FieldsFunc walks the same lenient, RFC-4180-ish
+// rules Field/FieldBytes do (see Field's doc), materializing a
+// field's bytes (an allocation, only for a quoted field with an escaped
+// quote inside) exactly once per field actually visited, and none past
+// wherever yield returns false.
+//
+// Like FieldBytes, each value given to yield aliases data and is only
+// valid until yield returns.
+func FieldsFunc(data []byte, row Row, delimiter byte, yield func(col int, value []byte) bool) {
+	fieldsFuncOf(rowSpan(data, row, []byte{delimiter}), delimiter, yield)
+}
+
+// fieldsFuncOf is FieldsFunc of a record's bytes, span.
+func fieldsFuncOf(span []byte, delimiter byte, yield func(col int, value []byte) bool) {
+	if len(span) == 0 {
+		return
+	}
+
+	i := 0
+	for col := 0; ; col++ {
+		end, quoted := fieldEnd(span, i, delimiter)
+		value := span[i:end]
+		if quoted {
+			value = decodeQuotedFieldBytes(value)
+		}
+		if !yield(col, value) {
+			return
+		}
+		if end >= len(span) {
+			return
+		}
+		i = end + 1 // skip the delimiter
+	}
+}
+
+// fieldEnd returns the index into span of the delimiter ending the field
+// starting at i, or len(span) if it's the record's last field, and
+// whether the field is one quoted section: a quote at i, its closing
+// quote (a doubled quote "" inside is a quote, not the end), and the
+// delimiter or the record's end right after it. A field with a quote
+// never closed, or with text after its closing quote, isn't, and ends at
+// the next delimiter after its closing quote, if it has one.
+func fieldEnd(span []byte, i int, delimiter byte) (end int, quoted bool) {
+	from := i
+	if i < len(span) && span[i] == '"' {
+		closing := closingQuote(span, i)
+		if closing < 0 {
+			return len(span), false
+		}
+		from = closing + 1
+		if from == len(span) || span[from] == delimiter {
+			return from, true
+		}
+	}
+	if j := bytes.IndexByte(span[from:], delimiter); j >= 0 {
+		return from + j, false
+	}
+	return len(span), false
+}
+
+// QuoteNeverClosed reports whether field, a field's bytes as
+// File.RawFields gives them, opens a quote and never closes it.
+func QuoteNeverClosed(field []byte) bool {
+	return len(field) > 0 && field[0] == '"' && closingQuote(field, 0) < 0
+}
+
+// closingQuote returns the index into span of the quote closing the
+// quoted section that opens at i (span[i] == '"'), a doubled quote ("")
+// inside being a quote, not its end; -1 if it is never closed.
+func closingQuote(span []byte, i int) int {
+	for j := i + 1; j < len(span); j++ {
+		k := bytes.IndexByte(span[j:], '"')
+		if k < 0 {
+			return -1
+		}
+		j += k
+		if j+1 < len(span) && span[j+1] == '"' {
+			j++
+			continue
+		}
+		return j
+	}
+	return -1
+}
+
+// decodeQuotedFieldBytes unwraps a quoted field's surrounding quotes and
+// unescapes any doubled quotes within, and turns a CRLF into LF, as
+// encoding/csv does inside quotes too, so the field reads as the grid
+// shows it. raw must be one quoted section, its opening and closing
+// quote included, as fieldEnd reports it.
+//
+// The common case (no escaped quote or CR inside) returns a sub-slice of
+// raw itself rather than a copy: only those force an allocation.
+func decodeQuotedFieldBytes(raw []byte) []byte {
+	inner := raw[1 : len(raw)-1]
+	if bytes.IndexByte(inner, '"') >= 0 {
+		inner = bytes.ReplaceAll(inner, []byte(`""`), []byte(`"`))
+	}
+	if bytes.IndexByte(inner, '\r') >= 0 {
+		inner = bytes.ReplaceAll(inner, []byte("\r\n"), []byte("\n"))
+	}
+	return inner
+}

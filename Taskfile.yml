@@ -1,0 +1,94 @@
+version: '3'
+
+vars:
+  BINARY: csvless
+  CMD: ./cmd/csvless
+  BENCH_PKGS: ./internal/layout/... ./internal/csvindex/... ./internal/tui/...
+  BENCH_FLAGS: "-bench=. -benchmem -count=10 -run='^$'"
+
+tasks:
+  default:
+    desc: Build the binary
+    cmds:
+      - task: build
+
+  # CGO_ENABLED is assigned inline rather than via an `env:` block: `env:`
+  # only supplies a default, so an ambient CGO_ENABLED=1 in the caller's
+  # shell silently wins and yields a cgo binary. This project is pure Go by
+  # requirement (see AGENTS.md), so the setting has to be forced.
+  build:
+    desc: Build the csvless binary into ./{{.BINARY}}
+    cmds:
+      - CGO_ENABLED=0 go build -o {{.BINARY}} {{.CMD}}
+
+  install:
+    desc: Install csvless into $(go env GOPATH)/bin
+    cmds:
+      - CGO_ENABLED=0 go install {{.CMD}}
+
+  run:
+    desc: Build and run, e.g. `task run -- -d ';' test.csv`
+    deps: [build]
+    cmds:
+      - ./{{.BINARY}} {{.CLI_ARGS}}
+
+  test:
+    desc: Run all tests
+    cmds:
+      - go test ./...
+
+  vet:
+    desc: Run go vet
+    cmds:
+      - go vet ./...
+
+  fmt:
+    desc: Fail if any file needs gofmt
+    cmds:
+      # gofmt -l exits 0 whether or not it lists anything, so the non-empty
+      # check is what actually fails the task.
+      - |
+        unformatted=$(gofmt -l .)
+        if [ -n "$unformatted" ]; then
+          echo "gofmt needed on:"; echo "$unformatted"; exit 1
+        fi
+
+  lint:
+    desc: Run golangci-lint
+    cmds:
+      - golangci-lint run ./...
+
+  check:
+    desc: Run fmt, vet, test and lint
+    # cmds rather than deps: deps run in parallel, and these should run in
+    # order and stop at the first failure, as they did under make.
+    cmds:
+      - task: fmt
+      - task: vet
+      - task: test
+      - task: lint
+
+  bench:
+    desc: Run benchmarks
+    cmds:
+      - go test {{.BENCH_PKGS}} {{.BENCH_FLAGS}}
+
+  bench-compare:
+    desc: Compare benchmarks against origin/main (override with `task bench-compare BASE=main`)
+    cmds:
+      - ./scripts/bench-compare-main.sh {{.BASE | default "origin/main"}}
+
+  pgo-refresh:
+    desc: Regenerate cmd/csvless/default.pgo from current benchmarks and report the before/after delta (see docs/pgo.md)
+    cmds:
+      - ./scripts/pgo-refresh.sh
+
+  clean:
+    desc: Remove the built binary
+    cmds:
+      - rm -f {{.BINARY}}
+
+  uninstall:
+    desc: Remove the installed binary from $(go env GOPATH)/bin
+    cmds:
+      - rm -f $(go env GOPATH)/bin/{{.BINARY}}

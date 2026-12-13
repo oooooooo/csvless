@@ -1,0 +1,7 @@
+.DS_Store
+/csvless
+/testdata/demo-taxi.csv
+__pycache__/
+testdata/*.csv
+testdata/*.CSV
+testdata/*.xlsx
