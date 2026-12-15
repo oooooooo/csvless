@@ -18,8 +18,8 @@ import (
 // line is blank, with -header=true, -header=false, and its header
 // detected, as runFile does. The program died of a panic drawing the
 // first screen; now it shows one column, "col 1", and the footer counts
-// the rows below the header (a file of the header alone counts one too,
-// #117). G takes the cursor to the last row; l, then $, keep it on the
+// the rows below the header (a file of the header alone has none, and
+// names no cell: "0/0:1"). G takes the cursor to the last row; l, then $, keep it on the
 // one column while k and j move it a row; and "q" quits.
 func TestProgram_ShowsAFileOfBlankLines(t *testing.T) {
 	for _, c := range []struct {
@@ -32,7 +32,7 @@ func TestProgram_ShowsAFileOfBlankLines(t *testing.T) {
 		{"\n\n\n", false, false, "1/3:1 A1 All", "3/3:1 A3", "2/3:1 A2"},
 		{"\n\n\n", false, true, "1/2:1 A2 All", "2/2:1 A3", "1/2:1 A2"},
 		{"\n\n\n", true, true, "1/3:1 A1 All", "3/3:1 A3", "2/3:1 A2"},
-		{"\n", false, true, "1/1:1 A2 All", "", ""},
+		{"\n", false, true, "0/0:1 All", "", ""},
 	} {
 		content := c.content
 		t.Run(fmt.Sprintf("%q/noHeader=%v,set=%v", content, c.noHeader, c.headerSet), func(t *testing.T) {

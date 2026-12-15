@@ -48,20 +48,24 @@ func assertFooter(t *testing.T, view, place string) {
 // with row 0 as the header and as data. Drawing it panicked: no row has a
 // field, so the grid had no column. Now it has one, "col 1", and the
 // footer counts the rows below the header; a file of the header alone
-// counts one row too (#117).
+// has none and names no cell.
 func TestView_FileOfBlankLinesShowsOneColumn(t *testing.T) {
 	for _, content := range blankFiles {
 		for _, noHeader := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%q/noHeader=%v", content, noHeader), func(t *testing.T) {
 				m := newTestModel(t, content)
-				rows, cell := max(strings.Count(content, "\n")-1, 1), "A2"
+				rows, cell := strings.Count(content, "\n")-1, "A2"
 				if noHeader {
 					m = newTestModelNoHeader(t, content)
 					rows, cell = strings.Count(content, "\n"), "A1"
 				}
+				place := fmt.Sprintf("1/%d:1 %s", rows, cell)
+				if rows == 0 {
+					place = "0/0:1"
+				}
 				view := viewText(t, m)
 				assertOneColumn(t, view)
-				assertFooter(t, view, fmt.Sprintf("1/%d:1 %s", rows, cell))
+				assertFooter(t, view, place)
 			})
 		}
 	}

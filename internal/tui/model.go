@@ -1311,6 +1311,75 @@ func (m *Model) gridWidth() int {
 // dataRow maps a display position (what the cursor and viewport track) to
 // the underlying data row index (0-based, excluding the header), applying
 // any active filter/sort (see rowOrder).
+// refuseWithoutDataRow says why and reports true when the grid has no data
+// row for the cursor to be on: a file of a header alone, or a filter that
+// matches nothing. A cell operation must stop then. dataRow(0) would hand
+// it a row that isn't on screen: past the file's end, where an edit was
+// dropped by the save that reported it saved, or under a filter the
+// file's first row. An error, so S's profile line shows it too.
+func (m *Model) refuseWithoutDataRow() bool {
+	why := m.noDataRowReason()
+	if why == "" {
+		return false
+	}
+	m.setStatus(statusError, "%s", why)
+	return true
+}
+
+// The reasons refuseWithoutDataRow gives.
+const (
+	noRowsMatch   = "no rows match the filter"
+	noDataRowsYet = "no data rows yet"
+	noDataRows    = "no data rows"
+)
+
+// noDataRowReason says why the grid has no data row, or "" when it has one.
+func (m *Model) noDataRowReason() string {
+	return noDataRowReasonFor(m.dataRowCount(), m.order.filter != nil, m.file.Indexed(), m.file.IndexErr())
+}
+
+// noDataRowReasonFor is noDataRowReason over its inputs: rows shown,
+// whether a filter is on, and the file's indexing state. Indexing that
+// failed stays unfinished, but no row is coming: that is not "yet".
+func noDataRowReasonFor(rows int, filtered, indexed bool, indexErr error) string {
+	switch {
+	case rows > 0:
+		return ""
+	case filtered:
+		return noRowsMatch
+	case !indexed && indexErr == nil:
+		return noDataRowsYet
+	default:
+		return noDataRows
+	}
+}
+
+// dropStaleRefusal clears a refusal on screen whose reason no longer
+// holds: rows arrived, loading ended, or the filter changed.
+func (m *Model) dropStaleRefusal() {
+	if why := m.noDataRowReason(); m.statusMsg != why {
+		for _, r := range []string{noRowsMatch, noDataRowsYet, noDataRows} {
+			m.endBusyNotice(r)
+		}
+	}
+}
+
+// leaveEmptyExpandedView closes V once the grid has no row left: it shows
+// the cursor's cell, and it would show one the grid doesn't have. The
+// refusal says why, unless an error is already on screen (a save that
+// failed meanwhile): that one stays, as it can't be seen again.
+func (m *Model) leaveEmptyExpandedView() {
+	why := m.noDataRowReason()
+	if m.mode != modeExpandedCell || why == "" {
+		return
+	}
+	m.mode = modeNormal
+	if m.statusKind == statusError && m.statusMsg != "" {
+		return
+	}
+	m.setStatus(statusError, "%s", why)
+}
+
 func (m *Model) dataRow(displayPos int) int {
 	n := m.dataRowCount()
 	if displayPos < 0 || displayPos >= n {
@@ -1553,6 +1622,10 @@ func (m *Model) resetView() {
 	m.malformedRows = 0
 	m.indexingDone = m.file.Indexed()
 	m.indexErrReported = false
+	// Again now the old file's filter is gone: resetSortAndCursor saw
+	// the new rows through it.
+	m.dropStaleRefusal()
+	m.leaveEmptyExpandedView()
 }
 
 // rowsChanged marks a change of which rows are on screen (see viewGen). Jobs
@@ -1581,6 +1654,8 @@ func (m *Model) resetSortAndCursor() {
 	m.sortCol = -1
 	m.sortDir = sortview.None
 	m.row, m.viewportTop = 0, 0
+	m.dropStaleRefusal()
+	m.leaveEmptyExpandedView()
 }
 
 type sortResultMsg struct {
@@ -1656,6 +1731,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tickMsg:
 		m.indexingDone = m.file.Indexed()
+		m.dropStaleRefusal()
 
 		if err := m.file.IndexErr(); err != nil && !m.indexErrReported {
 			m.indexErrReported = true
@@ -2081,6 +2157,9 @@ func (m *Model) dispatchAction(action keymap.Action, count string) tea.Cmd {
 	case keymap.LineEnd:
 		m.col = m.maxCol()
 	case keymap.ExpandCell:
+		if m.refuseWithoutDataRow() {
+			break
+		}
 		m.mode = modeExpandedCell
 		m.expandedScroll = 0
 	case keymap.Help:
@@ -2318,6 +2397,12 @@ var clipboardWrite = clipboard.WriteAll
 // cellValue — same resolution V's full-cell view and v's editor use) to
 // the system clipboard.
 func (m *Model) copyCellToClipboard() {
+	if m.refuseWithoutDataRow() {
+		// The latest y wins, a refused one too: an older y still
+		// waiting for its formula must not copy after this.
+		m.previewWaiting = slices.DeleteFunc(m.previewWaiting, func(a waitingAction) bool { return a.copy })
+		return
+	}
 	m.copyCell(m.dataRow(m.row), m.col)
 }
 
@@ -2360,6 +2445,9 @@ var clipboardRead = clipboard.ReadAll
 // edit is, so it shouldn't behave differently just because the new value
 // came from the clipboard instead of a text editor.
 func (m *Model) pasteFromClipboard() tea.Cmd {
+	if m.refuseWithoutDataRow() {
+		return nil
+	}
 	value, err := clipboardRead()
 	if err != nil {
 		m.setStatus(statusError, "paste failed: %v", err)
@@ -2391,6 +2479,9 @@ func (m *Model) pasteFromClipboard() tea.Cmd {
 // edit being undone, leaving the undo unsaved would make the screen and the
 // file disagree about the cell's value.
 func (m *Model) undoCell() tea.Cmd {
+	if m.refuseWithoutDataRow() {
+		return nil
+	}
 	dr := m.dataRow(m.row)
 	if !m.overlay.Delete(dr, m.col) {
 		m.setStatus(statusNeutral, "no edit to undo in this cell")
@@ -2522,6 +2613,9 @@ func readEditTempFile(path, original string) (string, error) {
 // (see editorFinishedMsg's own no-op guard, and Workbook.Save's doc on
 // writing a leading "=" back as a live formula rather than literal text).
 func (m *Model) startExternalEdit() tea.Cmd {
+	if m.refuseWithoutDataRow() {
+		return nil
+	}
 	dr := m.dataRow(m.row)
 	col := m.col
 	// A cell cut off the file would open empty, and saving it would
@@ -5765,6 +5859,11 @@ func (m *Model) footerPosition() string {
 	progress := ""
 	if !m.file.Indexed() {
 		progress = "+"
+	}
+	// With no data row there is no cell to name: "1/1" and a reference
+	// would point at a row the grid doesn't have.
+	if m.dataRowCount() == 0 {
+		return fmt.Sprintf("0/0%s:%d", progress, m.col+1)
 	}
 	pos := fmt.Sprintf("%d/%d%s:%d", m.row+1, m.maxRow()+1, progress, m.col+1)
 	if ref := m.excelCellRef(); ref != "" {
