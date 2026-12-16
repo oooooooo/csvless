@@ -728,7 +728,7 @@ func (f *File) FieldAt(i, col int) (value string, ok bool) {
 		return "", false
 	}
 	defer endGuard(f, guard(), &ok, false)
-	b, ok := fieldBytesOf(span, col, byte(f.delimiter))
+	b, ok := fieldBytesOf(span, col, delimiterBytes(f.delimiter))
 	return string(b), ok
 }
 
@@ -999,7 +999,7 @@ func (f *File) FieldsFunc(i int, yield func(col int, value []byte) bool) (ok boo
 		return false
 	}
 	defer endGuard(f, guard(), &ok, false)
-	fieldsFuncOf(span, byte(f.delimiter), yield)
+	fieldsFuncOf(span, delimiterBytes(f.delimiter), yield)
 	return true
 }
 
