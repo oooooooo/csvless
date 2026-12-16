@@ -153,7 +153,7 @@ func splitFields(raw []byte, delimiters [][]byte, step func(int) int) (fields, s
 // field as its bytes, so sorting and searching see the cell as shown.
 //
 // ok is false if row has fewer than col+1 fields.
-func Field(data []byte, row Row, col int, delimiter byte) (value string, ok bool) {
+func Field(data []byte, row Row, col int, delimiter rune) (value string, ok bool) {
 	b, ok := FieldBytes(data, row, col, delimiter)
 	if !ok {
 		return "", false
@@ -173,12 +173,14 @@ func Field(data []byte, row Row, col int, delimiter byte) (value string, ok bool
 // mutation) must copy it themselves; callers that only compare, search,
 // or hash it before data could change (the intended use — a search or
 // filter scan testing each field against a pattern) can use it as-is.
-func FieldBytes(data []byte, row Row, col int, delimiter byte) (value []byte, ok bool) {
-	return fieldBytesOf(rowSpan(data, row, []byte{delimiter}), col, delimiter)
+func FieldBytes(data []byte, row Row, col int, delimiter rune) (value []byte, ok bool) {
+	d := delimiterBytes(delimiter)
+	return fieldBytesOf(rowSpan(data, row, d), col, d)
 }
 
-// fieldBytesOf is FieldBytes of a record's bytes, span.
-func fieldBytesOf(span []byte, col int, delimiter byte) (value []byte, ok bool) {
+// fieldBytesOf is FieldBytes of a record's bytes, span, with delimiter
+// as its bytes in span's encoding (delimiterBytes).
+func fieldBytesOf(span []byte, col int, delimiter []byte) (value []byte, ok bool) {
 	if col < 0 || len(span) == 0 {
 		return nil, false
 	}
@@ -195,7 +197,7 @@ func fieldBytesOf(span []byte, col int, delimiter byte) (value []byte, ok bool) 
 		if end >= len(span) {
 			return nil, false
 		}
-		i = end + 1 // skip the delimiter
+		i = end + len(delimiter)
 	}
 }
 
@@ -213,12 +215,14 @@ func fieldBytesOf(span []byte, col int, delimiter byte) (value []byte, ok bool) 
 //
 // Like FieldBytes, each value given to yield aliases data and is only
 // valid until yield returns.
-func FieldsFunc(data []byte, row Row, delimiter byte, yield func(col int, value []byte) bool) {
-	fieldsFuncOf(rowSpan(data, row, []byte{delimiter}), delimiter, yield)
+func FieldsFunc(data []byte, row Row, delimiter rune, yield func(col int, value []byte) bool) {
+	d := delimiterBytes(delimiter)
+	fieldsFuncOf(rowSpan(data, row, d), d, yield)
 }
 
-// fieldsFuncOf is FieldsFunc of a record's bytes, span.
-func fieldsFuncOf(span []byte, delimiter byte, yield func(col int, value []byte) bool) {
+// fieldsFuncOf is FieldsFunc of a record's bytes, span, with delimiter
+// as its bytes in span's encoding (delimiterBytes).
+func fieldsFuncOf(span []byte, delimiter []byte, yield func(col int, value []byte) bool) {
 	if len(span) == 0 {
 		return
 	}
@@ -236,7 +240,7 @@ func fieldsFuncOf(span []byte, delimiter byte, yield func(col int, value []byte)
 		if end >= len(span) {
 			return
 		}
-		i = end + 1 // skip the delimiter
+		i = end + len(delimiter)
 	}
 }
 
@@ -247,7 +251,13 @@ func fieldsFuncOf(span []byte, delimiter byte, yield func(col int, value []byte)
 // delimiter or the record's end right after it. A field with a quote
 // never closed, or with text after its closing quote, isn't, and ends at
 // the next delimiter after its closing quote, if it has one.
-func fieldEnd(span []byte, i int, delimiter byte) (end int, quoted bool) {
+//
+// delimiter is the character's whole encoding (delimiterBytes), so one of
+// more than one byte ("、" is E3 80 81) splits a record where
+// encoding/csv, and so the grid, splits it: encoding/csv looks for a
+// delimiter it accepts with bytes.IndexRune, which matches those same
+// bytes.
+func fieldEnd(span []byte, i int, delimiter []byte) (end int, quoted bool) {
 	from := i
 	if i < len(span) && span[i] == '"' {
 		closing := closingQuote(span, i)
@@ -255,11 +265,21 @@ func fieldEnd(span []byte, i int, delimiter byte) (end int, quoted bool) {
 			return len(span), false
 		}
 		from = closing + 1
-		if from == len(span) || span[from] == delimiter {
+		if from == len(span) || bytes.HasPrefix(span[from:], delimiter) {
 			return from, true
 		}
 	}
-	if j := bytes.IndexByte(span[from:], delimiter); j >= 0 {
+	// A one-byte delimiter (the common case) is looked for with IndexByte
+	// directly: a sort or search comes here for every field of every row,
+	// and going through bytes.Index made a lookup in a wide row of short
+	// fields a few percent slower.
+	var j int
+	if len(delimiter) == 1 {
+		j = bytes.IndexByte(span[from:], delimiter[0])
+	} else {
+		j = bytes.Index(span[from:], delimiter)
+	}
+	if j >= 0 {
 		return from + j, false
 	}
 	return len(span), false
