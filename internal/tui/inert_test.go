@@ -11,13 +11,13 @@ import (
 	"github.com/oooooooo/csvless/internal/fileset"
 )
 
-// conceal and clip are terminal commands planted in file contents and
+// conceal and osc52 are terminal commands planted in file contents and
 // names: SGR 8 hides the text after it, OSC 52 sets the clipboard.
 // csvless's own styling uses neither, so finding them in a frame means
 // file text reached the terminal as commands.
 const (
 	conceal = "\x1b[8mHIDDEN\x1b[0m"
-	clip    = "\x1b]52;c;Zm9v\x07"
+	osc52   = "\x1b]52;c;Zm9v\x07"
 )
 
 func checkInert(t *testing.T, where, frame string) {
@@ -35,7 +35,7 @@ func checkInert(t *testing.T, where, frame string) {
 // even that, so an ESC sequence in a file was obeyed by the terminal.
 func TestView_FileTextNeverReachesTheTerminalAsCommands(t *testing.T) {
 	t.Run("grid and header", func(t *testing.T) {
-		m := newTestModel(t, clip+",b\n"+conceal+",x\n")
+		m := newTestModel(t, osc52+",b\n"+conceal+",x\n")
 		checkInert(t, "grid", m.View().Content)
 	})
 	t.Run("expanded cell", func(t *testing.T) {
@@ -44,7 +44,7 @@ func TestView_FileTextNeverReachesTheTerminalAsCommands(t *testing.T) {
 		checkInert(t, "V", m.View().Content)
 	})
 	t.Run("file name in the footer and help", func(t *testing.T) {
-		m := New("a"+conceal+clip+".csv", "a.csv", openTestFile(t, "a\n1\n"), true, false, false, false)
+		m := New("a"+conceal+osc52+".csv", "a.csv", openTestFile(t, "a\n1\n"), true, false, false, false)
 		m.width, m.height = 120, 10
 		checkInert(t, "footer", m.View().Content)
 		m.Update(key("H"))
@@ -52,7 +52,7 @@ func TestView_FileTextNeverReachesTheTerminalAsCommands(t *testing.T) {
 	})
 	t.Run("status message", func(t *testing.T) {
 		m := newTestModel(t, "a\n1\n")
-		m.setStatus(statusError, "save failed: open %s: permission denied", "x"+conceal+clip)
+		m.setStatus(statusError, "save failed: open %s: permission denied", "x"+conceal+osc52)
 		checkInert(t, "status", m.View().Content)
 	})
 	t.Run("most frequent value in help", func(t *testing.T) {
@@ -65,7 +65,7 @@ func TestView_FileTextNeverReachesTheTerminalAsCommands(t *testing.T) {
 	})
 	t.Run("file names as sheets", func(t *testing.T) {
 		t.Chdir(t.TempDir())
-		paths := []string{"one" + conceal + ".csv", "two" + clip + ".csv"}
+		paths := []string{"one" + conceal + ".csv", "two" + osc52 + ".csv"}
 		for _, p := range paths {
 			if err := os.WriteFile(p, []byte("a\n1\n"), 0o644); err != nil {
 				t.Skipf("this file system refuses the name: %v", err)
@@ -109,7 +109,7 @@ func TestView_FileTextNeverReachesTheTerminalAsCommands(t *testing.T) {
 		m := newTestStdinModel(t, "a\n1\n")
 		m.width = 400
 		dir := t.TempDir()
-		target := filepath.Join(dir, "t"+conceal+clip+".csv")
+		target := filepath.Join(dir, "t"+conceal+osc52+".csv")
 		if err := os.WriteFile(target, []byte("old\n"), 0o644); err != nil {
 			t.Skipf("a file name with control characters: %v", err)
 		}
@@ -125,11 +125,11 @@ func TestView_FileTextNeverReachesTheTerminalAsCommands(t *testing.T) {
 		checkInert(t, "overwrite question", frame)
 	})
 	t.Run("changed-on-disk question", func(t *testing.T) {
-		probe := filepath.Join(t.TempDir(), "c"+conceal+clip+".csv")
+		probe := filepath.Join(t.TempDir(), "c"+conceal+osc52+".csv")
 		if err := os.WriteFile(probe, []byte("h\n"), 0o644); err != nil {
 			t.Skipf("a file name with control characters: %v", err)
 		}
-		path, m := newTestModelAt(t, "c"+conceal+clip+".csv", "h\na\nb\n")
+		path, m := newTestModelAt(t, "c"+conceal+osc52+".csv", "h\na\nb\n")
 		replaceFile(t, path, "h\nOTHER\nb\n")
 		_, save := m.Update(editorFinishedMsg{row: 1, col: 0, original: "b", value: "EDIT"})
 		runCmd(t, m, save)

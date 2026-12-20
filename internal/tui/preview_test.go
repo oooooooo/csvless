@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -79,7 +80,7 @@ func TestPreview_ResultForOlderEditsIsNotShown(t *testing.T) {
 func TestPreview_CopyWaitsForTheResult(t *testing.T) {
 	var copied []string
 	old := clipboardWrite
-	clipboardWrite = func(text string) error {
+	clipboardWrite = func(_ context.Context, text string) error {
 		copied = append(copied, text)
 		return nil
 	}
@@ -93,7 +94,7 @@ func TestPreview_CopyWaitsForTheResult(t *testing.T) {
 		t.Fatalf("copied %q before the formula was calculated", copied)
 	}
 	m.row = 0 // moving on does not change which cell is copied
-	settlePreview(t, m)
+	runClipboardCmd(t, m, settlePreview(t, m))
 	if len(copied) != 1 || copied[0] != "1099" {
 		t.Errorf("copied %q, want [1099]", copied)
 	}
@@ -207,7 +208,7 @@ func TestPreview_ResultsArriveThroughTheProgramsCommands(t *testing.T) {
 func TestPreview_LatestCopyWins(t *testing.T) {
 	var copied []string
 	old := clipboardWrite
-	clipboardWrite = func(text string) error {
+	clipboardWrite = func(_ context.Context, text string) error {
 		copied = append(copied, text)
 		return nil
 	}
@@ -218,7 +219,7 @@ func TestPreview_LatestCopyWins(t *testing.T) {
 	m.row, m.col = 1, 1
 	m.copyCellToClipboard() // waits
 	m.row = 0
-	m.copyCellToClipboard() // B1, copied at once
+	runClipboardCmd(t, m, m.copyCellToClipboard()) // B1, copied at once
 	settlePreview(t, m)
 	if len(copied) != 1 || copied[0] != "100" {
 		t.Errorf("clipboard writes = %q, want only [100]", copied)

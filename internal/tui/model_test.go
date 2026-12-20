@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"encoding/csv"
 	"errors"
 	"fmt"
@@ -341,13 +342,13 @@ func TestCopyCellToClipboard(t *testing.T) {
 
 	var wrote string
 	old := clipboardWrite
-	clipboardWrite = func(text string) error {
+	clipboardWrite = func(_ context.Context, text string) error {
 		wrote = text
 		return nil
 	}
 	defer func() { clipboardWrite = old }()
 
-	m.handleKey(key("y"))
+	pressClipboardKey(t, m, "y")
 
 	if wrote != "2" {
 		t.Errorf("clipboard got %q, want %q", wrote, "2")
@@ -362,10 +363,10 @@ func TestCopyCellToClipboard_WriteErrorSetsStatusMsg(t *testing.T) {
 	m.row, m.col = 0, 0
 
 	old := clipboardWrite
-	clipboardWrite = func(text string) error { return errors.New("no clipboard backend") }
+	clipboardWrite = func(_ context.Context, text string) error { return errors.New("no clipboard backend") }
 	defer func() { clipboardWrite = old }()
 
-	m.handleKey(key("y"))
+	pressClipboardKey(t, m, "y")
 
 	if m.statusMsg != "copy failed: no clipboard backend" {
 		t.Errorf("statusMsg = %q, want a copy-failed message", m.statusMsg)
@@ -379,10 +380,10 @@ func TestPasteFromClipboard(t *testing.T) {
 	m.row, m.col = 0, 1
 
 	old := clipboardRead
-	clipboardRead = func() (string, error) { return "pasted-value", nil }
+	clipboardRead = func(context.Context) (string, error) { return "pasted-value", nil }
 	defer func() { clipboardRead = old }()
 
-	m.handleKey(key("p"))
+	pressClipboardKey(t, m, "p")
 
 	if got, ok := m.cellValue(0, 1); !ok || got != "pasted-value" {
 		t.Errorf("cellValue(0,1) = %q, %v, want %q, true", got, ok, "pasted-value")
@@ -400,10 +401,10 @@ func TestPasteFromClipboard_ReadErrorSetsStatusMsgAndLeavesCellUnchanged(t *test
 	m.row, m.col = 0, 0
 
 	old := clipboardRead
-	clipboardRead = func() (string, error) { return "", errors.New("no clipboard backend") }
+	clipboardRead = func(context.Context) (string, error) { return "", errors.New("no clipboard backend") }
 	defer func() { clipboardRead = old }()
 
-	m.handleKey(key("p"))
+	pressClipboardKey(t, m, "p")
 
 	if m.statusMsg != "paste failed: no clipboard backend" {
 		t.Errorf("statusMsg = %q, want a paste-failed message", m.statusMsg)
@@ -425,10 +426,10 @@ func TestPasteFromClipboard_AutosavesWithDefaultPath(t *testing.T) {
 	m.row, m.col = 0, 1
 
 	old := clipboardRead
-	clipboardRead = func() (string, error) { return "99", nil }
+	clipboardRead = func(context.Context) (string, error) { return "99", nil }
 	defer func() { clipboardRead = old }()
 
-	_, cmd := m.handleKey(key("p"))
+	cmd := pressClipboardKey(t, m, "p")
 	if cmd == nil {
 		t.Fatal("expected a save Cmd from a paste with a default save path")
 	}
@@ -4561,13 +4562,13 @@ func TestCopyCell_KeepsRawHalfwidthKana(t *testing.T) {
 
 	var wrote string
 	old := clipboardWrite
-	clipboardWrite = func(text string) error {
+	clipboardWrite = func(_ context.Context, text string) error {
 		wrote = text
 		return nil
 	}
 	defer func() { clipboardWrite = old }()
 
-	m.handleKey(key("y"))
+	pressClipboardKey(t, m, "y")
 	if wrote != "ｽｶﾞｻﾄ" {
 		t.Errorf("clipboard got %q, want the file's raw ｽｶﾞｻﾄ", wrote)
 	}

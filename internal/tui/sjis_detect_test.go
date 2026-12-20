@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"os"
 	"strings"
 	"testing"
@@ -99,10 +100,10 @@ func TestSave_LateShiftJISRefusesAPaste(t *testing.T) {
 	writeSJIS(t, "t.csv", sjisLate)
 	m := newTestModelOpening(t, "t.csv")
 	old := clipboardRead
-	clipboardRead = func() (string, error) { return "大阪", nil }
+	clipboardRead = func(context.Context) (string, error) { return "大阪", nil }
 	t.Cleanup(func() { clipboardRead = old })
 	m.row, m.col = 0, 1
-	_, cmd := m.handleKey(key("p"))
+	cmd := pressClipboardKey(t, m, "p")
 	if cmd == nil {
 		t.Fatalf("the paste started no autosave: %s", m.statusMsg)
 	}

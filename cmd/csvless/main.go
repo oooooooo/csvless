@@ -557,7 +557,15 @@ func sampleRows(file *csvindex.File, n int) [][]string {
 // every run* variant shares, kept in one place so a future program-level
 // option (a tea.ProgramOption, say) can't be added to one entry path and
 // forgotten in the others.
+//
+// A SIGHUP (the terminal closed) is handed to Bubble Tea as the SIGTERM it
+// quits on (see quitOnHangup), so that Close runs: SIGHUP's default action
+// ended csvless before it, and a clipboard helper still running, in a
+// session of its own the hangup does not reach, ran on.
 func runProgram(model *tui.Model) error {
+	stop := quitOnHangup()
+	defer stop()
+	defer model.Close()
 	_, err := newProgram(model).Run()
 	return err
 }

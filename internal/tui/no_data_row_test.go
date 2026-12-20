@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"os"
 	"strings"
@@ -39,7 +40,7 @@ var noDataRowCases = []struct {
 func TestNoDataRow_CellWritesAreRefused(t *testing.T) {
 	old := clipboardRead
 	reads := 0
-	clipboardRead = func() (string, error) { reads++; return "EDIT", nil }
+	clipboardRead = func(context.Context) (string, error) { reads++; return "EDIT", nil }
 	t.Cleanup(func() { clipboardRead = old })
 
 	for _, tc := range noDataRowCases {
@@ -86,19 +87,18 @@ func TestNoDataRow_CellWritesAreRefused(t *testing.T) {
 // nothing would undo, and autosave, an edit on a row the filter hides.
 func TestNoDataRow_UndoLeavesAHiddenEditAlone(t *testing.T) {
 	old := clipboardRead
-	clipboardRead = func() (string, error) { return "EDIT", nil }
+	clipboardRead = func(context.Context) (string, error) { return "EDIT", nil }
 	t.Cleanup(func() { clipboardRead = old })
 
 	path, m := newTestModelAt(t, "t.csv", "a,b\n1,2\n")
-	_, cmd := m.Update(key("p"))
-	runCmd(t, m, cmd)
+	runCmd(t, m, pressClipboardKey(t, m, "p"))
 	const edited = "a,b\nEDIT,2\n"
 	if got, _ := os.ReadFile(path); string(got) != edited {
 		t.Fatalf("file after p = %q, want %q", got, edited)
 	}
 	filterFor(t, m, "zzz")
 
-	_, cmd = m.Update(key("U"))
+	_, cmd := m.Update(key("U"))
 	if cmd != nil {
 		t.Error("U returned a Cmd (a save); want none")
 	}
@@ -120,7 +120,7 @@ func TestNoDataRow_UndoLeavesAHiddenEditAlone(t *testing.T) {
 func TestNoDataRow_CopyAndViewSayWhy(t *testing.T) {
 	old := clipboardWrite
 	var copied []string
-	clipboardWrite = func(s string) error { copied = append(copied, s); return nil }
+	clipboardWrite = func(_ context.Context, s string) error { copied = append(copied, s); return nil }
 	t.Cleanup(func() { clipboardWrite = old })
 
 	for _, tc := range noDataRowCases {
@@ -232,7 +232,7 @@ func sheetSwitchClosesTheExpandedView(t *testing.T, filter string) {
 func TestNoDataRow_RefusedCopyCancelsAWaitingOne(t *testing.T) {
 	var copied []string
 	old := clipboardWrite
-	clipboardWrite = func(text string) error { copied = append(copied, text); return nil }
+	clipboardWrite = func(_ context.Context, text string) error { copied = append(copied, text); return nil }
 	t.Cleanup(func() { clipboardWrite = old })
 
 	m := newTestWorkbookModelWithFormula(t) // B1 = 100
@@ -255,8 +255,8 @@ func TestNoDataRow_RefusedCopyCancelsAWaitingOne(t *testing.T) {
 			t.Fatal("no formula preview within 10s")
 		}
 	}
-	if len(copied) != 0 {
-		t.Errorf("clipboard writes = %q, want none", copied)
+	if len(copied) != 0 || m.clip.copying != nil {
+		t.Errorf("clipboard writes = %q, copy started %v; want none", copied, m.clip.copying != nil)
 	}
 }
 
