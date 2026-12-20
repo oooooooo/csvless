@@ -3,13 +3,16 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/oooooooo/csvless/internal/csvindex"
 )
@@ -41,6 +44,60 @@ func TestErrorMessage_SuggestsPipingASpecialFile(t *testing.T) {
 	err := fmt.Errorf("wrapped: %w", &fs.PathError{Op: "open", Path: "in.fifo", Err: csvindex.ErrNotRegular})
 	if got := errorMessage(err); !strings.Contains(got, "cat in.fifo | csvless") {
 		t.Errorf("errorMessage = %q, want a hint to pipe it", got)
+	}
+}
+
+// TestErrorMessage_XLSXGetsNoPipeHint keeps the pipe hint off workbook
+// paths: piped input is always read as CSV, so piping an .xlsx FIFO in
+// would show the zip bytes as text instead of opening the workbook.
+func TestErrorMessage_XLSXGetsNoPipeHint(t *testing.T) {
+	for _, path := range []string{"book.xlsx", "book.xlsm", "BOOK.XLSX"} {
+		err := &fs.PathError{Op: "open", Path: path, Err: csvindex.ErrNotRegular}
+		got := errorMessage(err)
+		if strings.Contains(got, "cat ") || !strings.Contains(got, "can't be read from a pipe") {
+			t.Errorf("errorMessage(%s) = %q, want no pipe hint and a note that xlsx can't be piped", path, got)
+		}
+	}
+}
+
+// TestBinary_FIFOPipeHintByExtension passes real .csv and .xlsx FIFOs to
+// the built binary: both must fail at startup, the .csv one with the pipe
+// hint and the .xlsx one without it.
+func TestBinary_FIFOPipeHintByExtension(t *testing.T) {
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		t.Skipf("go toolchain not on PATH: %v", err)
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "csvless")
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if out, err := exec.CommandContext(ctx, goBin, "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	for name, wantHint := range map[string]bool{"in.csv": true, "book.xlsx": false} {
+		t.Run(name, func(t *testing.T) {
+			fifo := filepath.Join(dir, name)
+			if err := syscall.Mkfifo(fifo, 0o644); err != nil {
+				t.Skipf("mkfifo: %v", err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			out, err := exec.CommandContext(ctx, bin, fifo).CombinedOutput()
+			if err == nil {
+				t.Fatalf("csvless %s succeeded, want a startup error; output: %s", name, out)
+			}
+			var exitErr *exec.ExitError
+			if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
+				t.Fatalf("csvless %s error = %v, want exit code 1; output: %s", name, err, out)
+			}
+			if hint := strings.Contains(string(out), "cat "); hint != wantHint {
+				t.Errorf("csvless %s output = %q, want pipe hint present=%v", name, out, wantHint)
+			}
+			if !wantHint && !strings.Contains(string(out), "can't be read from a pipe") {
+				t.Errorf("csvless %s output = %q, want a note that xlsx can't be piped", name, out)
+			}
+		})
 	}
 }
 
