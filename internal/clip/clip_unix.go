@@ -132,7 +132,12 @@ const stderrMax = 4096
 var running = struct {
 	sync.Mutex
 	groups map[int]struct{}
+	ended  bool // KillRunning ran: csvless is ending
 }{groups: map[int]struct{}{}}
+
+// errEnding refuses a helper once KillRunning ran: it would outlive
+// csvless.
+var errEnding = errors.New("csvless is ending")
 
 // KillRunning kills the process group of every helper still running. It
 // is for csvless to call when a signal ends it at once, from any
@@ -146,13 +151,31 @@ func KillRunning() {
 		_ = syscall.Kill(-pgid, syscall.SIGKILL)
 	}
 	clear(running.groups)
+	running.ended = true
 }
 
-func track(pgid int) {
+// start starts cmd and records its process group under the lock
+// KillRunning takes, as libuv (Neovim's) records a child before the loop
+// can handle a signal: KillRunning finds every helper started, and none
+// starts after it. A hangup waits for a helper starting meanwhile: one it
+// missed would outlive csvless.
+func start(cmd *exec.Cmd) error {
 	running.Lock()
-	running.groups[pgid] = struct{}{}
-	running.Unlock()
+	defer running.Unlock()
+	if running.ended {
+		return errEnding
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	started()
+	running.groups[cmd.Process.Pid] = struct{}{}
+	return nil
 }
+
+// started is called between a helper's start and its record, for a test
+// to send KillRunning there.
+var started = func() {}
 
 func untrack(pgid int) {
 	running.Lock()
@@ -175,9 +198,8 @@ func run(ctx context.Context, argv []string, stdin *strings.Reader, output bool)
 	if output {
 		cmd.Stdout = &out
 	}
-	err := cmd.Start()
+	err := start(cmd)
 	if err == nil {
-		track(cmd.Process.Pid)
 		err = wait(ctx, cmd)
 	}
 	timedOut := ctx.Err()

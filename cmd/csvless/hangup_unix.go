@@ -19,7 +19,14 @@ import (
 // ignores the signals it handles while $EDITOR runs, so a hangup handed to
 // it then was lost, and csvless ran on. Nothing here touches the UI, which
 // may be busy or running $EDITOR; Close does not run.
+//
+// Started with SIGHUP ignored (nohup), csvless leaves it so: Notify would
+// catch it, and Reset give it back ignored, so a hangup cleaned up and
+// csvless ran on, its piped input's temp file gone.
 func quitOnHangup() (stop func()) {
+	if signal.Ignored(syscall.SIGHUP) {
+		return func() {}
+	}
 	hup := make(chan os.Signal, 1)
 	signal.Notify(hup, syscall.SIGHUP)
 	done := make(chan struct{})

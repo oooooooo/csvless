@@ -318,6 +318,7 @@ func TestAPasteHelperThatCantStartIsAnError(t *testing.T) {
 // TestKillRunningKillsAHelperStillRunning: a SIGHUP ends csvless without
 // Close, and the helper, in a session of its own, ran on.
 func TestKillRunningKillsAHelperStillRunning(t *testing.T) {
+	resetEnding(t)
 	dir := t.TempDir()
 	useHelper(t, "(sleep 30 < /dev/null > /dev/null 2>&1 & echo $! > "+dir+"/child); echo $$ > "+dir+"/helper; sleep 30", "")
 	done := make(chan error, 1)
@@ -340,6 +341,7 @@ func TestKillRunningKillsAHelperStillRunning(t *testing.T) {
 // TestKillRunningLeavesACopysChild: the child a copy's helper leaves to
 // serve the clipboard (wl-copy, xclip) holds the copy once Write returns.
 func TestKillRunningLeavesACopysChild(t *testing.T) {
+	resetEnding(t)
 	dir := t.TempDir()
 	useHelper(t, "(sleep 30 < /dev/null > /dev/null 2>&1 & echo $! > "+dir+"/child); cat > /dev/null", "")
 	if err := Write(context.Background(), "x"); err != nil {
@@ -351,5 +353,59 @@ func TestKillRunningLeavesACopysChild(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	if err := syscall.Kill(child, 0); err != nil || zombie(child) {
 		t.Errorf("the copy's child is gone after KillRunning (%v)", err)
+	}
+}
+
+// TestNoHelperStartsAfterKillRunning: one started after the sweep would
+// outlive csvless.
+func TestNoHelperStartsAfterKillRunning(t *testing.T) {
+	resetEnding(t)
+	dir := t.TempDir()
+	useHelper(t, "echo started > "+dir+"/started; cat > /dev/null", "")
+	KillRunning()
+	if err := Write(context.Background(), "x"); !errors.Is(err, errEnding) {
+		t.Errorf("Write = %v, want errEnding", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "started")); err == nil {
+		t.Error("the helper started")
+	}
+}
+
+// resetEnding lets the tests after this one start helpers again.
+func resetEnding(t *testing.T) {
+	t.Cleanup(func() {
+		running.Lock()
+		running.ended = false
+		running.Unlock()
+	})
+}
+
+// TestAHelperStartedDuringKillRunningIsKilled: one that started as the
+// sweep ran was not in its list yet, and outlived csvless. The sweep now
+// waits for it to be recorded.
+func TestAHelperStartedDuringKillRunningIsKilled(t *testing.T) {
+	resetEnding(t)
+	dir := t.TempDir()
+	useHelper(t, "echo $$ > "+dir+"/helper; sleep 30", "")
+	swept := make(chan struct{})
+	old := started
+	started = func() { // the sweep comes between the start and the record
+		go func() { KillRunning(); close(swept) }()
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Cleanup(func() { started = old })
+	done := make(chan error, 1)
+	go func() { done <- Write(context.Background(), "x") }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("Write: no error")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Write did not return within 5s: the helper ran on")
+	}
+	<-swept
+	if pid := readPidOK(filepath.Join(dir, "helper")); pid > 0 {
+		waitGone(t, "helper", pid)
 	}
 }
