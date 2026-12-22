@@ -249,9 +249,12 @@ func (m *Model) runWaiting() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// Close stops the formula Previewer, waiting for it to close the
-// workbooks it opened. Call it before closing the workbook.
+// Close stops the clipboard's helpers still running (see stopClipboard)
+// and the formula Previewer, waiting for it to close the workbooks it
+// opened. Call it once the program has ended, before closing the
+// workbook. Calling it again does nothing.
 func (m *Model) Close() {
+	m.stopClipboard()
 	if m.previewer == nil {
 		return
 	}

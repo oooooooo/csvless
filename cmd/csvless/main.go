@@ -557,7 +557,13 @@ func sampleRows(file *csvindex.File, n int) [][]string {
 // every run* variant shares, kept in one place so a future program-level
 // option (a tea.ProgramOption, say) can't be added to one entry path and
 // forgotten in the others.
+//
+// A SIGHUP (the terminal closed) ends csvless at once, after the cleanup
+// quitOnHangup does (see there), not through Close.
 func runProgram(model *tui.Model) error {
+	stop := quitOnHangup()
+	defer stop()
+	defer model.Close()
 	_, err := newProgram(model).Run()
 	return err
 }
@@ -622,6 +628,7 @@ func runStdin(colorColumns, border, noHeader, headerSet, caseInsensitive bool, o
 	}
 	tmpPath := tmp.Name()
 	defer func() { _ = os.Remove(tmpPath) }()
+	defer onHangup(func() { _ = os.Remove(tmpPath) })()
 
 	writerDone := make(chan struct{})
 	var copyErr error

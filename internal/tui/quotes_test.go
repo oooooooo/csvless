@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -331,7 +332,7 @@ func TestQuotes_SearchFilterSortAndCopySeeTheCellAsShown(t *testing.T) {
 	t.Run("V and y", func(t *testing.T) {
 		var copied []string
 		old := clipboardWrite
-		clipboardWrite = func(text string) error {
+		clipboardWrite = func(_ context.Context, text string) error {
 			copied = append(copied, text)
 			return nil
 		}
@@ -498,10 +499,10 @@ func TestQuotes_ClosingTheEditorUnchangedKeepsTheCell(t *testing.T) {
 func TestQuotes_PasteSavesOnlyThePastedCell(t *testing.T) {
 	m := openQuotes(t, "a,b\n\"x\"y,1\n", csvindex.Options{}, false)
 	old := clipboardRead
-	clipboardRead = func() (string, error) { return "Z", nil }
+	clipboardRead = func(context.Context) (string, error) { return "Z", nil }
 	t.Cleanup(func() { clipboardRead = old })
 	m.row, m.col = 0, 1
-	_, cmd := m.handleKey(key("p"))
+	cmd := pressClipboardKey(t, m, "p")
 	if cmd == nil {
 		t.Fatalf("the paste started no autosave: %s", m.statusMsg)
 	}

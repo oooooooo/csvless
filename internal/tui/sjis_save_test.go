@@ -2,6 +2,7 @@ package tui
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"strings"
 	"testing"
@@ -503,9 +504,9 @@ func TestSave_ShiftJISPasteWhileFiltered(t *testing.T) {
 	filterFor(t, m, "c")
 	paste := func(value string) {
 		t.Helper()
-		clipboardRead = func() (string, error) { return value, nil }
+		clipboardRead = func(context.Context) (string, error) { return value, nil }
 		m.row, m.col = 0, 1
-		_, cmd := m.handleKey(key("p"))
+		cmd := pressClipboardKey(t, m, "p")
 		if cmd == nil {
 			t.Fatalf("the paste of %q started no save: %s", value, m.statusMsg)
 		}
@@ -813,10 +814,9 @@ func TestSave_ShiftJISLoneLeadByteReasonFromEveryEdit(t *testing.T) {
 		"p": func(m *Model) {
 			old := clipboardRead
 			t.Cleanup(func() { clipboardRead = old })
-			clipboardRead = func() (string, error) { return "z", nil }
+			clipboardRead = func(context.Context) (string, error) { return "z", nil }
 			m.row, m.col = 0, 1
-			_, cmd := m.handleKey(key("p"))
-			runCmd(t, m, cmd)
+			runCmd(t, m, pressClipboardKey(t, m, "p"))
 		},
 		"w": func(m *Model) {
 			// An edit not yet saved, as one made before the index was

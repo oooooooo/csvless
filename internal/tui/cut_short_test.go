@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -129,7 +130,7 @@ func TestCutShort_EveryReadKeepsRunning(t *testing.T) {
 		},
 		"y on the last row": func(t *testing.T, m *Model) {
 			old := clipboardWrite
-			clipboardWrite = func(string) error { return nil }
+			clipboardWrite = func(context.Context, string) error { return nil }
 			t.Cleanup(func() { clipboardWrite = old })
 			m.row = m.dataRowCount() - 1
 			m.handleKey(key("y"))

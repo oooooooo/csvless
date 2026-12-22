@@ -13,7 +13,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,7 +21,6 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/atotto/clipboard"
 
 	"github.com/oooooooo/csvless/internal/csvindex"
 	"github.com/oooooooo/csvless/internal/edits"
@@ -320,6 +318,10 @@ type Model struct {
 	previewValuesKey string
 	previewWaiting   []waitingAction
 	rowCacheKey      string
+
+	// The clipboard (see clipboard.go): y runs its helper in the
+	// background.
+	clip clipState
 
 	// editing is true while $EDITOR runs on a cell (startExternalEdit
 	// until editorFinishedMsg). The mode stays modeNormal then, so a
@@ -1887,6 +1889,9 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// only the automatic trigger is disabled here.
 		return m, m.autosave()
 
+	case clipboardWrittenMsg:
+		return m, m.copyDone(msg)
+
 	case searchResultMsg:
 		if msg.gen != m.viewGen {
 			return m, nil
@@ -2181,7 +2186,7 @@ func (m *Model) dispatchAction(action keymap.Action, count string) tea.Cmd {
 	case keymap.SearchPrev:
 		cmd = m.searchAgain(!m.searchForward)
 	case keymap.CopyCell:
-		m.copyCellToClipboard()
+		cmd = m.copyCellToClipboard()
 	case keymap.PasteCell:
 		cmd = m.pasteFromClipboard()
 	case keymap.Filter:
@@ -2388,54 +2393,37 @@ func (m *Model) scanEdits(col int) (edited *edits.Overlay, ready bool) {
 	return c, true
 }
 
-// clipboardWrite is copyCellToClipboard's write path, a package var so
-// tests can substitute a fake — CI runners typically have no real system
-// clipboard (X11/Wayland/pbcopy backend) for atotto/clipboard to reach.
-var clipboardWrite = clipboard.WriteAll
-
 // copyCellToClipboard copies the current cell's value (overlay-aware, via
 // cellValue — same resolution V's full-cell view and v's editor use) to
 // the system clipboard.
-func (m *Model) copyCellToClipboard() {
+func (m *Model) copyCellToClipboard() tea.Cmd {
 	if m.refuseWithoutDataRow() {
 		// The latest y wins, a refused one too: an older y still
 		// waiting for its formula must not copy after this.
-		m.previewWaiting = slices.DeleteFunc(m.previewWaiting, func(a waitingAction) bool { return a.copy })
-		return
+		m.cancelCopies()
+		return nil
 	}
-	m.copyCell(m.dataRow(m.row), m.col)
+	return m.copyCell(m.dataRow(m.row), m.col)
 }
 
 // copyCell copies data row dr, column col's value. A formula still being
 // calculated is copied once its result is in, not as the placeholder.
-func (m *Model) copyCell(dr, col int) {
+func (m *Model) copyCell(dr, col int) tea.Cmd {
 	// The latest y wins: one still waiting would otherwise land later and
 	// replace what this one copies.
-	m.previewWaiting = slices.DeleteFunc(m.previewWaiting, func(a waitingAction) bool { return a.copy })
+	m.cancelCopies()
 	if m.previewPending(dr, col) {
-		m.waitForPreview(-1, func() tea.Cmd {
-			m.copyCell(dr, col)
-			return nil
-		})
+		m.waitForPreview(-1, func() tea.Cmd { return m.copyCell(dr, col) })
 		m.previewWaiting[len(m.previewWaiting)-1].copy = true
-		return
+		return nil
 	}
 	value, ok := m.cellValue(dr, col)
 	if !ok {
 		m.setStatus(statusError, "copy failed: cell unavailable")
-		return
+		return nil
 	}
-	if err := clipboardWrite(value); err != nil {
-		m.setStatus(statusError, "copy failed: %v", err)
-		return
-	}
-	m.setStatus(statusSuccess, "copied to clipboard")
+	return m.startCopy(value)
 }
-
-// clipboardRead is pasteFromClipboard's read path, clipboardWrite's
-// counterpart and a package var for the same reason (no real system
-// clipboard on CI runners).
-var clipboardRead = clipboard.ReadAll
 
 // pasteFromClipboard overwrites the current cell with the system
 // clipboard's contents — "p", the write counterpart to "y"'s read. Commits
@@ -2444,13 +2432,16 @@ var clipboardRead = clipboard.ReadAll
 // just as deliberate a replacement of the cell's value as finishing an
 // edit is, so it shouldn't behave differently just because the new value
 // came from the clipboard instead of a text editor.
+//
+// It waits for the clipboard, as Neovim and Helix do, but no longer than
+// pasteTimeout (see readClipboard).
 func (m *Model) pasteFromClipboard() tea.Cmd {
 	if m.refuseWithoutDataRow() {
 		return nil
 	}
-	value, err := clipboardRead()
+	value, err := m.readClipboard()
 	if err != nil {
-		m.setStatus(statusError, "paste failed: %v", err)
+		m.setStatus(statusError, "paste failed: %s", clipboardError(err, pasteTimeout))
 		return nil
 	}
 	dr := m.dataRow(m.row)
