@@ -127,6 +127,39 @@ const stderrMax = 4096
 //
 // The text goes to the helper through stdin as an io.Reader, so writing
 // it never blocks past ctx.
+// running is the process groups of the helpers still running, for
+// KillRunning.
+var running = struct {
+	sync.Mutex
+	groups map[int]struct{}
+}{groups: map[int]struct{}{}}
+
+// KillRunning kills the process group of every helper still running. It
+// is for csvless to call when a signal ends it at once, from any
+// goroutine: a helper runs in a session of its own, which the hangup that
+// ends csvless does not reach. The child a copy's helper left to serve the
+// clipboard is not in this list once the copy is made, and stays.
+func KillRunning() {
+	running.Lock()
+	defer running.Unlock()
+	for pgid := range running.groups {
+		_ = syscall.Kill(-pgid, syscall.SIGKILL)
+	}
+	clear(running.groups)
+}
+
+func track(pgid int) {
+	running.Lock()
+	running.groups[pgid] = struct{}{}
+	running.Unlock()
+}
+
+func untrack(pgid int) {
+	running.Lock()
+	delete(running.groups, pgid)
+	running.Unlock()
+}
+
 func run(ctx context.Context, argv []string, stdin *strings.Reader, output bool) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
@@ -144,6 +177,7 @@ func run(ctx context.Context, argv []string, stdin *strings.Reader, output bool)
 	}
 	err := cmd.Start()
 	if err == nil {
+		track(cmd.Process.Pid)
 		err = wait(ctx, cmd)
 	}
 	timedOut := ctx.Err()
@@ -151,8 +185,11 @@ func run(ctx context.Context, argv []string, stdin *strings.Reader, output bool)
 	// unwritten shows it, but only for text past what the pipe holds
 	// (64KiB on Linux): text that fits is written whether read or not.
 	short := stdin != nil && stdin.Len() > 0
-	if cmd.Process != nil && (output || err != nil || timedOut != nil || short) {
-		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	if cmd.Process != nil {
+		if output || err != nil || timedOut != nil || short {
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
+		untrack(cmd.Process.Pid)
 	}
 	name := filepath.Base(argv[0])
 	switch {

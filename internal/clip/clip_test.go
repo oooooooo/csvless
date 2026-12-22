@@ -314,3 +314,42 @@ func TestAPasteHelperThatCantStartIsAnError(t *testing.T) {
 		t.Error("Read with an ended context: no error")
 	}
 }
+
+// TestKillRunningKillsAHelperStillRunning: a SIGHUP ends csvless without
+// Close, and the helper, in a session of its own, ran on.
+func TestKillRunningKillsAHelperStillRunning(t *testing.T) {
+	dir := t.TempDir()
+	useHelper(t, "(sleep 30 < /dev/null > /dev/null 2>&1 & echo $! > "+dir+"/child); echo $$ > "+dir+"/helper; sleep 30", "")
+	done := make(chan error, 1)
+	go func() { done <- Write(context.Background(), "x") }()
+	helper := readPid(t, filepath.Join(dir, "helper"))
+	child := readPid(t, filepath.Join(dir, "child"))
+	KillRunning()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("Write: no error")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Write did not return within 5s of KillRunning")
+	}
+	waitGone(t, "helper", helper)
+	waitGone(t, "child", child)
+}
+
+// TestKillRunningLeavesACopysChild: the child a copy's helper leaves to
+// serve the clipboard (wl-copy, xclip) holds the copy once Write returns.
+func TestKillRunningLeavesACopysChild(t *testing.T) {
+	dir := t.TempDir()
+	useHelper(t, "(sleep 30 < /dev/null > /dev/null 2>&1 & echo $! > "+dir+"/child); cat > /dev/null", "")
+	if err := Write(context.Background(), "x"); err != nil {
+		t.Fatal(err)
+	}
+	child := readPid(t, filepath.Join(dir, "child"))
+	t.Cleanup(func() { _ = syscall.Kill(child, syscall.SIGKILL) })
+	KillRunning()
+	time.Sleep(100 * time.Millisecond)
+	if err := syscall.Kill(child, 0); err != nil || zombie(child) {
+		t.Errorf("the copy's child is gone after KillRunning (%v)", err)
+	}
+}

@@ -220,7 +220,7 @@ func TestPreview_LatestCopyWins(t *testing.T) {
 	m.copyCellToClipboard() // waits
 	m.row = 0
 	runClipboardCmd(t, m, m.copyCellToClipboard()) // B1, copied at once
-	settlePreview(t, m)
+	runClipboardCmd(t, m, settlePreview(t, m))     // a copy left waiting runs here
 	if len(copied) != 1 || copied[0] != "100" {
 		t.Errorf("clipboard writes = %q, want only [100]", copied)
 	}

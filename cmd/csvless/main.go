@@ -558,10 +558,8 @@ func sampleRows(file *csvindex.File, n int) [][]string {
 // option (a tea.ProgramOption, say) can't be added to one entry path and
 // forgotten in the others.
 //
-// A SIGHUP (the terminal closed) is handed to Bubble Tea as the SIGTERM it
-// quits on (see quitOnHangup), so that Close runs: SIGHUP's default action
-// ended csvless before it, and a clipboard helper still running, in a
-// session of its own the hangup does not reach, ran on.
+// A SIGHUP (the terminal closed) ends csvless at once, after the cleanup
+// quitOnHangup does (see there), not through Close.
 func runProgram(model *tui.Model) error {
 	stop := quitOnHangup()
 	defer stop()
@@ -630,6 +628,7 @@ func runStdin(colorColumns, border, noHeader, headerSet, caseInsensitive bool, o
 	}
 	tmpPath := tmp.Name()
 	defer func() { _ = os.Remove(tmpPath) }()
+	defer onHangup(func() { _ = os.Remove(tmpPath) })()
 
 	writerDone := make(chan struct{})
 	var copyErr error

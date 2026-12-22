@@ -17,13 +17,15 @@ import (
 func TestClipboard_ASignalWhileClosingEndsTheWait(t *testing.T) {
 	old := clipboardQuitGrace
 	clipboardQuitGrace = 10 * time.Second
-	t.Cleanup(func() { clipboardQuitGrace = old })
+	caught := make(chan struct{})
+	quitSignalsCaught = func() { close(caught) }
+	t.Cleanup(func() { clipboardQuitGrace = old; quitSignalsCaught = func() {} })
 	calls := hangClipboard(t)
 	m := newTestModel(t, "a,b\n1,2\n")
 	_, job := m.Update(key("y"))
 	go job()
 	go func() {
-		time.Sleep(100 * time.Millisecond)
+		<-caught // sent sooner, it would end this test process
 		_ = syscall.Kill(syscall.Getpid(), syscall.SIGTERM)
 	}()
 	start := time.Now()

@@ -1151,12 +1151,16 @@
   - 待つ間に SIGINT・SIGTERM・SIGHUP が来たら、すぐ kill して返る。シグナルを自分に送り直すと
     main の後始末(パイプ入力の一時ファイルの削除など)が飛ばされ、一時ファイルが残った。返った後は
     `q` と同じく終わる(Bubble Tea も SIGTERM を終了として扱う)
-  - 実行中の SIGHUP(端末を閉じた)は `quitOnHangup` が受けて、自分に SIGTERM を送り、Bubble Tea に
-    終了させる。Bubble Tea は SIGHUP を扱わないので、既定の動作で `Close` の前に終わり、別セッションの
-    ヘルパーが残った。自分で終了のメッセージを送ると、Bubble Tea の SIGTERM の処理と 2 つが送ることに
-    なり、`p` の最中に SIGHUP と SIGTERM が続くと、Bubble Tea の送信が受け手の無いまま止まり、終了
-    処理がそれを待ち続けた。SIGTERM にして渡せば送るのは Bubble Tea だけで、`$EDITOR` の実行中は
-    シグナルを無視する Bubble Tea の動きもそのまま残る
+  - 実行中の SIGHUP(端末を閉じた)は `quitOnHangup` が受けて、lazygit(`pkg/cleanup`)と同じく、UI を
+    通さずに後片付けをしてから SIGHUP で終わる。後片付けは、まだ動いているヘルパーのプロセスグループの
+    kill(`clip.KillRunning`。別セッションなので端末のハングアップが届かない。コピーが済んで残った
+    wl-copy などの子は対象外)と、`onHangup` で登録したもの(パイプ入力の一時ファイルの削除)。
+    `Close` は通らないので、走っているコピーは待たずに捨てる。`$EDITOR` の実行中でもすぐ終わる。
+    less・tig・lazygit・NeoMutt・Git のエディタ起動も待たずに終わる(エディタの終了まで待つのは
+    Git のページャ処理だけ、Vim・Neovim は捨てる)。Bubble Tea は SIGHUP を扱わず、自分の扱う
+    SIGINT・SIGTERM も `$EDITOR` の実行中は捨てるので、SIGTERM に変えて渡す作りでは、エディタ中の
+    ハングアップが失われて csvless が残った。自分で `p.Quit()` を送る作りは、Bubble Tea v2.0.8 では
+    直後の SIGTERM で終了処理が止まった(v2.1.0 で直った Bubble Tea の不具合。PR #1806)
   - 入力欄(`/`・`&`・保存先)の Ctrl+V は Bubbles の textinput が `atotto/clipboard` で読む。時間切れは
     無いが、裏の Cmd で走るので画面は止まらない(#21)
 - 保存し忘れによる編集消失を防ぐため、`overlay.Set` されてから直近の保存成功でまだ回収されていない編集がある間は `dirty` フラグが立つ

@@ -91,6 +91,10 @@ type clipboardWrittenMsg struct{ job *copyJob }
 
 const copyingStatus = "copying to the clipboard…"
 
+// quitSignalsCaught is called once Close catches the quit signals, for a
+// test to send one only then: before, it would end the test process.
+var quitSignalsCaught = func() {}
+
 // cancelCopies drops the copies of earlier y's still waiting, for a
 // formula's result or behind the copy running: the latest y wins, a
 // refused or failed one too, and one waiting would land after it.
@@ -247,6 +251,7 @@ func (m *Model) stopClipboard() {
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, quitSignals...)
 	defer signal.Stop(sigs) // a signal after this ends csvless as it would have
+	quitSignalsCaught()
 
 	deadline := time.Now().Add(clipboardQuitGrace)
 	var running []chan struct{}

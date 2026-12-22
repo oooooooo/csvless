@@ -23,15 +23,17 @@ func TestACallGivenUpOnDoesNotRunLater(t *testing.T) {
 	release := make(chan struct{})
 	var ran []string
 	first := make(chan error, 1)
+	started := make(chan struct{})
 	go func() {
 		_, err := call(context.Background(), func() (string, error) {
+			close(started)
 			<-release
 			ran = append(ran, "first")
 			return "", nil
 		})
 		first <- err
 	}()
-	time.Sleep(50 * time.Millisecond) // first holds the turn
+	<-started // first holds the turn
 
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()

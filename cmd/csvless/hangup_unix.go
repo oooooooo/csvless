@@ -6,15 +6,19 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+
+	"github.com/oooooooo/csvless/internal/clip"
 )
 
-// quitOnHangup sends csvless a SIGTERM when it gets a SIGHUP, until stop
-// is called. Bubble Tea quits on SIGTERM and leaves SIGHUP alone. Handing
-// it the SIGTERM, rather than quitting from here, keeps Bubble Tea the one
-// handler: a second one sending its own quit beside Bubble Tea's left
-// Bubble Tea's send with no one to read it, and its shutdown waited for
-// it forever. Bubble Tea also ignores the signal while $EDITOR runs, as it
-// should.
+// quitOnHangup ends csvless when it gets a SIGHUP (the terminal closed),
+// until stop is called, as lazygit does (pkg/cleanup): it kills the
+// clipboard helpers still running, which run in a session of their own
+// the hangup does not reach, runs what onHangup registered, and ends
+// csvless as SIGHUP would. It does not wait for $EDITOR, as less, tig,
+// lazygit and NeoMutt do not: Bubble Tea, which does not handle SIGHUP,
+// ignores the signals it handles while $EDITOR runs, so a hangup handed to
+// it then was lost, and csvless ran on. Nothing here touches the UI, which
+// may be busy or running $EDITOR; Close does not run.
 func quitOnHangup() (stop func()) {
 	hup := make(chan os.Signal, 1)
 	signal.Notify(hup, syscall.SIGHUP)
@@ -22,7 +26,11 @@ func quitOnHangup() (stop func()) {
 	go func() {
 		select {
 		case <-hup:
-			_ = syscall.Kill(syscall.Getpid(), syscall.SIGTERM)
+			clip.KillRunning()
+			runHangupCleanups()
+			signal.Reset(syscall.SIGHUP)
+			_ = syscall.Kill(syscall.Getpid(), syscall.SIGHUP)
+			select {}
 		case <-done:
 		}
 	}()
