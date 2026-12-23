@@ -5,6 +5,7 @@ package main
 import (
 	"os"
 	"os/exec"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -30,9 +31,13 @@ func TestAnIgnoredHangupStaysIgnored(t *testing.T) {
 		return
 	}
 	cmd := exec.Command("sh", "-c", `trap "" HUP; exec "$@"`, "sh",
-		os.Args[0], "-test.run=^TestAnIgnoredHangupStaysIgnored$", "-test.count=1")
+		os.Args[0], "-test.run=^TestAnIgnoredHangupStaysIgnored$", "-test.count=1", "-test.v")
 	cmd.Env = append(os.Environ(), "CSVLESS_IGNORED_HANGUP_CHILD=1")
-	if out, err := cmd.CombinedOutput(); err != nil {
+	out, err := cmd.CombinedOutput()
+	if err != nil {
 		t.Errorf("the child: %v\n%s", err, out)
+	} else if !strings.Contains(string(out), "--- PASS: TestAnIgnoredHangupStaysIgnored") {
+		// -test.run matching nothing exits 0 too (as testenv.Wide checks)
+		t.Errorf("the child did not run the test:\n%s", out)
 	}
 }

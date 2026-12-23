@@ -15,11 +15,9 @@ import (
 // main's cleanup to run (the temporary file of piped input is removed
 // there): sending the signal on again ended the process before it ran.
 func TestClipboard_ASignalWhileClosingEndsTheWait(t *testing.T) {
-	old := clipboardQuitGrace
-	clipboardQuitGrace = 10 * time.Second
+	setForTest(t, &clipboardQuitGrace, 10*time.Second)
 	caught := make(chan struct{})
-	quitSignalsCaught = func() { close(caught) }
-	t.Cleanup(func() { clipboardQuitGrace = old; quitSignalsCaught = func() {} })
+	setForTest(t, &quitSignalsCaught, func() { close(caught) })
 	calls := hangClipboard(t)
 	m := newTestModel(t, "a,b\n1,2\n")
 	_, job := m.Update(key("y"))

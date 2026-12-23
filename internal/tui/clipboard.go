@@ -144,13 +144,13 @@ func (m *Model) copyDone(msg clipboardWrittenMsg) tea.Cmd {
 		m.clip.copyNext = nil
 		return m.startCopy(*next)
 	}
-	switch {
-	case msg.job.err != nil && (m.statusMsg == copyingStatus || m.statusKind != statusError):
+	if msg.job.err != nil {
 		// An error said since the y, such as a save's, stays: the copy's
 		// comes seconds later and would hide it.
-		m.setStatus(statusError, "copy failed: %s", clipboardError(msg.job.err, clipboardTimeout))
-	case msg.job.err != nil:
-	case m.statusMsg == copyingStatus:
+		if m.statusMsg == copyingStatus || m.statusKind != statusError {
+			m.setStatus(statusError, "copy failed: %s", clipboardError(msg.job.err, clipboardTimeout))
+		}
+	} else if m.statusMsg == copyingStatus {
 		// Something said since the y stays: a copy that went is not
 		// worth hiding it for.
 		m.setStatus(statusSuccess, "copied to clipboard")
@@ -188,24 +188,22 @@ func (m *Model) readClipboard() (string, error) {
 	ctx, cancel := context.WithTimeout(m.clipCtx(), pasteTimeout)
 	defer cancel()
 	if job := m.clip.copying; job != nil {
+		timeout := clipboardTimeout
 		if job.claimed.CompareAndSwap(false, true) {
 			// Its Cmd has not run yet: p makes the copy, as it makes the
 			// latest y below, and its failure is p's.
 			job.run(ctx, clipboardWrite)
-			m.clip.copying = nil
-			if job.err != nil && m.clip.copyNext == nil {
-				return "", &copyFailedError{job.err, pasteTimeout}
-			}
+			timeout = pasteTimeout
 		} else {
 			select {
 			case <-job.done:
 			case <-ctx.Done():
 				return "", &clip.TimeoutError{Helper: "the copy before it"}
 			}
-			m.clip.copying = nil // its copyDone, still to come, has nothing to do
-			if job.err != nil && m.clip.copyNext == nil {
-				return "", &copyFailedError{job.err, clipboardTimeout}
-			}
+		}
+		m.clip.copying = nil // a copyDone still to come has nothing to do
+		if job.err != nil && m.clip.copyNext == nil {
+			return "", &copyFailedError{job.err, timeout}
 		}
 	}
 	if next := m.clip.copyNext; next != nil {
@@ -272,8 +270,9 @@ func (m *Model) stopClipboard() {
 		start(job)
 		caught = waitClosed(job.done, deadline, sigs)
 		if next := m.clip.copyNext; next != nil && !caught && isClosed(job.done) {
-			start(&copyJob{value: *next, done: make(chan struct{})})
-			waitClosed(running[len(running)-1], deadline, sigs)
+			nextJob := &copyJob{value: *next, done: make(chan struct{})}
+			start(nextJob)
+			waitClosed(nextJob.done, deadline, sigs)
 		}
 	}
 	m.clip.stop()

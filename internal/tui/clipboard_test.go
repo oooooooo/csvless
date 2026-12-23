@@ -73,13 +73,20 @@ func hangClipboard(t *testing.T) (calls chan error) {
 	return calls
 }
 
+// setForTest sets *p to v until the test ends.
+func setForTest[T any](t *testing.T, p *T, v T) {
+	t.Helper()
+	old := *p
+	*p = v
+	t.Cleanup(func() { *p = old })
+}
+
 // shortClipboardTimeouts sets clipboardTimeout and pasteTimeout to d for
 // the test.
 func shortClipboardTimeouts(t *testing.T, d time.Duration) {
 	t.Helper()
-	oldC, oldP := clipboardTimeout, pasteTimeout
-	clipboardTimeout, pasteTimeout = d, d
-	t.Cleanup(func() { clipboardTimeout, pasteTimeout = oldC, oldP })
+	setForTest(t, &clipboardTimeout, d)
+	setForTest(t, &pasteTimeout, d)
 }
 
 // boardClipboard makes the clipboard one string, held here, with each
@@ -117,9 +124,7 @@ func boardClipboard(t *testing.T, delay time.Duration) (board *atomic.Value) {
 // either.
 func TestClipboard_AHungHelperLeavesQuitWorking(t *testing.T) {
 	shortClipboardTimeouts(t, 50*time.Millisecond)
-	old := clipboardQuitGrace
-	clipboardQuitGrace = 0
-	t.Cleanup(func() { clipboardQuitGrace = old })
+	setForTest(t, &clipboardQuitGrace, 0)
 	for _, k := range []string{"y", "p"} {
 		t.Run(k, func(t *testing.T) {
 			hangClipboard(t)
@@ -179,9 +184,7 @@ func TestClipboard_AHungHelperIsGivenUpOn(t *testing.T) {
 // program ends is stopped by Close, after clipboardQuitGrace, not left
 // running after csvless exits.
 func TestClipboard_CloseKillsAHungCopy(t *testing.T) {
-	old := clipboardQuitGrace
-	clipboardQuitGrace = 50 * time.Millisecond
-	t.Cleanup(func() { clipboardQuitGrace = old })
+	setForTest(t, &clipboardQuitGrace, 50*time.Millisecond)
 	calls := hangClipboard(t)
 	m := newTestModel(t, "a,b\n1,2\n")
 	_, job := m.Update(key("y"))
@@ -220,9 +223,7 @@ func TestClipboard_CloseLetsACopyFinish(t *testing.T) {
 // slower; only the latest of those waiting is copied.
 func TestClipboard_CopiesRunOneAtATime(t *testing.T) {
 	var copied []string
-	old := clipboardWrite
-	clipboardWrite = func(_ context.Context, text string) error { copied = append(copied, text); return nil }
-	t.Cleanup(func() { clipboardWrite = old })
+	setForTest(t, &clipboardWrite, func(_ context.Context, text string) error { copied = append(copied, text); return nil })
 	m := newTestModel(t, "a,b,c\n1,2,3\n")
 	_, first := m.Update(key("y")) // A2
 	m.Update(key("l"))
@@ -275,9 +276,7 @@ func TestClipboard_PasteWaitsForTheCopiesBeforeIt(t *testing.T) {
 		}
 	})
 	t.Run("hung", func(t *testing.T) {
-		old := pasteTimeout
-		pasteTimeout = 50 * time.Millisecond // the copy's stays long
-		t.Cleanup(func() { pasteTimeout = old })
+		setForTest(t, &pasteTimeout, 50*time.Millisecond) // the copy's stays long
 		hangClipboard(t)
 		m := newTestModel(t, "a,b\n1,2\n")
 		_, copyA := m.Update(key("y"))
@@ -402,9 +401,7 @@ func TestClipboard_CloseMakesACopyBubbleTeaNeverRan(t *testing.T) {
 // copy's Cmd after Close made the copy itself.
 func TestClipboard_ACopyRunAfterCloseDoesNothing(t *testing.T) {
 	var copied []string
-	old := clipboardWrite
-	clipboardWrite = func(_ context.Context, text string) error { copied = append(copied, text); return nil }
-	t.Cleanup(func() { clipboardWrite = old })
+	setForTest(t, &clipboardWrite, func(_ context.Context, text string) error { copied = append(copied, text); return nil })
 	m := newTestModel(t, "a,b\n1,2\n")
 	_, job := m.Update(key("y"))
 	m.Close()

@@ -481,9 +481,7 @@ func runXLSXFile(path, sheetSpec string, colorColumns, border, noHeader, headerS
 	first, _, _ := wb.Sheet(0)
 	noHeader = resolveHeader(first, noHeader, headerSet)
 
-	m := tui.NewWorkbook(path, wb, index, colorColumns, border, noHeader, caseInsensitive)
-	defer m.Close()
-	return runProgram(m)
+	return runProgram(tui.NewWorkbook(path, wb, index, colorColumns, border, noHeader, caseInsensitive))
 }
 
 // resolveSheet turns -sheet's raw value into a sheet index: "" selects the
@@ -627,8 +625,9 @@ func runStdin(colorColumns, border, noHeader, headerSet, caseInsensitive bool, o
 		return fmt.Errorf("buffering stdin: %w", err)
 	}
 	tmpPath := tmp.Name()
-	defer func() { _ = os.Remove(tmpPath) }()
-	defer onHangup(func() { _ = os.Remove(tmpPath) })()
+	removeTmp := func() { _ = os.Remove(tmpPath) }
+	defer removeTmp()
+	defer onHangup(removeTmp)()
 
 	writerDone := make(chan struct{})
 	var copyErr error

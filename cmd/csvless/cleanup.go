@@ -10,8 +10,7 @@ import (
 // calls that remove such things do not run then.
 var hangupCleanups struct {
 	sync.Mutex
-	next int
-	fs   map[int]func()
+	fs []*func() // in the order registered; pointers, to find one to remove
 }
 
 // onHangup registers f to run if a SIGHUP ends csvless, until the returned
@@ -20,15 +19,11 @@ var hangupCleanups struct {
 func onHangup(f func()) (remove func()) {
 	hangupCleanups.Lock()
 	defer hangupCleanups.Unlock()
-	if hangupCleanups.fs == nil {
-		hangupCleanups.fs = map[int]func(){}
-	}
-	id := hangupCleanups.next
-	hangupCleanups.next++
-	hangupCleanups.fs[id] = f
+	pf := &f
+	hangupCleanups.fs = append(hangupCleanups.fs, pf)
 	return func() {
 		hangupCleanups.Lock()
-		delete(hangupCleanups.fs, id)
+		hangupCleanups.fs = slices.DeleteFunc(hangupCleanups.fs, func(p *func()) bool { return p == pf })
 		hangupCleanups.Unlock()
 	}
 }
@@ -38,13 +33,8 @@ func onHangup(f func()) (remove func()) {
 func runHangupCleanups() {
 	hangupCleanups.Lock()
 	defer hangupCleanups.Unlock()
-	ids := make([]int, 0, len(hangupCleanups.fs))
-	for id := range hangupCleanups.fs {
-		ids = append(ids, id)
+	for _, f := range slices.Backward(hangupCleanups.fs) {
+		(*f)()
 	}
-	slices.Sort(ids)
-	for _, id := range slices.Backward(ids) {
-		hangupCleanups.fs[id]()
-	}
-	clear(hangupCleanups.fs)
+	hangupCleanups.fs = nil
 }
