@@ -94,7 +94,7 @@ func newTestWorkbookModel(t *testing.T, sheets map[string][][]string, order []st
 	}
 
 	m := NewWorkbook(path, wb, 0, true, false, false, false)
-	t.Cleanup(m.Close) // before wb.Close: cleanups run last-registered first
+	t.Cleanup(m.closeForTest) // before wb.Close: cleanups run last-registered first
 	m.width, m.height = 80, 10
 	return m
 }
@@ -212,7 +212,7 @@ func TestSwitchSheet_CountedGtCountsOnlyVisibleSheets(t *testing.T) {
 		}
 	}
 	m := NewWorkbook(path, wb, 0, true, false, false, false)
-	t.Cleanup(m.Close)
+	t.Cleanup(m.closeForTest)
 	m.width, m.height = 80, 10
 
 	// "2gt" should land on the 2nd VISIBLE sheet ("three", real index 2),
@@ -405,7 +405,7 @@ func TestSwitchSheet_SkipsHiddenSheets(t *testing.T) {
 		}
 	}
 	m := NewWorkbook(path, wb, 0, true, false, false, false)
-	t.Cleanup(m.Close)
+	t.Cleanup(m.closeForTest)
 	m.width, m.height = 80, 10
 
 	if m.sheetIndex != 0 {
@@ -603,7 +603,7 @@ func TestHandleConfirmQuitKey_WSavesEveryDirtySheetThenQuits(t *testing.T) {
 	}
 
 	m := NewWorkbook(path, wb, 0, true, false, false, false)
-	t.Cleanup(m.Close)
+	t.Cleanup(m.closeForTest)
 	m.width, m.height = 80, 10
 
 	// Edit sheet one, leave it unsaved, switch to sheet two, edit it too —
@@ -684,7 +684,7 @@ func TestUpdate_EditorFinishedMsg_XlsxEditPersistsOnQuitSave(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = wb.Close() })
 	m := NewWorkbook(path, wb, 0, true, false, false, false)
-	t.Cleanup(m.Close)
+	t.Cleanup(m.closeForTest)
 	m.width, m.height = 80, 10
 
 	// startSaveOrPrompt (behind the quit confirmation's "w") refuses to
@@ -1321,7 +1321,7 @@ func TestFooter_PendingGTabStripExcludesHiddenSheets(t *testing.T) {
 		}
 	}
 	m := NewWorkbook(path, wb, 0, true, false, false, false)
-	t.Cleanup(m.Close)
+	t.Cleanup(m.closeForTest)
 	m.width, m.height = 80, 10
 
 	m.handleKey(key("g"))
@@ -1455,7 +1455,7 @@ func TestNumericColumns_XlsxNumericColumnRightAligned(t *testing.T) {
 	t.Cleanup(func() { _ = wb.Close() })
 
 	m := NewWorkbook(path, wb, 0, false, false, false, false)
-	t.Cleanup(m.Close)
+	t.Cleanup(m.closeForTest)
 	m.width, m.height = 80, 10
 
 	lines := strings.Split(stripANSI(m.View().Content), "\n")
@@ -1500,7 +1500,7 @@ func TestNumericColumns_XlsxAlignsOnDecimalPoint(t *testing.T) {
 	t.Cleanup(func() { _ = wb.Close() })
 
 	m := NewWorkbook(path, wb, 0, false, false, false, false)
-	t.Cleanup(m.Close)
+	t.Cleanup(m.closeForTest)
 	m.width, m.height = 80, 10
 
 	lines := strings.Split(stripANSI(m.View().Content), "\n")
@@ -1573,7 +1573,7 @@ func newTestWorkbookModelWithFormula(t *testing.T) *Model {
 	t.Cleanup(func() { _ = wb.Close() })
 
 	m := NewWorkbook(path, wb, 0, true, false, true, false)
-	t.Cleanup(m.Close)
+	t.Cleanup(m.closeForTest)
 	m.width, m.height = 80, 10
 	return m
 }
@@ -1993,7 +1993,7 @@ func TestWorkbook_FormulaPreviewKeepsBigNumbersExact(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = wb.Close() })
 	m := NewWorkbook(path, wb, 0, true, false, true, false)
-	t.Cleanup(m.Close)
+	t.Cleanup(m.closeForTest)
 	m.width, m.height = 80, 10
 	m.indexingDone = true
 	before, _ := m.cellValue(1, 1)
@@ -2088,7 +2088,7 @@ func TestWorkbook_FormulaPreviewLeavesErrorCellsAlone(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = wb.Close() })
 	m := NewWorkbook(path, wb, 0, true, false, true, false)
-	t.Cleanup(m.Close)
+	t.Cleanup(m.closeForTest)
 	m.width, m.height = 80, 10
 	original, _ := m.cellValue(0, 1)
 
@@ -2151,7 +2151,7 @@ func TestWorkbook_FormulaPreviewKeepsSharedFormulas(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = wb.Close() })
 	m := NewWorkbook(path, wb, 0, true, false, true, false)
-	t.Cleanup(m.Close)
+	t.Cleanup(m.closeForTest)
 	m.width, m.height = 80, 10
 	b1, _ := m.cellValue(0, 1)
 	c2, _ := m.cellValue(1, 2)

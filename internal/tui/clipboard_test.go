@@ -81,6 +81,10 @@ func setForTest[T any](t *testing.T, p *T, v T) {
 	t.Cleanup(func() { *p = old })
 }
 
+// closeForTest closes m with nothing to cut its wait short, for
+// t.Cleanup.
+func (m *Model) closeForTest() { m.Close(context.Background()) }
+
 // shortClipboardTimeouts sets clipboardTimeout and pasteTimeout to d for
 // the test.
 func shortClipboardTimeouts(t *testing.T, d time.Duration) {
@@ -146,7 +150,7 @@ func TestClipboard_AHungHelperLeavesQuitWorking(t *testing.T) {
 			if _, cmd := m.Update(key("q")); !isQuit(cmd) {
 				t.Errorf("q after %s: %v, want quit", k, cmd)
 			}
-			m.Close()
+			m.Close(context.Background())
 		})
 	}
 }
@@ -190,7 +194,7 @@ func TestClipboard_CloseKillsAHungCopy(t *testing.T) {
 	_, job := m.Update(key("y"))
 	go job()
 	start := time.Now()
-	m.Close()
+	m.Close(context.Background())
 	// Gone by the time Close returns: csvless exits right after.
 	select {
 	case err := <-calls:
@@ -212,7 +216,7 @@ func TestClipboard_CloseLetsACopyFinish(t *testing.T) {
 	m := newTestModel(t, "a,b\n1,2\n")
 	_, job := m.Update(key("y"))
 	go job()
-	m.Close()
+	m.Close(context.Background())
 	if got := board.Load(); got != "1" {
 		t.Errorf("copied %q, want 1", got)
 	}
@@ -292,7 +296,7 @@ func TestClipboard_PasteWaitsForTheCopiesBeforeIt(t *testing.T) {
 		if want := "paste failed: the copy before it gave no answer in 50ms"; m.statusMsg != want {
 			t.Errorf("status %q, want %q", m.statusMsg, want)
 		}
-		m.Close()
+		m.Close(context.Background())
 	})
 }
 
@@ -309,7 +313,7 @@ func TestClipboard_QuitMakesTheLastCopy(t *testing.T) {
 	if _, cmd := m.Update(key("q")); !isQuit(cmd) {
 		t.Fatal("q didn't quit")
 	}
-	m.Close()
+	m.Close(context.Background())
 	if got := board.Load(); got != "2" {
 		t.Errorf("clipboard %q after q, want the 2 of the last y", got)
 	}
@@ -387,8 +391,8 @@ func TestClipboard_CloseMakesACopyBubbleTeaNeverRan(t *testing.T) {
 		t.Fatal("y started no copy")
 	} // and Bubble Tea never runs it
 	start := time.Now()
-	m.Close()
-	m.Close() // runXLSXFile's and runProgram's: the second does nothing
+	m.Close(context.Background())
+	m.Close(context.Background()) // a second Close does nothing
 	if took := time.Since(start); took > clipboardQuitGrace/2 {
 		t.Errorf("Close took %v", took)
 	}
@@ -404,7 +408,7 @@ func TestClipboard_ACopyRunAfterCloseDoesNothing(t *testing.T) {
 	setForTest(t, &clipboardWrite, func(_ context.Context, text string) error { copied = append(copied, text); return nil })
 	m := newTestModel(t, "a,b\n1,2\n")
 	_, job := m.Update(key("y"))
-	m.Close()
+	m.Close(context.Background())
 	if msg := job(); msg != nil {
 		t.Errorf("the Cmd run after Close gave %T", msg)
 	}
@@ -461,5 +465,31 @@ func TestClipboard_PasteAfterACopyFailureWasShown(t *testing.T) {
 	m.Update(key("p"))
 	if got, _ := m.cellValue(0, 1); got != "orange" {
 		t.Errorf("B2 = %q, want the orange copied since", got)
+	}
+}
+
+// TestClipboard_QuitEndingEndsTheClosingWait: quit ending while Close
+// waits for a copy (main ends it on SIGINT or SIGTERM) kills the helper
+// at once, and Close returns for main's cleanup to run.
+func TestClipboard_QuitEndingEndsTheClosingWait(t *testing.T) {
+	setForTest(t, &clipboardQuitGrace, 10*time.Second)
+	calls := hangClipboard(t)
+	m := newTestModel(t, "a,b\n1,2\n")
+	_, job := m.Update(key("y"))
+	go job()
+	quit, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(50*time.Millisecond, cancel)
+	start := time.Now()
+	m.Close(quit)
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("Close took %v", took)
+	}
+	select {
+	case err := <-calls:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("the helper's context ended with %v, want canceled", err)
+		}
+	default:
+		t.Error("Close returned with the helper still running")
 	}
 }
