@@ -1153,10 +1153,11 @@
     `q` と同じく終わる(Bubble Tea も SIGTERM を終了として扱う)。`Close` はシグナルを扱わず、
     `context` で待ちを打ち切る(net/http の `Server.Shutdown(ctx)` と同じ形)。その `context` は
     main の `quitContext` が `signal.NotifyContext` で作り、無視した状態で起動されたシグナル(`&` で
-    起動したときの SIGINT)は対象にしない。以前は `Close` が SIGHUP も受けていたため、nohup で
-    起動しても `Close` の待ちの間だけ SIGHUP の無視が解け、ハングアップで最後のコピーが失われた
-    (Go の `signal.Notify` は無視されたシグナルの無視を解く)。SIGHUP を扱うのは次の
-    `quitOnHangup` だけ
+    起動したときの SIGINT)は対象にしない。無視かどうかは起動時に読んでおく(Bubble Tea の `Run` が
+    SIGINT を登録して解除した後は、`signal.Ignored` が無視を返さない)。以前は `Close` が SIGHUP も
+    受けていたため、nohup で起動しても `Close` の待ちの間だけ SIGHUP の無視が解け、ハングアップで
+    最後のコピーが失われた(Go の `signal.Notify` は無視されたシグナルの無視を解く)。SIGHUP を
+    扱うのは次の `quitOnHangup` だけ
   - 実行中の SIGHUP(端末を閉じた)は `quitOnHangup` が受けて、lazygit(`pkg/cleanup`)と同じく、UI を
     通さずに後片付けをしてから SIGHUP で終わる。後片付けは、まだ動いているヘルパーのプロセスグループの
     kill(`clip.KillRunning`。別セッションなので端末のハングアップが届かない。コピーが済んで残った

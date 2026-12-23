@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -193,6 +194,12 @@ func TestClipboard_CloseKillsAHungCopy(t *testing.T) {
 	m := newTestModel(t, "a,b\n1,2\n")
 	_, job := m.Update(key("y"))
 	go job()
+	// The Cmd claims the copy first, as Bubble Tea runs it at once: Close
+	// claiming it instead makes it under its own deadline (see
+	// TestClipboard_CloseMakesACopyBubbleTeaNeverRan).
+	for !m.clip.copying.claimed.Load() {
+		runtime.Gosched()
+	}
 	start := time.Now()
 	m.Close(context.Background())
 	// Gone by the time Close returns: csvless exits right after.

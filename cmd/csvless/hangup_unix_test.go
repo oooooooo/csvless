@@ -25,6 +25,12 @@ func TestIgnoredSignalsStayIgnored(t *testing.T) {
 		defer onHangup(func() { cleaned <- struct{}{} })()
 		stop := quitOnHangup()
 		defer stop()
+		// Bubble Tea's Run catches SIGINT and SIGTERM until it returns
+		// (tea.go): after that, signal.Ignored no longer tells an
+		// ignored SIGINT.
+		tea := make(chan os.Signal, 1)
+		signal.Notify(tea, syscall.SIGINT, syscall.SIGTERM)
+		signal.Stop(tea)
 		quit, cancel := quitContext() // as runProgram makes it for Close
 		defer cancel()
 		_ = syscall.Kill(syscall.Getpid(), syscall.SIGHUP)
@@ -36,10 +42,9 @@ func TestIgnoredSignalsStayIgnored(t *testing.T) {
 			t.Error("a signal csvless was started to ignore ended Close's wait")
 		case <-time.After(200 * time.Millisecond):
 		}
-		for _, s := range []os.Signal{syscall.SIGHUP, os.Interrupt} {
-			if !signal.Ignored(s) {
-				t.Errorf("%v is no longer ignored", s)
-			}
+		// The SIGINT still ignored shows as this child living on.
+		if !signal.Ignored(syscall.SIGHUP) {
+			t.Error("SIGHUP is no longer ignored")
 		}
 		return
 	}
