@@ -1153,7 +1153,13 @@
     `context`
 - 終了のシグナル(SIGINT・SIGTERM・SIGHUP)は、crush(Charm、Bubble Tea v2.4.1)と同じ形で扱う(#4)。
   main の最初で `notifyContext` が `context` を作り、シグナルを受けると、そのシグナルを cause に入れて
-  終わらせる。この `context` を `tea.WithContext` で Bubble Tea に、`Close` にも渡す
+  終わらせる。この `context` を `tea.WithContext` で Bubble Tea に、`Close` にも渡す。
+  Bubble Tea 自身の SIGINT・SIGTERM の処理は `tea.WithoutSignalHandler` で外す
+  (crush は外していない)。Go はシグナルを登録したすべてのチャネルに送るので、残すと
+  Bubble Tea が先に `Run` を終えて、`context` がシグナルを記録する前に main がそれを読む
+  ことがあり、SIGTERM は終了コード 0、SIGINT は 1 とエラー表示で終わった(記録を遅らせた
+  一時ビルドで再現。CodeRabbit の指摘)。端末サイズ(SIGWINCH)と再開(SIGCONT)は
+  Bubble Tea が扱ったまま
   - `context` が終わると Bubble Tea の `Run` は自分の終了処理を通って端末を戻し(代替画面を出て、raw モードを
     解く)、返る。それから `run` の defer(`Model.Close`、ファイル・ワークブックを閉じる、など)が全部済んで
     から、main がそのシグナルを既定の動作に戻して自分に送り直し、シグナルで終わる(lazygit の
@@ -1175,10 +1181,9 @@
     閉じるまで終わらない。エディタの結果のメッセージは届かない(Bubble Tea が終了中に捨てる)ので、
     編集は確定しない。一時ファイルは `Close` が消す(`Model.editPath`)
   - 無視した状態で起動されたシグナル(nohup の SIGHUP、`&` で起動したときの SIGINT)は登録しない
-    (Go の `signal.Notify` は無視を解く)。ただし Bubble Tea 自身も `Run` の間 SIGINT・SIGTERM を登録する
-    ので(crush もこの処理を外していない。main でも同じ)、表示中の SIGINT は無視されていても終わる。
-    nohup の SIGHUP は Bubble Tea が登録しないので、無視のまま残る。無視かどうかは起動時に読んで
-    おく(Bubble Tea の `Run` が SIGINT を登録して解除した後は、`signal.Ignored` が無視を返さない)。
+    (Go の `signal.Notify` は無視を解く)。Bubble Tea 自身の処理も外したので、表示中も無視のまま残る
+    (main では Bubble Tea が SIGINT を登録していたので、無視していても終わった)。無視かどうかは
+    起動時に、何かが登録する前に読んでおく(登録して解除した後は、`signal.Ignored` が無視を返さない)。
     登録するものが無いときは `signal.Notify` を呼ばない(引数なしの `Notify` は全シグナルを受ける)
   - パイプ入力の一時ファイルは、開いた直後に名前を消す(tmpfile(3) と同じ。コピーのヘルパーの stderr の
     一時ファイルも同じ)。書き込みと読み込みの 2 つの開いたファイルが残るので読み続けられ、シグナルでも

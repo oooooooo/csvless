@@ -572,12 +572,16 @@ func sampleRows(file *csvindex.File, n int) [][]string {
 // (after $EDITOR exits, if it runs), and Close, also given ctx, does not
 // wait for copies still to be made. A signal before the program starts
 // keeps it from starting.
+//
+// Bubble Tea's own SIGINT and SIGTERM handler is off: it got the signal
+// too, and could end Run before ctx kept the signal, and csvless then
+// exited 0 (SIGTERM) or 1 (SIGINT) instead of by the signal.
 func runProgram(ctx context.Context, model *tui.Model) error {
 	defer model.Close(ctx)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	_, err := newProgram(model, tea.WithContext(ctx)).Run()
+	_, err := newProgram(model, tea.WithContext(ctx), tea.WithoutSignalHandler()).Run()
 	return err
 }
 

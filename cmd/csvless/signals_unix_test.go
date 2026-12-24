@@ -24,12 +24,6 @@ func TestIgnoredSignalsStayIgnored(t *testing.T) {
 	if os.Getenv("CSVLESS_IGNORED_SIGNALS_CHILD") == "1" {
 		ctx, stop := notifyContext(context.Background(), terminationSignals...)
 		defer stop()
-		// Bubble Tea's Run catches SIGINT and SIGTERM until it returns
-		// (tea.go): after that, signal.Ignored no longer tells an
-		// ignored SIGINT.
-		tea := make(chan os.Signal, 1)
-		signal.Notify(tea, syscall.SIGINT, syscall.SIGTERM)
-		signal.Stop(tea)
 		_ = syscall.Kill(syscall.Getpid(), syscall.SIGHUP)
 		_ = syscall.Kill(syscall.Getpid(), syscall.SIGINT)
 		select {

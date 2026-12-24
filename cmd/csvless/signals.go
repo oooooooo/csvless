@@ -11,11 +11,9 @@ import (
 // terminationSignals end csvless tidily, as crush's do: Ctrl+C before the
 // UI takes the terminal, SIGTERM, and SIGHUP from a closed terminal. One
 // csvless was started to ignore (SIGHUP under nohup, SIGINT in a job
-// started with &) is left out: Notify would catch it. Bubble Tea's Run
-// catches SIGINT and SIGTERM itself while it runs (crush keeps that
-// handler too), so only SIGHUP stays ignored then. They are read as
-// csvless starts: once Run has caught SIGINT and let it go,
-// signal.Ignored no longer tells.
+// started with &) is left out, and stays ignored: Notify would catch it,
+// and Bubble Tea's own handler, which would too, is off (see runProgram).
+// They are read as csvless starts, before anything has caught one.
 var terminationSignals = notIgnored(os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 
 func notIgnored(sigs ...os.Signal) []os.Signal {
