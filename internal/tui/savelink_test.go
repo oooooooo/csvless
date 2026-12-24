@@ -88,7 +88,7 @@ func newTestWorkbookModelOpening(t *testing.T, path string) *Model {
 	}
 	t.Cleanup(func() { _ = wb.Close() })
 	m := NewWorkbook(path, wb, 0, true, false, false, false)
-	t.Cleanup(m.Close)
+	t.Cleanup(m.closeForTest)
 	waitIndexed(t, m)
 	m.width, m.height = 400, 10
 	return m

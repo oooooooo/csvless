@@ -20,8 +20,13 @@ import (
 // the system's helper.
 func useHelper(t *testing.T, copyScript, pasteScript string) {
 	t.Helper()
+	useHelperArgv(t, &helper{copy: []string{"sh", "-c", copyScript}, paste: []string{"sh", "-c", pasteScript}})
+}
+
+// useHelperArgv makes copy and paste run h in place of the system's helper.
+func useHelperArgv(t *testing.T, h *helper) {
+	t.Helper()
 	old := detect
-	h := &helper{copy: []string{"sh", "-c", copyScript}, paste: []string{"sh", "-c", pasteScript}}
 	detect = func() (*helper, error) { return h, nil }
 	t.Cleanup(func() { detect = old })
 }
@@ -300,10 +305,8 @@ func TestAPasteHelpersChildIsKilled(t *testing.T) {
 // TestAPasteHelperThatCantStartIsAnError: one that never started has no
 // process group to kill; asking for it panicked.
 func TestAPasteHelperThatCantStartIsAnError(t *testing.T) {
-	old := detect
 	h := &helper{paste: []string{filepath.Join(t.TempDir(), "missing")}}
-	detect = func() (*helper, error) { return h, nil }
-	t.Cleanup(func() { detect = old })
+	useHelperArgv(t, h)
 	if _, err := Read(context.Background()); err == nil {
 		t.Error("Read of a missing helper: no error")
 	}

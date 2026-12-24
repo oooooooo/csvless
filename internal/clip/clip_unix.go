@@ -82,7 +82,7 @@ func Write(ctx context.Context, text string) error {
 	if err != nil {
 		return err
 	}
-	_, err = run(ctx, h.copy, strings.NewReader(text), false)
+	_, err = run(ctx, h.copy, strings.NewReader(text))
 	return err
 }
 
@@ -92,7 +92,7 @@ func Read(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	out, err := run(ctx, h.paste, nil, true)
+	out, err := run(ctx, h.paste, nil)
 	if err != nil {
 		return "", err
 	}
@@ -111,22 +111,6 @@ const waitDelay = 500 * time.Millisecond
 // stderrMax is how much of a helper's stderr an error quotes.
 const stderrMax = 4096
 
-// run runs argv with stdin and returns what it printed, if output.
-//
-// The helper starts a session of its own, as Helix starts its helpers
-// (setsid): the terminal's signals are not sent to it, and when ctx ends
-// before the helper does, its whole process group is killed, a child
-// such as the xclip a wrapper script started included. That holds after
-// the helper has exited too, while a child it left holds a pipe run reads.
-//
-// A child left running after a copy's helper returns, such as the one
-// wl-copy and xclip fork to hold the selection, is left alone when the
-// copy was made: killing it loses the copy. It is killed when the copy
-// was not made (the helper failed, timed out, or exited with text it did
-// not take still to write), and always after a paste.
-//
-// The text goes to the helper through stdin as an io.Reader, so writing
-// it never blocks past ctx.
 // running is the process groups of the helpers still running, for
 // KillRunning.
 var running = struct {
@@ -183,7 +167,25 @@ func untrack(pgid int) {
 	running.Unlock()
 }
 
-func run(ctx context.Context, argv []string, stdin *strings.Reader, output bool) ([]byte, error) {
+// run runs argv: a copy's helper with the text on stdin, or with stdin
+// nil a paste's, returning what it printed.
+//
+// The helper starts a session of its own, as Helix starts its helpers
+// (setsid): the terminal's signals are not sent to it, and when ctx ends
+// before the helper does, its whole process group is killed, a child
+// such as the xclip a wrapper script started included. That holds after
+// the helper has exited too, while a child it left holds a pipe run reads.
+//
+// A child left running after a copy's helper returns, such as the one
+// wl-copy and xclip fork to hold the selection, is left alone when the
+// copy was made: killing it loses the copy. It is killed when the copy
+// was not made (the helper failed, timed out, or exited with text it did
+// not take still to write), and always after a paste.
+//
+// The text goes to the helper through stdin as an io.Reader, so writing
+// it never blocks past ctx.
+func run(ctx context.Context, argv []string, stdin *strings.Reader) ([]byte, error) {
+	output := stdin == nil
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
@@ -293,14 +295,14 @@ func (s helperStderr) message(err error) string {
 	switch {
 	case s.buf != nil:
 		b = s.buf.Bytes()
+		if len(b) > stderrMax {
+			b = b[:stderrMax]
+		}
 	case s.f != nil:
 		// ReadAt leaves the offset alone: a child still running shares it.
 		b = make([]byte, stderrMax)
 		n, _ := s.f.ReadAt(b, 0)
 		b = b[:n]
-	}
-	if len(b) > stderrMax {
-		b = b[:stderrMax]
 	}
 	return strings.Join(strings.Fields(string(b)), " ")
 }

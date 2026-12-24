@@ -3,11 +3,8 @@ package tui
 import (
 	"context"
 	"errors"
-	"os"
-	"os/signal"
 	"slices"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -91,10 +88,6 @@ type clipboardWrittenMsg struct{ job *copyJob }
 
 const copyingStatus = "copying to the clipboard…"
 
-// quitSignalsCaught is called once Close catches the quit signals, for a
-// test to send one only then: before, it would end the test process.
-var quitSignalsCaught = func() {}
-
 // cancelCopies drops the copies of earlier y's still waiting, for a
 // formula's result or behind the copy running: the latest y wins, a
 // refused or failed one too, and one waiting would land after it.
@@ -144,13 +137,13 @@ func (m *Model) copyDone(msg clipboardWrittenMsg) tea.Cmd {
 		m.clip.copyNext = nil
 		return m.startCopy(*next)
 	}
-	switch {
-	case msg.job.err != nil && (m.statusMsg == copyingStatus || m.statusKind != statusError):
+	if msg.job.err != nil {
 		// An error said since the y, such as a save's, stays: the copy's
 		// comes seconds later and would hide it.
-		m.setStatus(statusError, "copy failed: %s", clipboardError(msg.job.err, clipboardTimeout))
-	case msg.job.err != nil:
-	case m.statusMsg == copyingStatus:
+		if m.statusMsg == copyingStatus || m.statusKind != statusError {
+			m.setStatus(statusError, "copy failed: %s", clipboardError(msg.job.err, clipboardTimeout))
+		}
+	} else if m.statusMsg == copyingStatus {
 		// Something said since the y stays: a copy that went is not
 		// worth hiding it for.
 		m.setStatus(statusSuccess, "copied to clipboard")
@@ -188,24 +181,22 @@ func (m *Model) readClipboard() (string, error) {
 	ctx, cancel := context.WithTimeout(m.clipCtx(), pasteTimeout)
 	defer cancel()
 	if job := m.clip.copying; job != nil {
+		timeout := clipboardTimeout
 		if job.claimed.CompareAndSwap(false, true) {
 			// Its Cmd has not run yet: p makes the copy, as it makes the
 			// latest y below, and its failure is p's.
 			job.run(ctx, clipboardWrite)
-			m.clip.copying = nil
-			if job.err != nil && m.clip.copyNext == nil {
-				return "", &copyFailedError{job.err, pasteTimeout}
-			}
+			timeout = pasteTimeout
 		} else {
 			select {
 			case <-job.done:
 			case <-ctx.Done():
 				return "", &clip.TimeoutError{Helper: "the copy before it"}
 			}
-			m.clip.copying = nil // its copyDone, still to come, has nothing to do
-			if job.err != nil && m.clip.copyNext == nil {
-				return "", &copyFailedError{job.err, clipboardTimeout}
-			}
+		}
+		m.clip.copying = nil // a copyDone still to come has nothing to do
+		if job.err != nil && m.clip.copyNext == nil {
+			return "", &copyFailedError{job.err, timeout}
 		}
 	}
 	if next := m.clip.copyNext; next != nil {
@@ -226,21 +217,18 @@ func clipboardError(err error, timeout time.Duration) string {
 	return err.Error()
 }
 
-// quitSignals end the wait in stopClipboard at once.
-var quitSignals = []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP}
-
 // stopClipboard ends the clipboard's work as the program ends: it makes
 // the copy Bubble Tea never ran, and the latest y after it, within
 // clipboardQuitGrace, and then kills whatever helper still runs. Close
 // calls it: a helper left running after csvless exits would go on forever
 // if it hangs.
 //
-// A signal that would end csvless meanwhile ends the wait at once: the
-// helpers are killed, and stopClipboard returns for the program to end
-// as it does after a q (Bubble Tea, too, takes SIGTERM as a quit).
-// Sending the signal on instead ended the process before main's cleanup
-// ran, leaving the temporary file of piped input behind.
-func (m *Model) stopClipboard() {
+// quit ending meanwhile ends the wait at once, as a context ends
+// net/http's Server.Shutdown: the helpers are killed, and stopClipboard
+// returns. main ends quit on a signal that would end csvless; which
+// signals, and whether csvless was started to ignore one, is main's to
+// decide, not the Model's.
+func (m *Model) stopClipboard(quit context.Context) {
 	if m.clip.closed {
 		return
 	}
@@ -248,11 +236,6 @@ func (m *Model) stopClipboard() {
 	if m.clip.ctx == nil {
 		return
 	}
-	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, quitSignals...)
-	defer signal.Stop(sigs) // a signal after this ends csvless as it would have
-	quitSignalsCaught()
-
 	deadline := time.Now().Add(clipboardQuitGrace)
 	var running []chan struct{}
 	// start makes job here, if its Cmd has not claimed it: Update no longer
@@ -267,13 +250,13 @@ func (m *Model) stopClipboard() {
 		}
 		running = append(running, job.done)
 	}
-	caught := false
 	if job := m.clip.copying; job != nil {
 		start(job)
-		caught = waitClosed(job.done, deadline, sigs)
-		if next := m.clip.copyNext; next != nil && !caught && isClosed(job.done) {
-			start(&copyJob{value: *next, done: make(chan struct{})})
-			waitClosed(running[len(running)-1], deadline, sigs)
+		waitClosed(job.done, deadline, quit.Done())
+		if next := m.clip.copyNext; next != nil && quit.Err() == nil && isClosed(job.done) {
+			nextJob := &copyJob{value: *next, done: make(chan struct{})}
+			start(nextJob)
+			waitClosed(nextJob.done, deadline, quit.Done())
 		}
 	}
 	m.clip.stop()
@@ -285,18 +268,16 @@ func (m *Model) stopClipboard() {
 	}
 }
 
-// waitClosed waits until deadline for done to close; it reports whether a
-// signal on sigs ended the wait first.
-func waitClosed(done <-chan struct{}, deadline time.Time, sigs <-chan os.Signal) (caught bool) {
+// waitClosed waits for done to close, until deadline or until quit
+// closes.
+func waitClosed(done <-chan struct{}, deadline time.Time, quit <-chan struct{}) {
 	timer := time.NewTimer(time.Until(deadline))
 	defer timer.Stop()
 	select {
 	case <-done:
 	case <-timer.C:
-	case <-sigs:
-		return true
+	case <-quit:
 	}
-	return false
 }
 
 func isClosed(done <-chan struct{}) bool {

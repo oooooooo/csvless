@@ -1146,11 +1146,18 @@
     ヘルパーが応答しないときに最大 2 秒止まることと引き換えに、他ツールと同じ形に戻した
   - 終了時(`Model.Close`)は、走っているコピー(Cmd が走らせていなければ自分で走らせる)を 1 秒まで
     待ち、その間に返れば最後に残ったコピーもする。それから残ったヘルパーを kill し、消えるのを
-    待って返る。`y` の直後の `q` でもコピーが残り、止まったヘルパーは残らない。2 回目の `Close` は
-    何もしない(xlsx では `runXLSXFile` と `runProgram` の両方が呼ぶ)
-  - 待つ間に SIGINT・SIGTERM・SIGHUP が来たら、すぐ kill して返る。シグナルを自分に送り直すと
+    待って返る。`y` の直後の `q` でもコピーが残り、止まったヘルパーは残らない。`Close` を呼ぶのは
+    `runProgram` だけ(2 回目の `Close` は何もしない)
+  - 待つ間に SIGINT・SIGTERM が来たら、すぐ kill して返る。シグナルを自分に送り直すと
     main の後始末(パイプ入力の一時ファイルの削除など)が飛ばされ、一時ファイルが残った。返った後は
-    `q` と同じく終わる(Bubble Tea も SIGTERM を終了として扱う)
+    `q` と同じく終わる(Bubble Tea も SIGTERM を終了として扱う)。`Close` はシグナルを扱わず、
+    `context` で待ちを打ち切る(net/http の `Server.Shutdown(ctx)` と同じ形)。その `context` は
+    main の `quitContext` が `signal.NotifyContext` で作り、無視した状態で起動されたシグナル(`&` で
+    起動したときの SIGINT)は対象にしない。無視かどうかは起動時に読んでおく(Bubble Tea の `Run` が
+    SIGINT を登録して解除した後は、`signal.Ignored` が無視を返さない)。以前は `Close` が SIGHUP も
+    受けていたため、nohup で起動しても `Close` の待ちの間だけ SIGHUP の無視が解け、ハングアップで
+    最後のコピーが失われた(Go の `signal.Notify` は無視されたシグナルの無視を解く)。SIGHUP を
+    扱うのは次の `quitOnHangup` だけ
   - 実行中の SIGHUP(端末を閉じた)は `quitOnHangup` が受けて、lazygit(`pkg/cleanup`)と同じく、UI を
     通さずに後片付けをしてから SIGHUP で終わる。後片付けは、まだ動いているヘルパーのプロセスグループの
     kill(`clip.KillRunning`。別セッションなので端末のハングアップが届かない。コピーが済んで残った

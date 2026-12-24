@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -252,9 +253,10 @@ func (m *Model) runWaiting() tea.Cmd {
 // Close stops the clipboard's helpers still running (see stopClipboard)
 // and the formula Previewer, waiting for it to close the workbooks it
 // opened. Call it once the program has ended, before closing the
-// workbook. Calling it again does nothing.
-func (m *Model) Close() {
-	m.stopClipboard()
+// workbook. quit ending cuts short the wait for the copies still to be
+// made. Calling it again does nothing.
+func (m *Model) Close(quit context.Context) {
+	m.stopClipboard(quit)
 	if m.previewer == nil {
 		return
 	}
