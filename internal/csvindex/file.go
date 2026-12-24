@@ -2,6 +2,7 @@ package csvindex
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -343,7 +344,16 @@ func OpenGrowing(path string, writerDone <-chan struct{}, opts Options) (*File, 
 	if err != nil {
 		return nil, err
 	}
+	return OpenGrowingFile(context.Background(), osFile, writerDone, opts)
+}
 
+// OpenGrowingFile is OpenGrowing on osFile, open already, which the File
+// takes over: it only ever reads, stats and maps the open file, so the
+// file's name may be gone (piped input's temp file is removed as soon as
+// it is open, as tmpfile(3) does). Its wait for the first row ends when
+// ctx does, with ctx's error: input that never comes must not keep a
+// signal from ending csvless.
+func OpenGrowingFile(ctx context.Context, osFile *os.File, writerDone <-chan struct{}, opts Options) (*File, error) {
 	f := &File{osFile: osFile, delimiter: opts.Delimiter}
 	f.stop = make(chan struct{})
 	f.wg.Go(func() { f.growAndIndex(writerDone) })
@@ -352,6 +362,9 @@ func OpenGrowing(path string, writerDone <-chan struct{}, opts Options) (*File, 
 		select {
 		case <-writerDone:
 			return f, nil
+		case <-ctx.Done():
+			_ = f.Close()
+			return nil, ctx.Err()
 		case <-time.After(growPollInterval / 10):
 		}
 	}

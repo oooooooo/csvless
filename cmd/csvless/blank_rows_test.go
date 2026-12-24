@@ -55,15 +55,18 @@ func TestProgram_ShowsAFileOfBlankLines(t *testing.T) {
 				_, err := p.Run()
 				done <- err
 			}()
-			// waitFor waits until the output since from shows all of
-			// texts. The program redraws only what changed, so a text
-			// that stays on screen isn't written again.
-			waitFor := func(from int, texts ...string) {
+			// waitFor waits until the screen shows all of texts. The
+			// program redraws only what changed, down to a few cells of
+			// a line, so the output is replayed onto a screen first.
+			waitFor := func(texts ...string) {
 				t.Helper()
 				shown := func() bool {
-					o := out.String()[from:]
+					var screen strings.Builder
+					for row := range 10 {
+						screen.WriteString(screenRowOf(out.String(), row, 80) + "\n")
+					}
 					for _, text := range texts {
-						if !strings.Contains(o, text) {
+						if !strings.Contains(screen.String(), text) {
 							return false
 						}
 					}
@@ -81,18 +84,17 @@ func TestProgram_ShowsAFileOfBlankLines(t *testing.T) {
 					}
 				}
 			}
-			waitFor(0, "col 1", c.footer)
+			waitFor("col 1", c.footer)
 			// press sends keys and, unless want is "", waits for the
 			// footer to show want. A file of one row has nowhere to
 			// move: its screen stays as it is.
 			press := func(want string, keys ...string) {
 				t.Helper()
-				from := len(out.String())
 				for _, k := range keys {
 					p.Send(tea.KeyPressMsg{Text: k, Code: []rune(k)[0]})
 				}
 				if want != "" {
-					waitFor(from, want)
+					waitFor(want)
 				}
 			}
 			press(c.last, "G")

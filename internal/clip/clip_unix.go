@@ -111,62 +111,6 @@ const waitDelay = 500 * time.Millisecond
 // stderrMax is how much of a helper's stderr an error quotes.
 const stderrMax = 4096
 
-// running is the process groups of the helpers still running, for
-// KillRunning.
-var running = struct {
-	sync.Mutex
-	groups map[int]struct{}
-	ended  bool // KillRunning ran: csvless is ending
-}{groups: map[int]struct{}{}}
-
-// errEnding refuses a helper once KillRunning ran: it would outlive
-// csvless.
-var errEnding = errors.New("csvless is ending")
-
-// KillRunning kills the process group of every helper still running. It
-// is for csvless to call when a signal ends it at once, from any
-// goroutine: a helper runs in a session of its own, which the hangup that
-// ends csvless does not reach. The child a copy's helper left to serve the
-// clipboard is not in this list once the copy is made, and stays.
-func KillRunning() {
-	running.Lock()
-	defer running.Unlock()
-	for pgid := range running.groups {
-		_ = syscall.Kill(-pgid, syscall.SIGKILL)
-	}
-	clear(running.groups)
-	running.ended = true
-}
-
-// start starts cmd and records its process group under the lock
-// KillRunning takes, as libuv (Neovim's) records a child before the loop
-// can handle a signal: KillRunning finds every helper started, and none
-// starts after it. A hangup waits for a helper starting meanwhile: one it
-// missed would outlive csvless.
-func start(cmd *exec.Cmd) error {
-	running.Lock()
-	defer running.Unlock()
-	if running.ended {
-		return errEnding
-	}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	started()
-	running.groups[cmd.Process.Pid] = struct{}{}
-	return nil
-}
-
-// started is called between a helper's start and its record, for a test
-// to send KillRunning there.
-var started = func() {}
-
-func untrack(pgid int) {
-	running.Lock()
-	delete(running.groups, pgid)
-	running.Unlock()
-}
-
 // run runs argv: a copy's helper with the text on stdin, or with stdin
 // nil a paste's, returning what it printed.
 //
@@ -200,7 +144,7 @@ func run(ctx context.Context, argv []string, stdin *strings.Reader) ([]byte, err
 	if output {
 		cmd.Stdout = &out
 	}
-	err := start(cmd)
+	err := cmd.Start()
 	if err == nil {
 		err = wait(ctx, cmd)
 	}
@@ -209,11 +153,8 @@ func run(ctx context.Context, argv []string, stdin *strings.Reader) ([]byte, err
 	// unwritten shows it, but only for text past what the pipe holds
 	// (64KiB on Linux): text that fits is written whether read or not.
 	short := stdin != nil && stdin.Len() > 0
-	if cmd.Process != nil {
-		if output || err != nil || timedOut != nil || short {
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		}
-		untrack(cmd.Process.Pid)
+	if cmd.Process != nil && (output || err != nil || timedOut != nil || short) {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
 	name := filepath.Base(argv[0])
 	switch {

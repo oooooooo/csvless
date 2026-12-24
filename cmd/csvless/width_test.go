@@ -68,7 +68,11 @@ func (b *syncBuffer) String() string {
 // wide when layout.AmbiguousWide says so.
 func screenRow(t *testing.T, out string, row int) string {
 	t.Helper()
-	const cols = 20
+	return screenRowOf(out, row, 20)
+}
+
+// screenRowOf is screenRow on a terminal cols cells wide.
+func screenRowOf(out string, row, cols int) string {
 	grid := map[[2]int]string{}
 	x, y := 0, 0
 	p := ansi.NewParser()
@@ -104,9 +108,15 @@ func screenRow(t *testing.T, out string, row int) string {
 				x = arg(0, 1) - 1
 			case 'H':
 				y, x = arg(0, 1)-1, arg(1, 1)-1
-			case 'J', 'K':
+			case 'J': // 0: to the end of the screen, 2: all of it
 				for k := range grid {
-					if k[1] > y || k[1] == y && k[0] >= x {
+					if arg(0, 0) == 2 || k[1] > y || k[1] == y && k[0] >= x {
+						delete(grid, k)
+					}
+				}
+			case 'K': // 0: to the end of the line, 1: to its start, 2: all of it
+				for k := range grid {
+					if k[1] == y && (arg(0, 0) == 2 || arg(0, 0) == 1 && k[0] <= x || arg(0, 0) == 0 && k[0] >= x) {
 						delete(grid, k)
 					}
 				}
