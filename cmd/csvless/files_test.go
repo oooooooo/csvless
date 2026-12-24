@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -110,8 +111,12 @@ func TestSelectPaths_SingleFileUnchecked(t *testing.T) {
 func TestRunFile_NamesTheFileOnce(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "missing.csv")
 	for name, run := range map[string]func() error{
-		"one file":      func() error { return runFile(path, false, false, false, false, false, csvindex.Options{}) },
-		"several files": func() error { return runFiles([]string{path}, false, false, false, false, false, csvindex.Options{}) },
+		"one file": func() error {
+			return runFile(context.Background(), path, false, false, false, false, false, csvindex.Options{})
+		},
+		"several files": func() error {
+			return runFiles(context.Background(), []string{path}, false, false, false, false, false, csvindex.Options{})
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := run()

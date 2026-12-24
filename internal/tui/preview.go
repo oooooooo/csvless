@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
@@ -250,13 +251,20 @@ func (m *Model) runWaiting() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// Close stops the clipboard's helpers still running (see stopClipboard)
-// and the formula Previewer, waiting for it to close the workbooks it
-// opened. Call it once the program has ended, before closing the
-// workbook. quit ending cuts short the wait for the copies still to be
-// made. Calling it again does nothing.
+// Close stops the clipboard's helpers still running (see stopClipboard),
+// waits for the saves under way (see saveOrder.close), removes the temp
+// file of an edit whose result never arrived, and stops the formula
+// Previewer, waiting for it to close the workbooks it opened. Call it
+// once the program has ended, before closing the file or workbook. quit
+// ending cuts short the wait for the copies still to be made. Calling it
+// again does nothing.
 func (m *Model) Close(quit context.Context) {
 	m.stopClipboard(quit)
+	m.saves.close()
+	if m.editPath != "" {
+		_ = os.Remove(m.editPath)
+		m.editPath = ""
+	}
 	if m.previewer == nil {
 		return
 	}

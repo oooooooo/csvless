@@ -1148,32 +1148,59 @@
     待ち、その間に返れば最後に残ったコピーもする。それから残ったヘルパーを kill し、消えるのを
     待って返る。`y` の直後の `q` でもコピーが残り、止まったヘルパーは残らない。`Close` を呼ぶのは
     `runProgram` だけ(2 回目の `Close` は何もしない)
-  - 待つ間に SIGINT・SIGTERM が来たら、すぐ kill して返る。シグナルを自分に送り直すと
-    main の後始末(パイプ入力の一時ファイルの削除など)が飛ばされ、一時ファイルが残った。返った後は
-    `q` と同じく終わる(Bubble Tea も SIGTERM を終了として扱う)。`Close` はシグナルを扱わず、
-    `context` で待ちを打ち切る(net/http の `Server.Shutdown(ctx)` と同じ形)。その `context` は
-    main の `quitContext` が `signal.NotifyContext` で作り、無視した状態で起動されたシグナル(`&` で
-    起動したときの SIGINT)は対象にしない。無視かどうかは起動時に読んでおく(Bubble Tea の `Run` が
-    SIGINT を登録して解除した後は、`signal.Ignored` が無視を返さない)。以前は `Close` が SIGHUP も
-    受けていたため、nohup で起動しても `Close` の待ちの間だけ SIGHUP の無視が解け、ハングアップで
-    最後のコピーが失われた(Go の `signal.Notify` は無視されたシグナルの無視を解く)。SIGHUP を
-    扱うのは次の `quitOnHangup` だけ
-  - 実行中の SIGHUP(端末を閉じた)は `quitOnHangup` が受けて、lazygit(`pkg/cleanup`)と同じく、UI を
-    通さずに後片付けをしてから SIGHUP で終わる。後片付けは、まだ動いているヘルパーのプロセスグループの
-    kill(`clip.KillRunning`。別セッションなので端末のハングアップが届かない。コピーが済んで残った
-    wl-copy などの子は対象外)と、`onHangup` で登録したもの(パイプ入力の一時ファイルの削除)。
-    ヘルパーの起動と記録は後片付けと同じロックの中で行い、後片付けの後は起動しない。起動中の
-    ヘルパーがあれば、後片付けはその記録を待つ(libuv も子の exec を待ってから記録し、シグナルは
-    その後で処理する。bash・tmux も記録が済むまでシグナルの処理を後回しにする。Git は記録の前に
-    シグナルを受け付ける隙間を残している)。exec が止まると、SIGHUP で終わるのもその間待たされる。
-    SIGHUP を無視した状態で起動された(nohup)ときは何もしない(受けると無視が解け、`signal.Reset`
-    で無視に戻るので、後片付けだけして動き続け、パイプ入力の一時ファイルが消えていた)。
-    `Close` は通らないので、走っているコピーは待たずに捨てる。`$EDITOR` の実行中でもすぐ終わる。
-    less・tig・lazygit・NeoMutt・Git のエディタ起動も待たずに終わる(エディタの終了まで待つのは
-    Git のページャ処理だけ、Vim・Neovim は捨てる)。Bubble Tea は SIGHUP を扱わず、自分の扱う
-    SIGINT・SIGTERM も `$EDITOR` の実行中は捨てるので、SIGTERM に変えて渡す作りでは、エディタ中の
-    ハングアップが失われて csvless が残った。自分で `p.Quit()` を送る作りは、Bubble Tea v2.0.8 では
-    直後の SIGTERM で終了処理が止まった(v2.1.0 で直った Bubble Tea の不具合。PR #1806)
+  - 待つ間に終了のシグナルが来たら、すぐ kill して返る。`Close` はシグナルを扱わず、`context` で待ちを
+    打ち切る(net/http の `Server.Shutdown(ctx)` と同じ形)。その `context` は、次に述べる終了の
+    `context`
+- 終了のシグナル(SIGINT・SIGTERM・SIGHUP)は、crush(Charm、Bubble Tea v2.4.1)と同じ形で扱う(#4)。
+  main の最初で `notifyContext` が `context` を作り、シグナルを受けると、そのシグナルを cause に入れて
+  終わらせる。この `context` を `tea.WithContext` で Bubble Tea に、`Close` にも渡す。
+  Bubble Tea 自身の SIGINT・SIGTERM の処理は `tea.WithoutSignalHandler` で外す
+  (crush は外していない)。Go はシグナルを登録したすべてのチャネルに送るので、残すと
+  Bubble Tea が先に `Run` を終えて、`context` がシグナルを記録する前に main がそれを読む
+  ことがあり、SIGTERM は終了コード 0、SIGINT は 1 とエラー表示で終わった(記録を遅らせた
+  一時ビルドで再現。CodeRabbit の指摘)。端末サイズ(SIGWINCH)と再開(SIGCONT)は
+  Bubble Tea が扱ったまま
+  - `context` が終わると Bubble Tea の `Run` は自分の終了処理を通って端末を戻し(代替画面を出て、raw モードを
+    解く)、返る。それから `run` の defer(`Model.Close`、ファイル・ワークブックを閉じる、など)が全部済んで
+    から、main がそのシグナルを既定の動作に戻して自分に送り直し、シグナルで終わる(lazygit の
+    `pkg/cleanup` と同じ。待っているシェルには終了コードではなくシグナルで見える。以前の SIGTERM は
+    Bubble Tea の扱いで `q` と同じく終了コード 0 だった)。Windows はシグナルで終われないので
+    終了コード 1(`terminate_windows.go`)。ただし Windows のコンソールを閉じたとき(`CTRL_CLOSE_EVENT`。
+    Go は SIGTERM にする)は、OS が約 5 秒で強制終了するので、エディタ・保存・xlsx の読み込みを待って
+    いる途中なら後片付けも終了コードも保証できない。シグナルの登録は後片付けが済むまで続け、
+    後片付けの間に来た 2 つ目のシグナルで後片付けが飛ばされないようにする
+  - 以前は、SIGHUP を `quitOnHangup` が受けて UI を通さずに後片付けをし、すぐ SIGHUP で終わっていた。
+    端末が raw モードのまま残り(代替画面も出ない)、`$EDITOR` の一時ファイル(`csvless-cell-*.txt`)が
+    残った。SIGTERM・SIGINT は Bubble Tea v2.0.8 が扱っていたが、パイプ入力の最初の行を待つ間
+    (Bubble Tea の起動前)の SIGTERM で一時ファイル(`csvless-stdin-*.csv`)が残り、`$EDITOR` の実行中の
+    SIGTERM では終了処理が止まった(v2.0.8 の `Kill` がシグナル処理の送信待ちで止まる。v2.1.0 で直った
+    PR #1806)。v2.4.1 はシグナル処理の送信が `ctx.Done` でも抜け、`Run` が返るまで登録を続ける
+  - `$EDITOR` の実行中にシグナルが来たら、エディタの終了を待ってから端末を戻して終わる(crush の
+    `openEditor` と同じ。Bubble Tea の `ExecProcess` は実行中のコマンドを待つ)。端末を閉じたときは
+    エディタにも SIGHUP が届くので普通はすぐ終わる。`kill` で csvless にだけ送ったときは、エディタを
+    閉じるまで終わらない。エディタの結果のメッセージは届かない(Bubble Tea が終了中に捨てる)ので、
+    編集は確定しない。一時ファイルは `Close` が消す(`Model.editPath`)
+  - 無視した状態で起動されたシグナル(nohup の SIGHUP、`&` で起動したときの SIGINT)は登録しない
+    (Go の `signal.Notify` は無視を解く)。Bubble Tea 自身の処理も外したので、表示中も無視のまま残る
+    (main では Bubble Tea が SIGINT を登録していたので、無視していても終わった)。無視かどうかは
+    起動時に、何かが登録する前に読んでおく(登録して解除した後は、`signal.Ignored` が無視を返さない)。
+    登録するものが無いときは `signal.Notify` を呼ばない(引数なしの `Notify` は全シグナルを受ける)
+  - パイプ入力の一時ファイルは、開いた直後に名前を消す(tmpfile(3) と同じ。コピーのヘルパーの stderr の
+    一時ファイルも同じ)。書き込みと読み込みの 2 つの開いたファイルが残るので読み続けられ、シグナルでも
+    クラッシュでも何も残らない。最初の行を待つ `csvindex.OpenGrowingFile` は `context` が終われば返る。
+    Windows は開いているファイルを消せないので、`runStdin` が返るときに、書き込み用のファイル(標準入力の
+    終わりを待っているコピーがまだ持っている)も閉じてから消す
+  - 走っている保存は `Close` が終わりを待つ(`saveOrder.close`)。Bubble Tea は終了と重なった Cmd を
+    待たないので、待たないと保存の一時ファイル(`.csvless-save-*`)と、xlsx の保存が開いたワークブック
+    (excelize の一時ファイル `excelize-*`)が残り、保存が読むファイルを先に閉じてしまう。`Close` の後に
+    始まる保存は断る(`errSessionEnding`)。保存が止まっている(応答しないネットワークのファイルなど)
+    と、終わるのもその間待たされる
+  - ほかに `context` で打ち切れない待ち: xlsx を開く `xlsxindex.Open`(シグナルが来ても開き終わるまで
+    待ち、開き終わったら `Run` を始めずに終わる)と、`Close` の中の Previewer(数式の計算)の終わり、
+    ワークブックを閉じるときのシートの読み込みの終わり。どれも、開いた excelize のワークブックを
+    閉じて一時ファイルを消すために待つ
+  - コピーのヘルパーは別セッション(`setsid`)で動くので端末のハングアップは届かないが、`Close` が
+    kill する(コピーが済んで残った wl-copy などの子は対象外)。以前の `clip.KillRunning` は不要になった
   - 入力欄(`/`・`&`・保存先)の Ctrl+V は Bubbles の textinput が `atotto/clipboard` で読む。時間切れは
     無いが、裏の Cmd で走るので画面は止まらない(#21)
 - 保存し忘れによる編集消失を防ぐため、`overlay.Set` されてから直近の保存成功でまだ回収されていない編集がある間は `dirty` フラグが立つ

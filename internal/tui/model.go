@@ -328,6 +328,10 @@ type Model struct {
 	// deferred quit checks this too (see quitBlocked): quitting before
 	// the editor's result arrives would drop the edit.
 	editing bool
+	// editPath is the temp file $EDITOR runs on, while editing. Close
+	// removes it: a signal ends the program with the editor's result
+	// dropped, and the callback that removes it may not run by then.
+	editPath string
 
 	// autosaveDue marks sheets with an edit autosave couldn't save yet:
 	// made while the file was still indexing (a save then would miss rows
@@ -621,6 +625,42 @@ type saveOrder struct {
 	// (keyed by saveKey). gen counts those landings.
 	version map[string]landedVersion
 	gen     int
+
+	// running counts the saves under way, for close; closed refuses
+	// new ones once close ran. runMu guards both.
+	runMu   sync.Mutex
+	running sync.WaitGroup
+	closed  bool
+}
+
+// errSessionEnding refuses a save that starts once the session is
+// closing: Bubble Tea ended without waiting for its Cmd.
+var errSessionEnding = errors.New("csvless is ending")
+
+// begin reports whether a save may start, and counts it if so: the
+// caller must call end when it is done. It may not once close ran.
+func (o *saveOrder) begin() bool {
+	o.runMu.Lock()
+	defer o.runMu.Unlock()
+	if o.closed {
+		return false
+	}
+	o.running.Add(1)
+	return true
+}
+
+func (o *saveOrder) end() { o.running.Done() }
+
+// close refuses saves from now on and waits for the ones under way, as
+// crush waits for its in-flight work once its context ends: a save cut
+// off would leave its temp file, and an xlsx save the workbook it opened
+// (excelize's own temp files), and the files a save reads are closed
+// once Close returns.
+func (o *saveOrder) close() {
+	o.runMu.Lock()
+	o.closed = true
+	o.runMu.Unlock()
+	o.running.Wait()
 }
 
 // landedVersion is a file a save of this session put at a path: the file,
@@ -1836,6 +1876,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case editorFinishedMsg:
 		m.mode = modeNormal
 		m.editing = false
+		m.editPath = ""
 		if msg.err != nil {
 			m.setStatus(statusError, "edit failed: %v", msg.err)
 			return m, nil
@@ -2627,6 +2668,7 @@ func (m *Model) startExternalEdit() tea.Cmd {
 	cmd := exec.Command(name, append(args, path)...)
 
 	m.editing = true
+	m.editPath = path
 	return tea.ExecProcess(cmd, m.editorDone(path, dr, col, value))
 }
 
@@ -3307,6 +3349,10 @@ func (m *Model) runSave(req saveRequest) tea.Cmd {
 	// the current filter shows, and a save covers the whole file.
 	n := max(file.RowCount()-headerRows, 0)
 	return func() tea.Msg {
+		if !saves.begin() {
+			return saveResultMsg{path: path, req: req, saved: saved, err: errSessionEnding}
+		}
+		defer saves.end()
 		dest, err := linkTarget(path)
 		if err != nil {
 			return saveResultMsg{path: path, req: req, saved: saved, err: err}
@@ -3416,6 +3462,10 @@ func (m *Model) runSaveWorkbook(req saveRequest) tea.Cmd {
 	saves := m.saves
 	path := req.path
 	return func() tea.Msg {
+		if !saves.begin() {
+			return saveResultMsg{path: path, req: req, saved: overlays, err: errSessionEnding}
+		}
+		defer saves.end()
 		dest, err := linkTarget(path)
 		if err != nil {
 			return saveResultMsg{path: path, req: req, saved: overlays, err: err}

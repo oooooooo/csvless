@@ -2,10 +2,12 @@ package csvindex
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -335,5 +337,63 @@ func TestOpenGrowing_QuoteRightAfterAGrowthBoundary(t *testing.T) {
 		if !slices.Equal(row, w.fields) || errors.Is(err, ErrMalformed) != w.malformed || (err != nil) != w.malformed {
 			t.Errorf("Row(%d) = %q, %v; want %q, malformed %v", i, row, err, w.fields, w.malformed)
 		}
+	}
+}
+
+// TestOpenGrowingFile_ContextEndsTheWaitForTheFirstRow: piped input that
+// never comes kept a signal from ending csvless, which waited here for
+// its first row.
+func TestOpenGrowingFile_ContextEndsTheWaitForTheFirstRow(t *testing.T) {
+	path, _, writerDone := growingFile(t)
+	src, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(50*time.Millisecond, cancel)
+	done := make(chan error, 1)
+	go func() {
+		g, err := OpenGrowingFile(ctx, src, writerDone, Options{})
+		if g != nil {
+			_ = g.Close()
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("OpenGrowingFile = %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("OpenGrowingFile still waits after its context ended")
+	}
+}
+
+// TestOpenGrowingFile_ReadsAFileWhoseNameIsGone: piped input's temp file
+// is removed once open, so nothing is left behind however csvless ends.
+func TestOpenGrowingFile_ReadsAFileWhoseNameIsGone(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows cannot remove an open file")
+	}
+	path, w, writerDone := growingFile(t)
+	src, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		_, _ = w.WriteString("a,b\n1,2\n")
+		close(writerDone)
+	}()
+	g, err := OpenGrowingFile(context.Background(), src, writerDone, Options{})
+	if err != nil {
+		t.Fatalf("OpenGrowingFile: %v", err)
+	}
+	defer func() { _ = g.Close() }()
+	waitIndexed(t, g)
+	if row, err := g.Row(1); err != nil || len(row) != 2 || row[0] != "1" {
+		t.Errorf("Row(1) = %v, %v, want [1 2]", row, err)
 	}
 }

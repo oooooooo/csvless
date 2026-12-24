@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -33,7 +34,17 @@ import (
 var version = "dev"
 
 func main() {
-	if err := run(); err != nil {
+	// Made before anything else, as crush makes its own: a signal ends ctx
+	// from here on, while stdin is buffered or a workbook opens too, and
+	// csvless ends by it once run's deferred cleanup is done.
+	ctx, stop := notifyContext(context.Background(), terminationSignals...)
+	err := run(ctx)
+	sig := caughtSignal(ctx)
+	stop()
+	if sig != nil {
+		terminate(sig) // a signal is not a failure worth printing
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "csvless:", errorMessage(err))
 		os.Exit(1)
 	}
@@ -116,7 +127,7 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-func run() error {
+func run(ctx context.Context) error {
 	flag.Usage = func() { printHelp(os.Stderr) }
 	color := flag.Bool("color", true, "color columns")
 	border := flag.Bool("border", false, "draw box-drawing borders around the grid")
@@ -158,7 +169,7 @@ func run() error {
 		return err
 	}
 	if len(paths) > 1 {
-		return runFiles(paths, *color, *border, noHeader, headerSet, *caseInsensitive, opts)
+		return runFiles(ctx, paths, *color, *border, noHeader, headerSet, *caseInsensitive, opts)
 	}
 	if len(paths) == 1 {
 		path := paths[0]
@@ -172,12 +183,12 @@ func run() error {
 				// silent for a real CSV either (see AGENTS.md).
 				return errors.New("-d and -encoding don't apply to .xlsx/.xlsm files")
 			}
-			return runXLSXFile(path, *sheet, *color, *border, noHeader, headerSet, *caseInsensitive)
+			return runXLSXFile(ctx, path, *sheet, *color, *border, noHeader, headerSet, *caseInsensitive)
 		}
 		if *sheet != "" {
 			return errors.New("-sheet only applies to .xlsx/.xlsm files")
 		}
-		return runFile(path, *color, *border, noHeader, headerSet, *caseInsensitive, opts)
+		return runFile(ctx, path, *color, *border, noHeader, headerSet, *caseInsensitive, opts)
 	}
 	if stdinIsTerminal() {
 		// No file argument and nothing piped in: there's no CSV to show, so
@@ -191,7 +202,7 @@ func run() error {
 	if err := checkStdinOptions(opts); err != nil {
 		return err
 	}
-	return runStdin(*color, *border, noHeader, headerSet, *caseInsensitive, opts)
+	return runStdin(ctx, *color, *border, noHeader, headerSet, *caseInsensitive, opts)
 }
 
 // checkStdinOptions rejects flags piped input can't honor. Piped input is
@@ -459,7 +470,7 @@ func isXLSX(path string) bool {
 // threshold decides whether to print it: a file's byte size doesn't
 // reliably predict how expensive its first sheet is to parse, so this
 // always prints rather than guessing wrong in either direction.
-func runXLSXFile(path, sheetSpec string, colorColumns, border, noHeader, headerSet, caseInsensitive bool) error {
+func runXLSXFile(ctx context.Context, path, sheetSpec string, colorColumns, border, noHeader, headerSet, caseInsensitive bool) error {
 	fmt.Fprintln(os.Stderr, openingNotice(path))
 	wb, err := xlsxindex.Open(path)
 	if err != nil {
@@ -481,7 +492,7 @@ func runXLSXFile(path, sheetSpec string, colorColumns, border, noHeader, headerS
 	first, _, _ := wb.Sheet(0)
 	noHeader = resolveHeader(first, noHeader, headerSet)
 
-	return runProgram(tui.NewWorkbook(path, wb, index, colorColumns, border, noHeader, caseInsensitive))
+	return runProgram(ctx, tui.NewWorkbook(path, wb, index, colorColumns, border, noHeader, caseInsensitive))
 }
 
 // resolveSheet turns -sheet's raw value into a sheet index: "" selects the
@@ -556,17 +567,21 @@ func sampleRows(file *csvindex.File, n int) [][]string {
 // option (a tea.ProgramOption, say) can't be added to one entry path and
 // forgotten in the others.
 //
-// A SIGHUP (the terminal closed) ends csvless at once, after the cleanup
-// quitOnHangup does (see there), not through Close.
-func runProgram(model *tui.Model) error {
-	stop := quitOnHangup()
-	defer stop()
-	defer func() {
-		quit, cancel := quitContext()
-		defer cancel()
-		model.Close(quit)
-	}()
-	_, err := newProgram(model).Run()
+// ctx ends on a termination signal (see main). The program then ends as
+// crush's does: Bubble Tea sees ctx end, restores the terminal and returns
+// (after $EDITOR exits, if it runs), and Close, also given ctx, does not
+// wait for copies still to be made. A signal before the program starts
+// keeps it from starting.
+//
+// Bubble Tea's own SIGINT and SIGTERM handler is off: it got the signal
+// too, and could end Run before ctx kept the signal, and csvless then
+// exited 0 (SIGTERM) or 1 (SIGINT) instead of by the signal.
+func runProgram(ctx context.Context, model *tui.Model) error {
+	defer model.Close(ctx)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	_, err := newProgram(model, tea.WithContext(ctx), tea.WithoutSignalHandler()).Run()
 	return err
 }
 
@@ -589,7 +604,7 @@ func newProgram(model tea.Model, opts ...tea.ProgramOption) *tea.Program {
 // runFile opens path directly: mmap makes this effectively instant
 // regardless of file size (see AGENTS.md's parsing strategy), so there's no
 // need for any loading UI here, unlike runStdin.
-func runFile(path string, colorColumns, border, noHeader, headerSet, caseInsensitive bool, opts csvindex.Options) error {
+func runFile(ctx context.Context, path string, colorColumns, border, noHeader, headerSet, caseInsensitive bool, opts csvindex.Options) error {
 	file, err := csvindex.Open(path, opts)
 	if err != nil {
 		return err // already names path
@@ -597,13 +612,13 @@ func runFile(path string, colorColumns, border, noHeader, headerSet, caseInsensi
 	defer func() { _ = file.Close() }()
 
 	noHeader = resolveHeader(file, noHeader, headerSet)
-	return runProgram(tui.New(path, path, file, colorColumns, border, noHeader, caseInsensitive))
+	return runProgram(ctx, tui.New(path, path, file, colorColumns, border, noHeader, caseInsensitive))
 }
 
 // runFiles opens several CSV files as the sheets of one session (see
 // fileset). -d/-encoding apply to every file; -header, when given, too,
 // otherwise each file's header is detected on its own.
-func runFiles(paths []string, colorColumns, border, noHeader, headerSet, caseInsensitive bool, opts csvindex.Options) error {
+func runFiles(ctx context.Context, paths []string, colorColumns, border, noHeader, headerSet, caseInsensitive bool, opts csvindex.Options) error {
 	set, err := fileset.Open(paths, opts, func(file *csvindex.File) bool {
 		return resolveHeader(file, noHeader, headerSet)
 	})
@@ -612,7 +627,7 @@ func runFiles(paths []string, colorColumns, border, noHeader, headerSet, caseIns
 	}
 	defer func() { _ = set.Close() }()
 
-	return runProgram(tui.NewFiles(set, colorColumns, border, caseInsensitive))
+	return runProgram(ctx, tui.NewFiles(set, colorColumns, border, caseInsensitive))
 }
 
 // runStdin handles `cat f.csv | csvless`: mmap needs a real, seekable file,
@@ -623,25 +638,39 @@ func runFiles(paths []string, colorColumns, border, noHeader, headerSet, caseIns
 // indexes the temp file incrementally as bytes land, so the viewer starts
 // showing rows almost immediately — the same trick csvlens uses for piped
 // input (tail the growing file rather than waiting for EOF first).
-func runStdin(colorColumns, border, noHeader, headerSet, caseInsensitive bool, opts csvindex.Options) error {
+func runStdin(ctx context.Context, colorColumns, border, noHeader, headerSet, caseInsensitive bool, opts csvindex.Options) error {
 	tmp, err := os.CreateTemp("", "csvless-stdin-*.csv")
 	if err != nil {
 		return fmt.Errorf("buffering stdin: %w", err)
 	}
 	tmpPath := tmp.Name()
-	removeTmp := func() { _ = os.Remove(tmpPath) }
-	defer removeTmp()
-	defer onHangup(removeTmp)()
+	src, err := os.Open(tmpPath)
+	if err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("buffering stdin: %w", err)
+	}
+	// The open files outlive the name, as tmpfile(3)'s does, and as the
+	// clipboard helper's stderr file (see clip): nothing is left behind
+	// however csvless ends, a signal before the UI or a crash included.
+	// Windows cannot remove an open file: there it goes when this returns.
+	if os.Remove(tmpPath) != nil {
+		defer func() { _ = os.Remove(tmpPath) }()
+	}
+	// tmp is closed here only, before the remove above, which Windows
+	// refuses while it is open: the copy below may still wait for stdin.
+	// A second Close, from the copy, could return before the first had
+	// closed the handle, and the remove would fail.
+	defer func() { _ = tmp.Close() }()
 
 	writerDone := make(chan struct{})
 	var copyErr error
 	go func() {
 		defer close(writerDone)
-		defer func() { _ = tmp.Close() }()
 		_, copyErr = io.Copy(tmp, os.Stdin)
 	}()
 
-	file, err := csvindex.OpenGrowing(tmpPath, writerDone, opts)
+	file, err := csvindex.OpenGrowingFile(ctx, src, writerDone, opts)
 	if err != nil {
 		return fmt.Errorf("open %s: %w", tmpPath, err)
 	}
@@ -657,7 +686,7 @@ func runStdin(colorColumns, border, noHeader, headerSet, caseInsensitive bool, o
 	// throwaway temp file, and silently overwriting it would be
 	// surprising), so savePath is left empty, requiring "w" to prompt for
 	// one explicitly.
-	runErr := runProgram(tui.New("(stdin)", "", file, colorColumns, border, noHeader, caseInsensitive))
+	runErr := runProgram(ctx, tui.New("(stdin)", "", file, colorColumns, border, noHeader, caseInsensitive))
 
 	// Only report a stdin read/copy error if the copy goroutine has
 	// actually finished (observable race-free via the channel close
