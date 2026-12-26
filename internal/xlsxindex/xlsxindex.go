@@ -11,6 +11,7 @@ package xlsxindex
 import (
 	"bytes"
 	"encoding/csv"
+	"encoding/xml"
 	"fmt"
 	"io"
 	"os"
@@ -451,7 +452,7 @@ func (wb *Workbook) applyCellEdits(xf *excelize.File, cells []cellEdit, headerRo
 		ref, err := CellRef(e.cell.Col, e.cell.Row, headerRows)
 		if err == nil {
 			if strings.HasPrefix(e.value, "=") {
-				err = xf.SetCellFormula(sheetName, ref, e.value)
+				err = setFormula(xf, sheetName, ref, e.value)
 			} else {
 				err = xf.SetCellStr(sheetName, ref, e.value)
 			}
@@ -462,6 +463,35 @@ func (wb *Workbook) applyCellEdits(xf *excelize.File, cells []cellEdit, headerRo
 	}
 	return nil
 }
+
+// setFormula writes formula into a cell. SetCellFormula alone keeps what
+// the cell held as the formula's stored result (a shared string's index,
+// for text), which readers then show, so the cell is emptied first: its
+// formula, then its value, since SetCellDefault panics on a shared formula
+// that has no index.
+//
+// Removing a formula also takes the cell out of the workbook's calc chain,
+// the list of its formula cells. The cell is about to hold a formula
+// again, the search is slow in a long chain, and an entry may lean on the
+// one before it for its sheet, so a stand-in chain takes the removal. It
+// has one entry, for no cell: excelize drops the part when a chain empties.
+func setFormula(xf *excelize.File, sheet, ref, formula string) error {
+	chain := xf.CalcChain
+	defer func() { xf.CalcChain = chain }()
+	xf.CalcChain = nil
+	if err := xml.Unmarshal([]byte(standInCalcChain), &xf.CalcChain); err != nil {
+		return err
+	}
+	if err := xf.SetCellFormula(sheet, ref, ""); err != nil {
+		return err
+	}
+	if err := xf.SetCellDefault(sheet, ref, ""); err != nil {
+		return err
+	}
+	return xf.SetCellFormula(sheet, ref, formula)
+}
+
+const standInCalcChain = `<calcChain xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><c r="none"/></calcChain>`
 
 // openArchive opens path with excelize, returning the opened file too
 // (see Workbook.src). excelize.OpenFile on path itself would wait forever
