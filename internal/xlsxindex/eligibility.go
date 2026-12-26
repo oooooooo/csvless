@@ -2,6 +2,7 @@ package xlsxindex
 
 import (
 	"archive/zip"
+	"cmp"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/xuri/excelize/v2"
+	"golang.org/x/net/html/charset"
 )
 
 // sheetEligibility says which cells of one sheet a preview may write to
@@ -80,39 +82,70 @@ func (wb *Workbook) sheetEligibility(sheetIdx int, stop func() bool) (*sheetElig
 // workbook's relationships: sheet parts need not be numbered in sheet
 // order.
 func sheetPart(zr *zip.Reader, name string) (string, error) {
+	bookPart := "xl/workbook.xml"
+	if rels, err := readRels(zr, "_rels/.rels"); err == nil {
+		for _, r := range rels {
+			if r.Type == transitionalRels+"/officeDocument" || r.Type == strictRels+"/officeDocument" {
+				bookPart = r.part("")
+				break
+			}
+		}
+	}
 	var book struct {
 		Sheets []struct {
-			Name string `xml:"name,attr"`
-			ID   string `xml:"http://schemas.openxmlformats.org/officeDocument/2006/relationships id,attr"`
+			Name     string `xml:"name,attr"`
+			ID       string `xml:"http://schemas.openxmlformats.org/officeDocument/2006/relationships id,attr"`
+			StrictID string `xml:"http://purl.oclc.org/ooxml/officeDocument/relationships id,attr"`
 		} `xml:"sheets>sheet"`
 	}
-	if err := decodePart(zr, "xl/workbook.xml", &book); err != nil {
+	if err := decodePart(zr, bookPart, &book); err != nil {
 		return "", err
 	}
-	var rels struct {
-		Rels []struct {
-			ID     string `xml:"Id,attr"`
-			Target string `xml:"Target,attr"`
-		} `xml:"Relationship"`
-	}
-	if err := decodePart(zr, "xl/_rels/workbook.xml.rels", &rels); err != nil {
+	dir, file := path.Split(bookPart)
+	rels, err := readRels(zr, path.Join(dir, "_rels", file+".rels"))
+	if err != nil {
 		return "", err
 	}
 	for _, s := range book.Sheets {
 		if s.Name != name {
 			continue
 		}
-		for _, r := range rels.Rels {
-			if r.ID != s.ID {
-				continue
+		for _, r := range rels {
+			if r.ID == cmp.Or(s.ID, s.StrictID) {
+				return r.part(dir), nil
 			}
-			if strings.HasPrefix(r.Target, "/") {
-				return strings.TrimPrefix(r.Target, "/"), nil
-			}
-			return path.Join("xl", r.Target), nil
 		}
 	}
 	return "", fmt.Errorf("no part for sheet %q", name)
+}
+
+const (
+	transitionalRels = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+	strictRels       = "http://purl.oclc.org/ooxml/officeDocument/relationships"
+)
+
+type relationship struct {
+	ID     string `xml:"Id,attr"`
+	Type   string `xml:"Type,attr"`
+	Target string `xml:"Target,attr"`
+}
+
+func readRels(zr *zip.Reader, name string) ([]relationship, error) {
+	var rels struct {
+		Rels []relationship `xml:"Relationship"`
+	}
+	err := decodePart(zr, name, &rels)
+	return rels.Rels, err
+}
+
+// part is the archive's name for r's target, which is relative to dir
+// unless it starts with "/".
+func (r relationship) part(dir string) string {
+	target := strings.ReplaceAll(r.Target, "\\", "/")
+	if !strings.HasPrefix(target, "/") {
+		target = path.Join("/", dir, target)
+	}
+	return strings.TrimPrefix(path.Clean(target), "/")
 }
 
 func decodePart(zr *zip.Reader, name string, v any) error {
@@ -121,7 +154,14 @@ func decodePart(zr *zip.Reader, name string, v any) error {
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	return xml.NewDecoder(f).Decode(v)
+	return newDecoder(f).Decode(v)
+}
+
+// newDecoder reads XML in every encoding excelize does.
+func newDecoder(r io.Reader) *xml.Decoder {
+	d := xml.NewDecoder(r)
+	d.CharsetReader = charset.NewReaderLabel
+	return d
 }
 
 var errUnknownSheet = errors.New("sheet structure not understood")
@@ -134,7 +174,7 @@ var errStopped = errors.New("stopped")
 // read streams a worksheet's XML, recording what is not ordinary. It
 // checks stop, when not nil, every few thousand elements.
 func (e *sheetEligibility) read(r io.Reader, stop func() bool) error {
-	d := xml.NewDecoder(r)
+	d := newDecoder(r)
 	for n := 0; ; n++ {
 		if stop != nil && n%4096 == 0 && stop() {
 			return errStopped

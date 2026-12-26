@@ -47,6 +47,9 @@ type Workbook struct {
 	ready  []bool
 	errs   []error
 
+	sharedMu sync.Mutex
+	shared   map[int]*sharedFormulas // see sharedFormulaAt
+
 	stop     chan struct{}
 	stopOnce sync.Once
 	wg       sync.WaitGroup
@@ -434,7 +437,11 @@ func (wb *Workbook) withCellEdits(cells []cellEdit, headerRows int) (*excelize.F
 	// Write picks .xlsx or .xlsm framing (macros kept) from Path's
 	// extension; source.open's /dev/fd/N has none.
 	xf.Path = wb.xf.Path
-	if err := wb.applyCellEdits(xf, cells, headerRows); err != nil {
+	err = wb.keepSharedFormulas(xf, cells, headerRows)
+	if err == nil {
+		err = wb.applyCellEdits(xf, cells, headerRows)
+	}
+	if err != nil {
 		_ = xf.Close()
 		return nil, err
 	}
@@ -454,6 +461,9 @@ func (wb *Workbook) applyCellEdits(xf *excelize.File, cells []cellEdit, headerRo
 			if strings.HasPrefix(e.value, "=") {
 				err = setFormula(xf, sheetName, ref, e.value)
 			} else {
+				if f, _ := xf.GetCellFormula(sheetName, ref); f != "" {
+					nameCalcChainSheets(xf)
+				}
 				err = xf.SetCellStr(sheetName, ref, e.value)
 			}
 		}
@@ -462,6 +472,32 @@ func (wb *Workbook) applyCellEdits(xf *excelize.File, cells []cellEdit, headerRo
 		}
 	}
 	return nil
+}
+
+// nameCalcChainSheets writes out the sheet of every entry in xf's list of
+// formula cells, before one is removed. An entry may leave it out, meaning
+// that of the entry before; excelize removes entries without regard to
+// that, so the next one would lose its sheet, and one for the same cell of
+// another sheet would go too. A list that can't be read is left to excelize.
+func nameCalcChainSheets(xf *excelize.File) {
+	if xf.CalcChain == nil {
+		part, _ := xf.Pkg.Load("xl/calcChain.xml")
+		data, _ := part.([]byte)
+		data = bytes.ReplaceAll(data, []byte("http://purl.oclc.org/ooxml/spreadsheetml/main"),
+			[]byte("http://schemas.openxmlformats.org/spreadsheetml/2006/main"))
+		if err := newDecoder(bytes.NewReader(data)).Decode(&xf.CalcChain); err != nil {
+			xf.CalcChain = nil
+			return
+		}
+	}
+	sheet := 0
+	for i := range xf.CalcChain.C {
+		c := &xf.CalcChain.C[i]
+		if c.I == 0 {
+			c.I = sheet
+		}
+		sheet = c.I
+	}
 }
 
 // setFormula writes formula into a cell. SetCellFormula alone keeps what
@@ -548,8 +584,10 @@ func CellRef(col, dataRow, headerRows int) (string, error) {
 // which is a distinction users have no reason to know or care about.
 //
 // wb.xf stays open for the lifetime of the Workbook (see Close), so this is
-// a plain lookup against already-parsed worksheet data — no extra file I/O
-// beyond what Open already paid for.
+// a plain lookup against already-parsed worksheet data. A sheet's shared
+// formulas are the exception: excelize gets the text of their cells wrong
+// (see shiftFormula), so they are read from the sheet's XML, once, the first
+// time a formula of that sheet is asked for.
 func (wb *Workbook) FormulaAt(sheetIdx, dr, col, headerRows int) (formula string, ok bool) {
 	if sheetIdx < 0 || sheetIdx >= len(wb.names) {
 		return "", false
@@ -562,10 +600,34 @@ func (wb *Workbook) FormulaAt(sheetIdx, dr, col, headerRows int) (formula string
 	if err != nil || f == "" {
 		return "", false
 	}
+	if shared, ok := wb.sharedFormulaAt(sheetIdx, gridCell{col + 1, dr + headerRows + 1}); ok {
+		f = shared
+	}
 	if !strings.HasPrefix(f, "=") {
 		f = "=" + f
 	}
 	return f, true
+}
+
+// sharedFormulaAt is the formula of a cell that belongs to a shared
+// formula. ok is false for any other cell, and when the sheet's XML can't
+// be read.
+func (wb *Workbook) sharedFormulaAt(sheetIdx int, at gridCell) (string, bool) {
+	wb.sharedMu.Lock()
+	defer wb.sharedMu.Unlock()
+	sf, read := wb.shared[sheetIdx]
+	if !read {
+		sf, _, _, _ = wb.sharedFormulas(sheetIdx)
+		if wb.shared == nil {
+			wb.shared = map[int]*sharedFormulas{}
+		}
+		wb.shared[sheetIdx] = sf
+	}
+	if sf == nil {
+		return "", false
+	}
+	f, ok, _ := sf.formula(sf.target(at))
+	return f, ok
 }
 
 // Names returns the workbook's sheet names, in workbook order.
