@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/xuri/excelize/v2"
+	"golang.org/x/net/html/charset"
 )
 
 // sharedFormulas is what a sheet's XML says about its shared formulas: a
@@ -74,11 +76,31 @@ func (wb *Workbook) sharedFormulas(sheetIdx int) (sf *sharedFormulas, data []byt
 	if err != nil {
 		return nil, nil, "", err
 	}
+	if data, err = toUTF8(data); err != nil {
+		return nil, nil, "", err
+	}
 	if sf, err = readSharedFormulas(data); err != nil {
 		return nil, nil, "", err
 	}
 	sf.sheets = wb.names
 	return sf, data, part, nil
+}
+
+var xmlDeclaration = regexp.MustCompile(`^(?:\xef\xbb\xbf)?<\?xml[^>]*?\sencoding\s*=\s*["']([^"']*)["'][^>]*\?>`)
+
+// toUTF8 is data, an XML document, in UTF-8, so that places in it are the
+// ones a decoder reports.
+func toUTF8(data []byte) ([]byte, error) {
+	m := xmlDeclaration.FindSubmatchIndex(data)
+	if m == nil || strings.EqualFold(string(data[m[2]:m[3]]), "utf-8") {
+		return data, nil
+	}
+	r, err := charset.NewReaderLabel(string(data[m[2]:m[3]]), bytes.NewReader(data[m[1]:]))
+	if err != nil {
+		return nil, err
+	}
+	body, err := io.ReadAll(r)
+	return append([]byte(xml.Header), body...), err
 }
 
 // containsAny reports whether r holds one of words, without keeping what

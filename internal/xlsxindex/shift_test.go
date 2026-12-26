@@ -35,6 +35,8 @@ func TestShiftFormula(t *testing.T) {
 		{"SUM(q1:Q4!A1:B1)", "SUM(q1:Q4!B3:C3)"},
 		{"SUM('Q1:Q4'!A1:B1)", "SUM('Q1:Q4'!B3:C3)"},
 		{"[1]Sheet1!A1+A1", "[1]Sheet1!B3+B3"},
+		{"SUM([1]Q1:Q4!A1)", "SUM([1]Q1:Q4!B3)"}, // sheets of the other workbook
+		{"SUM([1]Q2:Q4!A1:B2)+[1]Q2!A1", "SUM([1]Q2:Q4!B3:C4)+[1]Q2!B3"},
 		{"'[Book A1.xlsx]S'!A1", "'[Book A1.xlsx]S'!B3"},
 		{"データ!A1+売上A1", "データ!B3+売上A1"},
 

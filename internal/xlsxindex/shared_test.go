@@ -346,10 +346,20 @@ func TestSave_WorkbooksOfOtherShapes(t *testing.T) {
 			"http://schemas.openxmlformats.org/spreadsheetml/2006/main", "http://purl.oclc.org/ooxml/spreadsheetml/main",
 			"http://schemas.openxmlformats.org/officeDocument/2006/relationships", "http://purl.oclc.org/ooxml/officeDocument/relationships",
 		},
-		"workbook2.xml": {"xl/workbook.xml", "xl/workbook2.xml", "xl/_rels/workbook.xml.rels", "xl/_rels/workbook2.xml.rels"},
+		"another relationship first": {
+			`<Relationship Id="rId1" Target="xl/workbook.xml"`,
+			`<Relationship Id="x" Type="urn:x/officeDocument" Target="docProps/core.xml"/><Relationship Id="rId1" Target="xl/workbook.xml"`,
+		},
+
+		"encoding utf8":    {`encoding="UTF-8"`, `encoding="utf8"`},
+		"encoding latin 1": {`encoding="UTF-8"`, `encoding="ISO-8859-1"`, "&lt;", "\xe9"},
+		"workbook2.xml":    {"xl/workbook.xml", "xl/workbook2.xml", "xl/_rels/workbook.xml.rels", "xl/_rels/workbook2.xml.rels"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			src := sharedBook(t, sharedColumn, "")
+			// D1's text is a longer é in UTF-8 than in the encoding of
+			// one case, so every place after it moves.
+			src := sharedBook(t, strings.Replace(sharedColumn, `</row>`,
+				`<c r="D1" t="inlineStr"><is><t>&lt;&lt;</t></is></c></row>`, 1), "")
 			path := filepath.Join(t.TempDir(), "other.xlsx")
 			rewriteArchive(t, src.xf.Path, path, strings.NewReplacer(repl...))
 			wb, err := Open(path)
@@ -363,7 +373,7 @@ func TestSave_WorkbooksOfOtherShapes(t *testing.T) {
 			if got, _ := wb.FormulaAt(0, 1, 1, 0); got != "=Sheet2!A2*2+$A$1" {
 				t.Errorf("FormulaAt(B2) = %q", got)
 			}
-			checkAgainstSave(t, wb, newTestPreviewer(t, wb), PreviewSnapshot{Edits: map[PreviewCell]string{{0, 0, 3}: "=SUM(B1:B2)"}}, 1)
+			checkAgainstSave(t, wb, newTestPreviewer(t, wb), PreviewSnapshot{Edits: map[PreviewCell]string{{0, 0, 4}: "=SUM(B1:B2)"}}, 1)
 		})
 	}
 }

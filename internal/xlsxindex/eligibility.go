@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/xuri/excelize/v2"
+	"golang.org/x/net/html/charset"
 )
 
 // sheetEligibility says which cells of one sheet a preview may write to
@@ -84,7 +85,7 @@ func sheetPart(zr *zip.Reader, name string) (string, error) {
 	bookPart := "xl/workbook.xml"
 	if rels, err := readRels(zr, "_rels/.rels"); err == nil {
 		for _, r := range rels {
-			if strings.HasSuffix(r.Type, "/officeDocument") {
+			if r.Type == transitionalRels+"/officeDocument" || r.Type == strictRels+"/officeDocument" {
 				bookPart = r.part("")
 				break
 			}
@@ -118,6 +119,11 @@ func sheetPart(zr *zip.Reader, name string) (string, error) {
 	return "", fmt.Errorf("no part for sheet %q", name)
 }
 
+const (
+	transitionalRels = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+	strictRels       = "http://purl.oclc.org/ooxml/officeDocument/relationships"
+)
+
 type relationship struct {
 	ID     string `xml:"Id,attr"`
 	Type   string `xml:"Type,attr"`
@@ -148,7 +154,14 @@ func decodePart(zr *zip.Reader, name string, v any) error {
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	return xml.NewDecoder(f).Decode(v)
+	return newDecoder(f).Decode(v)
+}
+
+// newDecoder reads XML in every encoding excelize does.
+func newDecoder(r io.Reader) *xml.Decoder {
+	d := xml.NewDecoder(r)
+	d.CharsetReader = charset.NewReaderLabel
+	return d
 }
 
 var errUnknownSheet = errors.New("sheet structure not understood")
@@ -161,7 +174,7 @@ var errStopped = errors.New("stopped")
 // read streams a worksheet's XML, recording what is not ordinary. It
 // checks stop, when not nil, every few thousand elements.
 func (e *sheetEligibility) read(r io.Reader, stop func() bool) error {
-	d := xml.NewDecoder(r)
+	d := newDecoder(r)
 	for n := 0; ; n++ {
 		if stop != nil && n%4096 == 0 && stop() {
 			return errStopped

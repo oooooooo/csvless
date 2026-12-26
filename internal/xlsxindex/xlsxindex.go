@@ -483,7 +483,9 @@ func nameCalcChainSheets(xf *excelize.File) {
 	if xf.CalcChain == nil {
 		part, _ := xf.Pkg.Load("xl/calcChain.xml")
 		data, _ := part.([]byte)
-		if err := xml.Unmarshal(data, &xf.CalcChain); err != nil {
+		data = bytes.ReplaceAll(data, []byte("http://purl.oclc.org/ooxml/spreadsheetml/main"),
+			[]byte("http://schemas.openxmlformats.org/spreadsheetml/2006/main"))
+		if err := newDecoder(bytes.NewReader(data)).Decode(&xf.CalcChain); err != nil {
 			xf.CalcChain = nil
 			return
 		}

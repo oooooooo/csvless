@@ -43,6 +43,15 @@ func shiftFormula(formula string, dCol, dRow int, sheets []string) (string, erro
 			if n < 0 {
 				return "", errUnclosed
 			}
+			// What comes right after another workbook's [1] is a sheet.
+			rest := formula[i+n:]
+			sheet := wordLen(rest)
+			if sheet > 0 && strings.HasPrefix(rest[sheet:], ":") {
+				sheet += 1 + wordLen(rest[sheet+1:])
+			}
+			if strings.HasPrefix(rest[sheet:], "!") {
+				n += sheet
+			}
 			b.WriteString(formula[i : i+n])
 			i += n
 		case c == '#':
