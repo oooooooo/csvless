@@ -1366,7 +1366,10 @@
   変換する(列も0始まり→1始まりで `col+1`、`excelize.CoordinatesToCellName` 任せ)。セルへの反映は
   `SetCellValue` ではなく `SetCellStr` を使う: 郵便番号の先頭ゼロなど、ユーザーが打った文字列をそのままセルに入れたいのに対し、
   `SetCellValue` は型推測で数値化しうるため。ただし `=` で始まる値だけは `SetCellFormula` で数式として書き込む
-  (Excel 自身と同じく「`=` 始まり = 数式」とみなす。元々数式だったセルに限らない)。overlay を持たない(または空の)シートは一切触らず、
+  (Excel 自身と同じく「`=` 始まり = 数式」とみなす。元々数式だったセルに限らない)。`SetCellFormula` は、セルが
+  前に持っていた値(文字列なら共有文字列の番号)を数式の計算結果として残すため、先にセルを空にする
+  (`setFormula`。その間だけ calcChain を差し替え、元の一覧を変えない)。
+  計算結果は書かず、開いた側に計算させる(openpyxl と同じ)。overlay を持たない(または空の)シートは一切触らず、
   読み込んだ内容をそのまま書き戻す。行列→セル参照の変換は
   `xlsxindex.CellRef`(`excelize.CoordinatesToCellName(col+1, row+headerRows+1)`)
 - **実際に踏んだバグ**(シート単位保存だった当時): 終了確認プロンプト(`modeConfirmQuit`)の "N unsaved edit(s)"
