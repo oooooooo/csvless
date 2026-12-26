@@ -73,8 +73,9 @@ func openingNotice(path string) string {
 // errorMessage is what main prints for err, with control characters
 // escaped: errors quote file names, which can hold terminal commands. A
 // path that isn't a regular file (a FIFO, a device) can't be mapped, but
-// csvless reads the same bytes from a pipe, so the message says how; a
-// directory gets no hint.
+// csvless reads the same CSV bytes from a pipe, so the message says how;
+// a directory gets no hint, and neither does an .xlsx/.xlsm path, since
+// piped input is always read as CSV and would show the zip bytes as text.
 func errorMessage(err error) string {
 	return layout.EscapeControls(errorText(err), "")
 }
@@ -83,6 +84,9 @@ func errorText(err error) string {
 	var pathErr *fs.PathError
 	if errors.Is(err, csvindex.ErrNotRegular) && !errors.Is(err, csvindex.ErrIsDirectory) && errors.As(err, &pathErr) {
 		path := pathErr.Path
+		if isXLSX(path) {
+			return fmt.Sprintf("%v (.xlsx/.xlsm files can't be read from a pipe; pass a regular file)", err)
+		}
 		if strings.HasPrefix(path, "-") {
 			path = "./" + path // so cat doesn't take it for an option
 		}
