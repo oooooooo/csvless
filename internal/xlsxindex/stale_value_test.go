@@ -143,15 +143,20 @@ func TestSave_FormulaOverAFormulaKeepsTheCalcChain(t *testing.T) {
 func saveTo(t *testing.T, wb *Workbook, ov *edits.Overlay) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "saved.xlsx")
+	saveSheets(t, wb, path, map[int]*edits.Overlay{0: ov})
+	return path
+}
+
+func saveSheets(t *testing.T, wb *Workbook, path string, overlays map[int]*edits.Overlay) {
+	t.Helper()
 	f, err := os.Create(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := wb.Save(f, map[int]*edits.Overlay{0: ov}, 0); err != nil {
+	if err := wb.Save(f, overlays, 0); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
-	return path
 }

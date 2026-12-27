@@ -80,15 +80,14 @@ const (
 		`<row r="3"><c r="B3" t="str"><f t="shared" ca="1" si="0"/><v>text</v></c></row>` +
 		`<row r="4"><c r="B4" t="e"><f t="shared" si="0"></f><v>#N/A</v></c></row>`
 
-	b2Kept = `<c r="B2"><f>Sheet2!A2*2+$A$1</f><v>41</v></c>`
-	b3Kept = `<c r="B3" t="str"><f ca="true">Sheet2!A3*2+$A$1</f><v>text</v></c>`
-	b4Kept = `<c r="B4" t="e"><f>Sheet2!A4*2+$A$1</f><v>#N/A</v></c>`
+	b2Kept = `<c r="B2"><f>Sheet2!A2*2+$A$1</f></c>`
+	b3Kept = `<c r="B3"><f ca="true">Sheet2!A3*2+$A$1</f></c>`
+	b4Kept = `<c r="B4"><f>Sheet2!A4*2+$A$1</f></c>`
 )
 
 // TestSave_EditingASharedFormulasFirstCell covers the cells that share the
 // formula of an edited one: they lost theirs, so the saved file held
-// numbers in their place. They keep the formula, the stored result and its
-// type.
+// numbers in their place.
 func TestSave_EditingASharedFormulasFirstCell(t *testing.T) {
 	for _, value := range []string{"=1+1", "text", "5", ""} {
 		t.Run(value, func(t *testing.T) {
@@ -115,22 +114,19 @@ func TestSave_EditingASharedFormulasFirstCell(t *testing.T) {
 	}
 }
 
-// TestSave_SharedFormulaEdits covers which cells of a shared formula an
-// edit changes, by where the edit is.
+// TestSave_SharedFormulaEdits covers edits at several places of a shared
+// formula, and outside it: every other cell keeps its formula.
 func TestSave_SharedFormulaEdits(t *testing.T) {
-	shared := func(c, v string) string {
-		return `<c r="` + c + `"><f t="shared" si="0"></f><v>` + v + `</v></c>`
-	}
 	for _, tc := range []struct {
 		name  string
 		edits map[[2]int]string // row, column: value
 		want  map[string]string
 	}{
 		{"a follower", map[[2]int]string{{1, 1}: "=7"}, map[string]string{
-			"B1": `<c r="B1"><f t="shared" ref="B1:B4" si="0">Sheet2!A1*2+$A$1</f><v>21</v></c>`,
+			"B1": `<c r="B1"><f>Sheet2!A1*2+$A$1</f></c>`,
 			"B2": `<c r="B2" t="str"><f>=7</f></c>`,
 		}},
-		{"another cell", map[[2]int]string{{0, 0}: "=7"}, map[string]string{"B2": shared("B2", "41")}},
+		{"another cell", map[[2]int]string{{0, 0}: "=7"}, map[string]string{"B2": b2Kept}},
 		{"the first cell and a follower", map[[2]int]string{{0, 1}: "=8", {1, 1}: "=7"}, map[string]string{
 			"B1": `<c r="B1" t="str"><f>=8</f></c>`, "B2": `<c r="B2" t="str"><f>=7</f></c>`, "B3": b3Kept, "B4": b4Kept,
 		}},
@@ -151,7 +147,7 @@ func TestSave_SharedFormulaEdits(t *testing.T) {
 
 // TestSave_SharedFormulaOverABlock covers a shared formula over rows and
 // columns, with a cell in its range that has a formula of its own, one
-// without any, and a second shared formula, which stays shared.
+// without any, and a second shared formula.
 func TestSave_SharedFormulaOverABlock(t *testing.T) {
 	wb := sharedBook(t, `<row r="1"><c r="C1"><f t="shared" ref="C1:D3" si="0">A1&amp;"&lt;"</f><v>x</v></c><c r="D1"><f t="shared" si="0"/></c></row>`+
 		`<row r="2"><c r="C2"><f>1+1</f><v>2</v></c><c r="D2"><v>9</v></c><c r="E2"><f t="shared" ref="E2:E3" si="1">A2</f></c></row>`+
@@ -160,11 +156,11 @@ func TestSave_SharedFormulaOverABlock(t *testing.T) {
 	ov.Set(0, 2, "x")
 	checkCells(t, cellsXML(t, saveTo(t, wb, ov)), map[string]string{
 		"D1": `<c r="D1"><f>B1&amp;&#34;&lt;&#34;</f></c>`,
-		"C2": `<c r="C2"><f>1+1</f><v>2</v></c>`,
+		"C2": `<c r="C2"><f>1+1</f></c>`,
 		"D2": `<c r="D2"><v>9</v></c>`,
 		"C3": `<c r="C3"><f>A3&amp;&#34;&lt;&#34;</f></c>`,
-		"E2": `<c r="E2"><f t="shared" ref="E2:E3" si="1">A2</f></c>`,
-		"E3": `<c r="E3"><f t="shared" si="1"></f></c>`,
+		"E2": `<c r="E2"><f>A2</f></c>`,
+		"E3": `<c r="E3"><f>A3</f></c>`,
 	})
 }
 
@@ -415,4 +411,20 @@ func rewriteArchive(t *testing.T, src, dst string, r *strings.Replacer) {
 	if err := out.Close(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// TestSave_SharedFormulaKeepsItsNamespaces covers a prefix declared on the
+// formula itself: without it, the saved XML is not valid.
+func TestSave_SharedFormulaKeepsItsNamespaces(t *testing.T) {
+	const ns = ` xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"`
+	wb := sharedBook(t, `<row r="1"><c r="B1"><x:f`+ns+` t="shared" ref="B1:B2" si="0">A1+1</x:f></c></row>`+
+		`<row r="2"><c r="B2"><x:f`+ns+` t="shared" si="0"/></c></row>`, "")
+	ov := edits.New()
+	ov.Set(0, 0, "x")
+	path := t.TempDir() + "/saved.xlsx"
+	saveSheets(t, wb, path, map[int]*edits.Overlay{1: ov})
+	checkCells(t, cellsXML(t, path), map[string]string{
+		"B1": `<c r="B1"><x:f` + ns + `>A1+1</x:f></c>`,
+		"B2": `<c r="B2"><x:f` + ns + `>A2+1</x:f></c>`,
+	})
 }

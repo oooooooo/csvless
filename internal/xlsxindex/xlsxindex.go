@@ -437,7 +437,7 @@ func (wb *Workbook) withCellEdits(cells []cellEdit, headerRows int) (*excelize.F
 	// Write picks .xlsx or .xlsm framing (macros kept) from Path's
 	// extension; source.open's /dev/fd/N has none.
 	xf.Path = wb.xf.Path
-	err = wb.keepSharedFormulas(xf, cells, headerRows)
+	err = wb.prepareForEdits(xf, cells, headerRows)
 	if err == nil {
 		err = wb.applyCellEdits(xf, cells, headerRows)
 	}
@@ -617,7 +617,7 @@ func (wb *Workbook) sharedFormulaAt(sheetIdx int, at gridCell) (string, bool) {
 	defer wb.sharedMu.Unlock()
 	sf, read := wb.shared[sheetIdx]
 	if !read {
-		sf, _, _, _ = wb.sharedFormulas(sheetIdx)
+		sf, _ = wb.sharedFormulas(sheetIdx)
 		if wb.shared == nil {
 			wb.shared = map[int]*sharedFormulas{}
 		}
