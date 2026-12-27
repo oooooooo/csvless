@@ -135,7 +135,7 @@ func Open(path string) (*Workbook, error) {
 // csvindex.DetectDelimiter avoids it ever second-guessing a sheet whose
 // data happens to be dense with some other punctuation.
 func (wb *Workbook) loadSheet(i int) (*csvindex.File, error) {
-	content, err := sheetToCSV(wb.xf, wb.names[i])
+	content, err := wb.sheetToCSV(i)
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +166,7 @@ func (wb *Workbook) loadRest() {
 	}
 }
 
-// sheetToCSV reads sheet's rows via excelize's streaming iterator and
+// sheetToCSV reads sheet index i's rows via excelize's streaming iterator and
 // writes them out as CSV into an in-memory buffer, so the result can be
 // handed to csvindex.OpenBytes and reused as an ordinary csvindex.File from
 // then on.
@@ -179,14 +179,16 @@ func (wb *Workbook) loadRest() {
 //     something other than Excel/LibreOffice/Google Sheets, e.g. a script
 //     using openpyxl, none of which are obligated to also compute and cache
 //     a value) comes back as "". fillFormulaFallbacks recomputes those with
-//     excelize's own formula engine.
+//     excelize's own formula engine, but not the ones whose result is an
+//     empty text, which come back the same.
 //  2. Every cell in a merged range except its top-left anchor comes back as
 //     "" too (Excel only ever stores the anchor's value; merging discards
 //     the rest, per MergeCell's own doc). fillMergedCells copies the
 //     anchor's value across the rest of the range so every row remains
 //     meaningful on its own once scrolled to, rather than looking like data
 //     silently went missing.
-func sheetToCSV(xf *excelize.File, sheet string) ([]byte, error) {
+func (wb *Workbook) sheetToCSV(i int) ([]byte, error) {
+	xf, sheet := wb.xf, wb.names[i]
 	rows, err := xf.Rows(sheet)
 	if err != nil {
 		return nil, err
@@ -199,6 +201,8 @@ func sheetToCSV(xf *excelize.File, sheet string) ([]byte, error) {
 	}
 	var activeMerges []activeMerge
 
+	// Most sheets have no formula that reads as empty, and are read once.
+	missing := sync.OnceValue(func() map[gridCell]bool { return wb.missingResults(i) })
 	var buf bytes.Buffer
 	w := csv.NewWriter(&buf)
 	cur := 0
@@ -208,7 +212,7 @@ func sheetToCSV(xf *excelize.File, sheet string) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		fillFormulaFallbacks(xf, sheet, cur, record)
+		fillFormulaFallbacks(xf, sheet, cur, record, missing)
 		record, activeMerges = fillMergedCells(record, cur, merges, activeMerges)
 		if err := w.Write(record); err != nil {
 			return nil, err
@@ -226,7 +230,11 @@ func sheetToCSV(xf *excelize.File, sheet string) ([]byte, error) {
 
 // fillFormulaFallbacks recomputes, in place, any cell in record (worksheet
 // row wsRow, 1-based) that came back empty from Rows/Columns but actually
-// holds a formula — see sheetToCSV's doc for why that combination happens.
+// holds a formula without a result, which missing has — see sheetToCSV's doc
+// for why that combination happens. A result the file holds stays, as in
+// openpyxl and Apache POI: excelize calculates some formulas wrong, such as
+// IF(A3="","",A3*2) with an empty A3.
+//
 // Cells that already have a value skip the formula lookup entirely, so a
 // normal, densely-populated sheet pays nothing extra here; the cost is
 // bounded by how many cells are genuinely blank, an existing csv/xlsx
@@ -237,7 +245,7 @@ func sheetToCSV(xf *excelize.File, sheet string) ([]byte, error) {
 // function is implemented) is left blank rather than failing the whole
 // sheet load — a best-effort value is strictly better than not loading the
 // workbook at all, and the sheet's other cells are unaffected either way.
-func fillFormulaFallbacks(xf *excelize.File, sheet string, wsRow int, record []string) {
+func fillFormulaFallbacks(xf *excelize.File, sheet string, wsRow int, record []string, missing func() map[gridCell]bool) {
 	for i, v := range record {
 		if v != "" {
 			continue
@@ -247,7 +255,7 @@ func fillFormulaFallbacks(xf *excelize.File, sheet string, wsRow int, record []s
 			continue
 		}
 		formula, err := xf.GetCellFormula(sheet, cell)
-		if err != nil || formula == "" {
+		if err != nil || formula == "" || !missing()[gridCell{i + 1, wsRow}] {
 			continue
 		}
 		if calc, err := xf.CalcCellValue(sheet, cell); err == nil {

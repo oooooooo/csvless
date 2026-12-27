@@ -211,6 +211,57 @@ func dropResults(data []byte, sf *sharedFormulas, formulas map[gridCell]string) 
 	}
 }
 
+// missingResults are the cells of sheet index i that hold a formula but no
+// result, which excelize doesn't tell from an empty text. That one is an
+// empty <v> in a cell of type str. Without the type, as openpyxl and
+// XlsxWriter write it, or without a <v>, as excelize does, there is no
+// result. It is nil when the sheet's XML can't be read.
+func (wb *Workbook) missingResults(i int) map[gridCell]bool {
+	data, _, err := wb.sheetXML(i, "<f", ":f")
+	if err != nil || data == nil {
+		return nil
+	}
+	missing := map[gridCell]bool{}
+	var hasFormula, hasResult, isText bool
+	s := newSheetScanner(data)
+	for {
+		tok, err := s.next()
+		if err == io.EOF {
+			return missing
+		}
+		if err != nil {
+			return nil
+		}
+		if _, ok := tok.(xml.EndElement); ok {
+			if s.place == cellPlace && hasFormula && !hasResult {
+				missing[s.at] = true
+			}
+			continue
+		}
+		se, ok := tok.(xml.StartElement)
+		if !ok {
+			continue
+		}
+		switch s.place {
+		case cellPlace:
+			hasFormula, hasResult, isText = false, false, attr(se, "t") == "str"
+		case formulaPlace:
+			hasFormula = true
+			err = s.skip()
+		case cellPlace + "/v":
+			var text string
+			text, err = s.text(&se)
+			hasResult = hasResult || isText || text != ""
+		case cellPlace + "/is":
+			hasResult = true
+			err = s.skip()
+		}
+		if err != nil {
+			return nil
+		}
+	}
+}
+
 func (c gridCell) in(r cellRange) bool {
 	return c.col >= r.c1 && c.col <= r.c2 && c.row >= r.r1 && c.row <= r.r2
 }
