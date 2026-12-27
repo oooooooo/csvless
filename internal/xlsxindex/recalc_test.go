@@ -258,6 +258,33 @@ func TestPreviewer_CalculatesWhatEditsReach(t *testing.T) {
 			want:  map[string]string{"C1": "=VLOOKUP(A1,A2:B3,2,FALSE)", "D1": "9"},
 		},
 		{
+			name:  "looking along a row",
+			cells: []string{"A1: 1", "A2: 10", "B2: 20", "C1: 1", "D1: =HLOOKUP(C1,A1:B2,2,FALSE) -> 10", "E1: =HLOOKUP(C1,A2:B2,1,FALSE) -> #N/A"},
+			setup: func(t *testing.T, xf *excelize.File) { set(t, xf, "B1", "5") },
+			edits: map[string]string{"C1": "10"},
+			want:  map[string]string{"D1": "=HLOOKUP(C1,A1:B2,2,FALSE)", "E1": "10"},
+		},
+		{
+			name:  "looking for what an edited formula gives",
+			cells: []string{"A1: x", "D1: =VLOOKUP(A1,B1:B1,1,FALSE) -> #N/A", "E1: =VLOOKUP(A1,B2:B2,1,FALSE) -> #N/A", "B2: 5"},
+			setup: func(t *testing.T, xf *excelize.File) { set(t, xf, "B1", "5") },
+			edits: map[string]string{"A1": "=5"},
+			want:  map[string]string{"A1": "5", "D1": "=VLOOKUP(A1,B1:B1,1,FALSE)", "E1": "5"},
+		},
+		{
+			name:  "its own column inside a function",
+			cells: []string{"A1: 1", "B1: =ROUND(1/(COLUMN()-2),0)+A1 -> #DIV/0!", "C1: =ROUND(1/(COLUMN()-2),0)+A1 -> 2"},
+			edits: map[string]string{"A1": "0"},
+			want:  map[string]string{"B1": "=ROUND(1/(COLUMN()-2),0)+A1", "C1": "1"},
+		},
+		{
+			name:  "a number made from a text",
+			cells: []string{"B1: =LEN(A1) -> 1", "C1: =SUM(B1:B1) -> 1", "D1: =VALUE(A1) -> 5", "E1: =SUM(D1:D1) -> 5"},
+			setup: func(t *testing.T, xf *excelize.File) { set(t, xf, "A1", "5") },
+			edits: map[string]string{"A1": "6"},
+			want:  map[string]string{"B1": "1", "C1": "1", "D1": "6", "E1": "6"},
+		},
+		{
 			name:  "digits of a rounded number",
 			cells: []string{"A1: 1", "B1: =ROUND(A1/3,2) -> 0.33", "C1: =B1&\"\" -> 0.33", "D1: =LEN(B1) -> 4", "E1: =TEXT(B1,\"0.0\") -> 0.3"},
 			edits: map[string]string{"A1": "15"},

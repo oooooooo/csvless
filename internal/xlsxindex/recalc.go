@@ -38,7 +38,9 @@ type recalc struct {
 	// checks are the cells beside the sheets' own that hold the formulas'
 	// errorCheck, by node.
 	checks      map[int]gridCell
-	lastColumns []int // by sheet
+	lastColumns []int             // by sheet
+	edited      map[bookPlace]int // the nodes of the edits that are formulas
+	kindsOf     map[sheetRange]*[criterionText + 1]bool
 }
 
 // recalcFormula is a formula of the workbook or, where one was edited, the
@@ -59,7 +61,7 @@ type recalcFormula struct {
 
 // plan finds what edits, by sheet and cell, reach in b.
 func (b *formulaBook) plan(edits map[bookPlace]string) *recalc {
-	rc := &recalc{book: b, edits: edits}
+	rc := &recalc{book: b, edits: edits, edited: map[bookPlace]int{}}
 	rc.nodes = make([]recalcFormula, len(b.formulas), len(b.formulas)+len(edits))
 	for i, f := range b.formulas {
 		rc.nodes[i] = recalcFormula{bookFormula: f}
@@ -79,6 +81,7 @@ func (b *formulaBook) plan(edits map[bookPlace]string) *recalc {
 		}
 		reached = append(reached, sheetRange{place.sheet, cellAt(place.at)})
 		if text, ok := strings.CutPrefix(value, "="); ok {
+			rc.edited[place] = len(rc.nodes)
 			rc.nodes = append(rc.nodes, recalcFormula{edited: true, bookFormula: bookFormula{
 				sheet: place.sheet, at: place.at, text: text, out: cellAt(place.at), reads: b.names.reads(text, place.sheet, place.at),
 			}})
@@ -287,6 +290,8 @@ func (rc *recalc) sheetsXML() map[string][]byte {
 			continue
 		}
 		check := errorCheck(cmp.Or(n.reads.calc, n.text))
+		// It is in another column than the formula.
+		check = ownColumn.ReplaceAllLiteralString(check, "COLUMN("+n.at.String()+")")
 		if check == "" {
 			continue
 		}
@@ -541,7 +546,7 @@ func (rc *recalc) calculate(calc func(sheet int, at gridCell) (string, error), s
 	readError := index(all, func(r *formulaReads) []int { return r.guarded })
 	readNumericText := index(func(r *formulaReads) bool { return r.functions }, func(r *formulaReads) []int { return r.textsOK })
 	readBoolean := index(func(r *formulaReads) bool { return r.functions }, func(r *formulaReads) []int { return r.booleansOK })
-	readAnyNumericText := index(all, none)
+	readAnyNumericText := index(all, func(r *formulaReads) []int { return r.counted })
 	readDecimal := index(func(r *formulaReads) bool { return r.decimalsFail }, none)
 	readEmptyText := index(func(r *formulaReads) bool { return r.emptyFails }, none)
 	readText := index(func(r *formulaReads) bool { return r.textsFail }, none)
@@ -723,50 +728,73 @@ func (rc *recalc) keyFails(r *formulaReads) bool {
 			}
 		}
 		in := r.ranges[i]
-		if in.r1 != in.r2 {
+		if r.across {
+			in.r2 = in.r1
+		} else if in.r1 != in.r2 {
 			in.c2 = in.c1
 		}
-		sh := rc.book.sheets[in.sheet]
-		filled := 0
-		first, _ := slices.BinarySearchFunc(sh.cells, gridCell{in.c1, in.r1}, func(c bookCell, at gridCell) int { return compareCells(c.at, at) })
-		for _, c := range sh.cells[first:] {
-			if c.at.row > in.r2 {
-				break
-			}
-			if !c.at.in(in.cellRange) {
-				continue
-			}
-			kind := rc.kindAt(bookPlace{in.sheet, c.at})
-			if kind != blankCell {
-				filled++
-			}
-			switch {
-			case kind == booleanCell && zero:
-				return true
-			case kind == numericText && number, (kind == valueCell || kind == decimalCell) && text:
-				return true
-			}
-		}
-		if zero && filled < (in.c2-in.c1+1)*(in.r2-in.r1+1) {
+		has := rc.kindsIn(in)
+		if has[numericText] && number || (has[valueCell] || has[decimalCell]) && text || (has[booleanCell] || has[blankCell]) && zero {
 			return true
 		}
 	}
 	return false
 }
 
+// kindsIn is which kinds of cell r has. It is found once for each range: a
+// formula is calculated after all it reads, so they no longer change.
+func (rc *recalc) kindsIn(r sheetRange) *[criterionText + 1]bool {
+	if has := rc.kindsOf[r]; has != nil {
+		return has
+	}
+	has := new([criterionText + 1]bool)
+	filled := 0
+	look := func(at gridCell) {
+		kind := rc.kindAt(bookPlace{r.sheet, at})
+		has[kind] = true
+		if kind != blankCell {
+			filled++
+		}
+	}
+	sh := rc.book.sheets[r.sheet]
+	first, _ := slices.BinarySearchFunc(sh.cells, gridCell{r.c1, r.r1}, func(c bookCell, at gridCell) int { return compareCells(c.at, at) })
+	for _, c := range sh.cells[first:] {
+		if c.at.row > r.r2 {
+			break
+		}
+		if c.at.in(r.cellRange) {
+			look(c.at)
+		}
+	}
+	for place := range rc.edits {
+		if place.sheet == r.sheet && place.at.in(r.cellRange) && sh.cell(place.at) == nil {
+			look(place.at)
+		}
+	}
+	has[blankCell] = has[blankCell] || filled < (r.c2-r.c1+1)*(r.r2-r.r1+1)
+	if rc.kindsOf == nil {
+		rc.kindsOf = map[sheetRange]*[criterionText + 1]bool{}
+	}
+	rc.kindsOf[r] = has
+	return has
+}
+
 // numberAt is the number in the cell at place with the edits made.
 func (rc *recalc) numberAt(place bookPlace) (v float64, ok bool) {
 	text, found := rc.edits[place]
-	sh := rc.book.sheets[place.sheet]
-	if c := sh.cell(place.at); !found && c != nil {
-		if text, found = rc.results[int(c.formula)]; !found {
-			text = cellNumber.FindString(string(sh.data[c.start:c.end]))
-			text = strings.Trim(text, ">v</")
+	if node := rc.formulaAt(place); node >= 0 {
+		text = rc.results[node]
+	}
+	if sh := rc.book.sheets[place.sheet]; text == "" && !found {
+		if c := sh.cell(place.at); c != nil {
+			text = strings.Trim(cellNumber.FindString(string(sh.data[c.start:c.end])), ">v</")
 		}
 	}
 	v, err := strconv.ParseFloat(text, 64)
 	return v, err == nil
 }
+
+var ownColumn = regexp.MustCompile(`(?i)\bCOLUMN\(\s*\)`)
 
 var cellNumber = regexp.MustCompile(`\bv>[^<]+</`)
 
@@ -775,24 +803,34 @@ func (rc *recalc) kindAt(place bookPlace) cellKind {
 	if kind, ok := rc.kinds[place]; ok {
 		return kind
 	}
-	c := rc.book.sheets[place.sheet].cell(place.at)
-	switch {
-	case c == nil:
-		return blankCell
-	case c.formula < 0:
-		return c.kind
-	}
-	n := &rc.nodes[c.formula]
-	if v, ok := rc.results[int(c.formula)]; ok {
+	node := rc.formulaAt(place)
+	if v, ok := rc.results[node]; ok {
+		n := &rc.nodes[node]
 		if kind := kindOfText(v); kind != numericText || n.reads.givesText || n.readsNumericText {
 			return kind
 		}
 		return kindOfNumber(v)
 	}
-	if n.gone {
+	c := rc.book.sheets[place.sheet].cell(place.at)
+	if c == nil || c.formula >= 0 && rc.nodes[c.formula].gone {
 		return blankCell
 	}
 	return c.kind
+}
+
+// formulaAt is the number of the formula in the cell at place with the
+// edits made, or -1.
+func (rc *recalc) formulaAt(place bookPlace) int {
+	if _, edited := rc.edits[place]; edited {
+		if i, ok := rc.edited[place]; ok {
+			return i
+		}
+		return -1
+	}
+	if c := rc.book.sheets[place.sheet].cell(place.at); c != nil {
+		return int(c.formula)
+	}
+	return -1
 }
 
 // readsKind reports whether any of ranges has a cell of kind, blankCell or

@@ -503,6 +503,9 @@ func TestPreview_ScansAndCopiesWaitForWhatAnEditReaches(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("nothing ran once the results were in")
 	}
+	if got, _ := m.cellValue(0, 1); got != "100" {
+		t.Errorf("they ran on %q, want 100", got)
+	}
 }
 
 // TestPreview_SaysWhenFormulasCouldNotBeCalculated covers a result without

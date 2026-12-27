@@ -51,6 +51,7 @@ type formulaReads struct {
 	// number where lookups finds numbers kept as texts.
 	keys    []int
 	lookups []int
+	across  bool // it looks along rows
 	// passed are the cells that IF gives as they are: 0 when empty.
 	passed []int
 	tested []int // those A1="" tests
@@ -64,6 +65,8 @@ type formulaReads struct {
 	decimalsFail bool // when a number with decimals is
 	// givesText says a number it gives may be a text.
 	givesText bool
+	// counted are the ranges whose texts it gives a number for.
+	counted []int
 	// exact are the ranges, by number, whose numbers it compares for being
 	// equal: Excel does so to 15 digits, excelize to the last bit, and
 	// inexact marks a formula whose number may be off by that, as every
@@ -115,6 +118,7 @@ var (
 	textResults = []string{
 		"CONCAT", "CONCATENATE", "LEFT", "LOWER", "MID", "REPLACE", "REPT", "RIGHT", "SUBSTITUTE", "TEXT", "TEXTJOIN", "TRIM", "UPPER",
 	}
+	countingFunctions = []string{"COUNTA", "COUNTBLANK", "ISBLANK", "LEN", "MATCH", "VALUE"}
 	placeFunctions    = []string{"COLUMN", "COLUMNS", "ROW", "ROWS"}
 	criteriaFunctions = []string{"AVERAGEIF", "AVERAGEIFS", "COUNTIF", "COUNTIFS", "MAXIFS", "MINIFS", "SUMIF", "SUMIFS"}
 )
@@ -155,13 +159,15 @@ type readsParser struct {
 	// measures says it takes a number's digits for a text.
 	measures bool
 	// lastCall is the function called last, when it gives a text.
-	lastCall string
-	copied   int
+	lastCall           string
+	lastStart, lastEnd int // where it is in the text
+	copied             int
 }
 
 // readsCall is one open parenthesis: a function's, or a plain one.
 type readsCall struct {
 	function string
+	start    int            // where it is in the text
 	args     [][]sheetRange // what each argument reads directly
 	logical  bool           // the argument being read gives TRUE or FALSE
 }
@@ -182,6 +188,7 @@ func (p *readsParser) add(r sheetRange) {
 			p.out.keys = append(p.out.keys, len(p.out.ranges)-1)
 		} else if table {
 			p.out.lookups = append(p.out.lookups, len(p.out.ranges)-1)
+			p.out.across = p.out.across || p.calls[n-1].function == "HLOOKUP"
 		}
 		if which, ok := exactArguments[p.calls[n-1].function]; ok && (which == nil || slices.Contains(which, len(args)-1)) {
 			p.out.exact = append(p.out.exact, len(p.out.ranges)-1)
@@ -199,7 +206,6 @@ func (p *readsParser) parse(s string) {
 	// afterRef and spaced find the operator that is a space: the cells two
 	// ranges share.
 	afterRef, spaced := false, false
-	refEnd := -1
 	for i := 0; i < len(s); {
 		c := s[i]
 		wasRef := afterRef
@@ -221,7 +227,7 @@ func (p *readsParser) parse(s string) {
 				p.unknown()
 				return
 			}
-			p.literal(s, i, i+n, refEnd)
+			p.literal(s, i, i+n)
 			i += n
 		case c == '\'':
 			n := quotedLen(s[i:])
@@ -232,7 +238,7 @@ func (p *readsParser) parse(s string) {
 			start, before := i, len(p.out.ranges)
 			i += n + 1
 			i += p.onSheet(strings.ReplaceAll(s[start+1:start+n-1], "''", "'"), s[i:])
-			afterRef, refEnd = true, i
+			afterRef = true
 			i = p.argument(s, start, i, before)
 		case c == '[':
 			// Another workbook's cells, which no edit here changes, but
@@ -261,8 +267,10 @@ func (p *readsParser) parse(s string) {
 			start, before := i, len(p.out.ranges)
 			n, afterRef = p.word(s[i:])
 			i += n
+			if s[i-1] == '(' {
+				p.calls[len(p.calls)-1].start = start
+			}
 			if afterRef {
-				refEnd = i
 				i = p.argument(s, start, i, before)
 			}
 		case c == '{':
@@ -371,9 +379,8 @@ var (
 )
 
 // literal looks at the quoted text s[from:to], for what excelize takes for
-// something else beside a comparison, or as a criterion. refEnd is where
-// the last reference before it ends.
-func (p *readsParser) literal(s string, from, to, refEnd int) {
+// something else beside a comparison, or as a criterion.
+func (p *readsParser) literal(s string, from, to int) {
 	text := s[from+1 : to-1]
 	p.out.emptyText = p.out.emptyText || text == ""
 	p.out.givesText = p.out.givesText || kindOfText(text) == numericText
@@ -408,9 +415,19 @@ func (p *readsParser) literal(s string, from, to, refEnd int) {
 		p.out.unsupported = true // it puts "a" after "B"
 	case kind == emptyText:
 		p.out.blanksFail = true
-	case kind == numericText && (before == nil || refEnd >= 0 && strings.TrimSpace(s[refEnd:before[2]]) == ""):
+	case kind == numericText && (before == nil || !p.endsWithText(s[:before[2]])):
 		p.out.unsupported = true // a number would equal it
 	}
+}
+
+// endsWithText reports whether what a comparison after s compares is one
+// call that gives a text.
+func (p *readsParser) endsWithText(s string) bool {
+	if s = strings.TrimRight(s, " \t\r\n"); p.lastCall == "" || len(s) != p.lastEnd {
+		return false
+	}
+	start := strings.TrimRight(s[:p.lastStart], " \t\r\n")
+	return start == "" || start[len(start)-1] == '(' || start[len(start)-1] == ','
 }
 
 // argument looks at the reference s[from:to] and what follows it, when it
@@ -439,6 +456,9 @@ func (p *readsParser) argument(s string, from, to, before int) int {
 		call := p.calls[n-1]
 		if slices.Contains(textFunctions, call.function) {
 			p.out.textsOK = append(p.out.textsOK, before)
+		}
+		if slices.Contains(countingFunctions, call.function) {
+			p.out.counted = append(p.out.counted, before)
 		}
 		if slices.Contains(booleanFunctions, call.function) {
 			p.out.booleansOK = append(p.out.booleansOK, before)
@@ -496,7 +516,7 @@ func (p *readsParser) endCall(s string) {
 	}
 	p.out.givesText = p.out.givesText || slices.Contains(textResults, call.function)
 	p.measures = p.measures || call.function == "LEN" || call.function != "TEXT" && slices.Contains(textResults, call.function)
-	p.lastCall = ""
+	p.lastCall, p.lastStart, p.lastEnd = "", call.start, len(s)+1
 	if slices.Contains(textResults, call.function) {
 		p.lastCall = call.function
 	}
