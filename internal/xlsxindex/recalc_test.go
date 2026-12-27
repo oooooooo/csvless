@@ -179,20 +179,89 @@ func TestPreviewer_CalculatesWhatEditsReach(t *testing.T) {
 			cells: []string{
 				"A1: qty", "A2: 1", "A3: 5", "B1: =COUNTIFS(A1:A3,\">3\") -> 1", "C1: =COUNTIFS(A2:A3,\">3\") -> 1",
 				"D1: =COUNTIF(A1:A3,\"qty\") -> 1", "E1: =SUM(A1:A3) -> 6", "F1: =SUMSQ(A1:A3) -> 26", "G1: =A2<\"b\" -> TRUE",
+				"H2: a", "H3: b", "H1: =SUMIFS(A2:A3,H2:H3,\"a\",A2:A3,\">3\") -> 0", "I1: =SUMIF(A2:A3,\">\"&A2,A2:A3) -> 5",
 			},
 			edits: map[string]string{"A2": "7"},
 			want: map[string]string{
 				"B1": `=COUNTIFS(A1:A3,">3")`, "C1": "2", "D1": "1", "E1": "12", "F1": "=SUMSQ(A1:A3)", "G1": `=A2<"b"`,
+				"H1": "7", "I1": "0",
 			},
 		},
 		{
 			name: "a number kept as a text",
 			cells: []string{
-				"A1: 1", "B1: =SUM(A1:A2) -> 1", "C1: =A1*A2 -> 5", "D1: =A2&A1 -> 51", "E1: =VLOOKUP(A2,A1:A3,1,FALSE)&A1 -> 51",
+				"A1: 1", "B1: =SUM(A1:A2) -> 1", "C1: =A1*A2 -> 5", "D1: =A2&A1 -> 51", "E1: =VLOOKUP(A2,A2:A3,1,FALSE)&A1 -> 51",
+				"F1: =VLOOKUP(A2,A1:A3,1,FALSE)&A1 -> 51",
 			},
 			setup: func(t *testing.T, xf *excelize.File) { set(t, xf, "A2", "5") },
 			edits: map[string]string{"A1": "7"},
-			want:  map[string]string{"B1": "=SUM(A1:A2)", "C1": "35", "D1": "57", "E1": "57"},
+			want:  map[string]string{"B1": "=SUM(A1:A2)", "C1": "35", "D1": "57", "E1": "57", "F1": "=VLOOKUP(A2,A1:A3,1,FALSE)&A1"},
+		},
+		{
+			name: "TRUE and FALSE among numbers",
+			cells: []string{
+				"A1: 1", "B1: =SUM(A1:A2) -> 1", "C1: =AND(A1>0,A2) -> TRUE", "D1: =A1>5 -> FALSE", "E1: =COUNT(D1) -> 0",
+				"F1: =IF(D1,1,2) -> 2", "G1: =IF(AND(D1,A1>0),1,2) -> 2", "H1: =A2&A1 -> TRUE1",
+			},
+			setup: func(t *testing.T, xf *excelize.File) { set(t, xf, "A2", true) },
+			edits: map[string]string{"A1": "7"},
+			want: map[string]string{
+				"B1": "=SUM(A1:A2)", "C1": "TRUE", "D1": "TRUE", "E1": "=COUNT(D1)", "F1": "=IF(D1,1,2)", "G1": "1", "H1": "TRUE7",
+			},
+		},
+		{
+			name: "an error inside a function",
+			cells: []string{
+				"A1: 1", "B1: =ROUND(10/A1,2) -> 10", "C1: =IF(A1=0,0,ROUND(10/A1,2)) -> 10", "D1: =IFERROR(ROUND(10/A1,2),5) -> 10",
+				"E1: =IF(A1<5,VLOOKUP(9,A1:A2,1,FALSE),1) -> #N/A", "F1: =IFERROR(10/A1,5) -> 10", "G1: =10/A1 -> 10",
+				"H1: =ROUND(A1/2,0)+LEN(TEXT(A1,\"0\")) -> 2",
+			},
+			edits: map[string]string{"A1": "0"},
+			want: map[string]string{
+				"B1": "=ROUND(10/A1,2)", "C1": "0", "D1": "=IFERROR(ROUND(10/A1,2),5)", "E1": "=IF(A1<5,VLOOKUP(9,A1:A2,1,FALSE),1)",
+				"F1": "5", "G1": "#DIV/0!", "H1": "1",
+			},
+		},
+		{
+			name: "a formula that gives a number as a text",
+			cells: []string{
+				"A1: 1", "B1: =IF(A1>0,\"7\",\"8\") -> 7", "C1: =SUM(B1:B1) -> 0", "D1: =LEFT(A1,1) -> 1", "E1: =SUM(D1,1) -> 1", "F1: =D1+1 -> 2",
+			},
+			edits: map[string]string{"A1": "2"},
+			want:  map[string]string{"B1": "7", "C1": "=SUM(B1:B1)", "D1": "2", "E1": "=SUM(D1,1)", "F1": "3"},
+		},
+		{
+			name: "comparing what it calculates",
+			cells: []string{
+				"A1: 1", "B1: =A1+0.2=0.3 -> FALSE", "C1: =A1+1=A2 -> FALSE", "D1: =A1=A3 -> FALSE", "E1: =ROW(E1)+A1 -> 2", "F1: =A1+1=A4 -> FALSE", "A2: 3", "A4: 2.5",
+			},
+			edits: map[string]string{"A1": "2"},
+			want:  map[string]string{"B1": "=A1+0.2=0.3", "C1": "TRUE", "D1": "=A1=A3", "E1": "3", "F1": "=A1+1=A4"},
+		},
+		{
+			name: "looking for a cell's value",
+			cells: []string{
+				"A1: 1", "B1: =VLOOKUP(A1,A1:A3,1,FALSE) -> 1", "C1: =VLOOKUP(A3,A1:A3,1,FALSE) -> #N/A",
+				"D1: =IF(A3=\"\",\"\",VLOOKUP(A3,A1:A3,1,FALSE)) -> x", "E1: =IF(A1>0,A3,\"\") -> 0", "F1: =VLOOKUP(5,A1:A3,1,FALSE) -> #N/A",
+			},
+			setup: func(t *testing.T, xf *excelize.File) { set(t, xf, "A2", "5") },
+			edits: map[string]string{"A1": "7"},
+			want: map[string]string{
+				"B1": "=VLOOKUP(A1,A1:A3,1,FALSE)", "C1": "=VLOOKUP(A3,A1:A3,1,FALSE)", "D1": "",
+				"E1": `=IF(A1>0,A3,"")`, "F1": "=VLOOKUP(5,A1:A3,1,FALSE)",
+			},
+		},
+		{
+			name:  "looking for 0 beside an empty cell",
+			cells: []string{"A1: 1", "A3: 0", "B3: 9", "C1: =VLOOKUP(A1,A2:B3,2,FALSE) -> #N/A", "D1: =VLOOKUP(A1,A3:B3,2,FALSE) -> #N/A"},
+			edits: map[string]string{"A1": "0"},
+			want:  map[string]string{"C1": "=VLOOKUP(A1,A2:B3,2,FALSE)", "D1": "9"},
+		},
+		{
+			name:  "digits of a rounded number",
+			cells: []string{"A1: 1", "B1: =ROUND(A1/3,2) -> 0.33", "C1: =B1&\"\" -> 0.33", "D1: =LEN(B1) -> 4", "E1: =TEXT(B1,\"0.0\") -> 0.3"},
+			edits: map[string]string{"A1": "15"},
+			want:  map[string]string{"B1": "5", "C1": "=B1&\"\"", "D1": "=LEN(B1)", "E1": "5.0"},
 		},
 		{
 			name:  "one typed as a code",
@@ -204,12 +273,12 @@ func TestPreviewer_CalculatesWhatEditsReach(t *testing.T) {
 			name: "numbers compared for being equal",
 			cells: []string{
 				"A1: 1", "A2: 5", "B1: =ROUND(A1/3,2) -> 0.33", "C1: =IF(B1=A2,1,2) -> 2", "D1: =IF(ROUND(A1/3,2)=A2,1,2) -> 2",
-				"E1: =IF(A1=\"x\",1,ROUND(A1/3,2)) -> 0.33", "F1: =IF(B1=0,0,A2/B1) -> 15", "G1: =IF(ROUND(A1/3,0)=A2,1,2) -> 2",
+				"E1: =IF(A1=\"x\",1,ROUND(A1/3,2)) -> 0.33", "F1: =IF(B1=0,0,A2/B1) -> 15", "G1: =IF(ROUND(A1,0)=A2,1,2) -> 2",
 				"H1: =VLOOKUP(B1,A2:A2,1,FALSE) -> #N/A", "I1: =B1+1 -> 1.33", "J1: =IF(A1=A2,1,2) -> 2", "K1: =B1>4 -> FALSE",
 			},
 			edits: map[string]string{"A1": "15"},
 			want: map[string]string{
-				"B1": "5", "C1": "=IF(B1=A2,1,2)", "D1": "=IF(ROUND(A1/3,2)=A2,1,2)", "E1": "5", "F1": "1", "G1": "1",
+				"B1": "5", "C1": "=IF(B1=A2,1,2)", "D1": "=IF(ROUND(A1/3,2)=A2,1,2)", "E1": "5", "F1": "1", "G1": "2",
 				"H1": "=VLOOKUP(B1,A2:A2,1,FALSE)", "I1": "6", "J1": "2", "K1": "TRUE",
 			},
 		},

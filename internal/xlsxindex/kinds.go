@@ -20,7 +20,9 @@ type cellKind uint8
 
 const (
 	blankCell cellKind = iota
-	valueCell          // a number or a boolean
+	valueCell          // a whole number
+	decimalCell
+	booleanCell // TRUE or FALSE, which excelize takes for 1 and 0
 	emptyText
 	textCell
 	// numericText is a text that reads as a number, which excelize takes
@@ -29,6 +31,13 @@ const (
 	// criterionText is one that means a comparison to COUNTIF and the like.
 	criterionText
 )
+
+func kindOfNumber(s string) cellKind {
+	if strings.ContainsAny(s, ".-") && strings.Trim(s[1:], "0123456789") != "" {
+		return decimalCell
+	}
+	return valueCell
+}
 
 func kindOfText(s string) cellKind {
 	if s == "" {

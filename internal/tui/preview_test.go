@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -390,9 +391,9 @@ func recalcModel(t *testing.T) *Model {
 // again, on screen and in all that reads what the screen shows. It goes
 // through the commands Update returns, as the program does.
 func TestPreview_FormulasFollowAnEdit(t *testing.T) {
-	var copied string
+	var copied atomic.Value // written by the copy's own goroutine
 	old := clipboardWrite
-	clipboardWrite = func(_ context.Context, text string) error { copied = text; return nil }
+	clipboardWrite = func(_ context.Context, text string) error { copied.Store(text); return nil }
 	t.Cleanup(func() { clipboardWrite = old })
 
 	m := recalcModel(t)
@@ -427,9 +428,9 @@ func TestPreview_FormulasFollowAnEdit(t *testing.T) {
 
 	m.row, m.col = 0, 1
 	press("y")
-	loop.until(func() bool { return copied != "" })
-	if copied != "100" {
-		t.Errorf("y copied %q, want 100", copied)
+	loop.until(func() bool { return copied.Load() != nil })
+	if copied.Load() != "100" {
+		t.Errorf("y copied %q, want 100", copied.Load())
 	}
 	press("V")
 	if v := grid(); !strings.Contains(v, "=A2*2") || !strings.Contains(v, "100") {

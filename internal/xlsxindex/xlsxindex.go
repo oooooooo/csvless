@@ -449,12 +449,23 @@ func (wb *Workbook) withCellEdits(cells []cellEdit, headerRows int) (*excelize.F
 func (wb *Workbook) applyCellEdits(xf *excelize.File, cells []cellEdit, headerRows int) error {
 	// Before any is written: two may be for the same merged range.
 	numbers := make([]bool, len(cells))
+	merges := map[int][]excelize.MergeCell{}
 	for i, e := range cells {
 		if e.cell.Sheet < 0 || e.cell.Sheet >= len(wb.names) {
 			return fmt.Errorf("sheet index %d out of range", e.cell.Sheet)
 		}
+		if !isNumberEdit(e.value, false, false) {
+			continue
+		}
+		_, known := merges[e.cell.Sheet]
 		var err error
-		if numbers[i], err = isNumberIn(xf, wb.names[e.cell.Sheet], e, headerRows); err != nil {
+		if !known {
+			merges[e.cell.Sheet], err = xf.GetMergeCells(wb.names[e.cell.Sheet], true)
+		}
+		if err == nil {
+			numbers[i], err = isNumberIn(xf, wb.names[e.cell.Sheet], e, headerRows, merges[e.cell.Sheet])
+		}
+		if err != nil {
 			return fmt.Errorf("sheet %q: %w", wb.names[e.cell.Sheet], err)
 		}
 	}
@@ -484,13 +495,16 @@ func (wb *Workbook) applyCellEdits(xf *excelize.File, cells []cellEdit, headerRo
 
 // isNumberIn reports whether e is to be written into xf, where formulas
 // have no results left, as a number.
-func isNumberIn(xf *excelize.File, sheet string, e cellEdit, headerRows int) (bool, error) {
-	if !isNumberEdit(e.value, false, false) {
-		return false, nil
-	}
+func isNumberIn(xf *excelize.File, sheet string, e cellEdit, headerRows int, merges []excelize.MergeCell) (bool, error) {
 	ref, err := CellRef(e.cell.Col, e.cell.Row, headerRows)
 	if err != nil {
 		return false, err
+	}
+	at := gridCell{e.cell.Col + 1, e.cell.Row + headerRows + 1}
+	for _, m := range merges {
+		if r, ok := parseRange(m[0]); ok && at.in(r) {
+			ref = m.GetStartAxis() // where the edit is written
+		}
 	}
 	kind, err := xf.GetCellType(sheet, ref)
 	if err != nil {

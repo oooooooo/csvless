@@ -606,6 +606,10 @@ func TestSave_NumbersStayNumbers(t *testing.T) {
 		if err := xf.MergeCell("Sheet1", "A8", "B8"); err != nil {
 			t.Fatal(err)
 		}
+		// Only a merged range's first cell counts.
+		if err := xf.SetCellStyle("Sheet1", "B8", "B8", textStyle); err != nil {
+			t.Fatal(err)
+		}
 	})
 	wb, err := Open(path)
 	if err != nil {

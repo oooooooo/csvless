@@ -3,7 +3,9 @@ package xlsxindex
 import (
 	"bytes"
 	"cmp"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -33,6 +35,10 @@ type recalc struct {
 	alone bool
 	// results holds what the formulas in order came to, by node.
 	results map[int]string
+	// checks are the cells beside the sheets' own that hold the formulas'
+	// errorCheck, by node.
+	checks      map[int]gridCell
+	lastColumns []int // by sheet
 }
 
 // recalcFormula is a formula of the workbook or, where one was edited, the
@@ -47,6 +53,8 @@ type recalcFormula struct {
 	withheld bool
 	// readsError is the error value it reads, if any.
 	readsError string
+	// readsNumericText says a number it gives may be the text it reads.
+	readsNumericText bool
 }
 
 // plan finds what edits, by sheet and cell, reach in b.
@@ -243,7 +251,7 @@ func (rc *recalc) classify(isText func(style int) bool) {
 		wasText := c != nil && c.formula < 0 && c.kind > emptyText
 		kind := kindOfText(value)
 		if kind == numericText && isNumberEdit(value, wasText, isText(sh.styleOf(place.at))) {
-			kind = valueCell
+			kind = kindOfNumber(value)
 		}
 		rc.kinds[place] = kind
 	}
@@ -270,6 +278,29 @@ func (rc *recalc) sheetsXML() map[string][]byte {
 		}
 		calculated[n.sheet][n.at] = i
 	}
+	rc.checks = map[int]gridCell{}
+	checks := make([]map[gridCell]string, len(b.sheets))
+	used := make([]map[int]int, len(b.sheets)) // the checks in each row
+	for _, i := range rc.order {
+		n := &rc.nodes[i]
+		if n.withheld {
+			continue
+		}
+		check := errorCheck(cmp.Or(n.reads.calc, n.text))
+		if check == "" {
+			continue
+		}
+		if checks[n.sheet] == nil {
+			checks[n.sheet], used[n.sheet] = map[gridCell]string{}, map[int]int{}
+		}
+		used[n.sheet][n.at.row]++
+		at := gridCell{rc.freeColumn(n.sheet, read) + used[n.sheet][n.at.row], n.at.row}
+		if at.col > maxCol {
+			n.withheld = true
+			continue
+		}
+		rc.checks[i], checks[n.sheet][at] = at, check
+	}
 	edits := make([]map[gridCell]string, len(b.sheets))
 	for place, value := range rc.edits {
 		if edits[place.sheet] == nil {
@@ -280,13 +311,32 @@ func (rc *recalc) sheetsXML() map[string][]byte {
 	out := map[string][]byte{}
 	for i, sh := range b.sheets {
 		if sh.part != "" {
-			out[sh.part] = rc.sheetXML(i, read[i], calculated[i], edits[i])
+			out[sh.part] = rc.sheetXML(i, read[i], calculated[i], edits[i], checks[i])
 		}
 	}
 	return out
 }
 
-func (rc *recalc) sheetXML(sheet int, read []cellRange, calculated map[gridCell]int, edits map[gridCell]string) []byte {
+// freeColumn is the last column of a sheet that has a cell or is read.
+func (rc *recalc) freeColumn(sheet int, read [][]cellRange) int {
+	if rc.lastColumns == nil {
+		rc.lastColumns = make([]int, len(read))
+		for i, sh := range rc.book.sheets {
+			for _, c := range sh.cells {
+				rc.lastColumns[i] = max(rc.lastColumns[i], c.at.col)
+			}
+			for _, r := range read[i] {
+				rc.lastColumns[i] = max(rc.lastColumns[i], r.c2)
+			}
+		}
+		for place := range rc.edits {
+			rc.lastColumns[place.sheet] = max(rc.lastColumns[place.sheet], place.at.col)
+		}
+	}
+	return rc.lastColumns[sheet]
+}
+
+func (rc *recalc) sheetXML(sheet int, read []cellRange, calculated map[gridCell]int, edits, checks map[gridCell]string) []byte {
 	sh := rc.book.sheets[sheet]
 	type cellOut struct {
 		at gridCell
@@ -310,6 +360,9 @@ func (rc *recalc) sheetXML(sheet int, read []cellRange, calculated map[gridCell]
 			cells = append(cells, cellOut{at, nil})
 		}
 	}
+	for at := range checks {
+		cells = append(cells, cellOut{at, nil})
+	}
 	slices.SortFunc(cells, func(a, b cellOut) int { return compareCells(a.at, b.at) })
 
 	var out bytes.Buffer
@@ -325,15 +378,22 @@ func (rc *recalc) sheetXML(sheet int, read []cellRange, calculated map[gridCell]
 			out.WriteString("<" + prefix + `row r="` + ref{kind: rowRef, row: row}.String() + `">`)
 		}
 		open := "<" + prefix + `c r="` + o.at.String() + `"`
-		if o.c != nil && o.c.style != "" {
+		value, edited := edits[o.at]
+		if edited { // writing a cell gives it its row's or column's style
+			if style := sh.styleOf(o.at); style != 0 {
+				open += ` s="` + strconv.Itoa(style) + `"`
+			}
+		} else if o.c != nil && o.c.style != "" {
 			open += ` s="` + escapeXML(o.c.style) + `"`
 		}
-		value, edited := edits[o.at]
 		i, calc := calculated[o.at]
+		check, isCheck := checks[o.at]
 		switch {
+		case isCheck:
+			out.WriteString(open + "><" + prefix + "f>" + escapeXML(check) + "</" + prefix + "f></" + prefix + "c>")
 		case calc:
 			out.WriteString(open + "><" + prefix + "f>" + escapeXML(cmp.Or(rc.nodes[i].reads.calc, rc.nodes[i].text)) + "</" + prefix + "f></" + prefix + "c>")
-		case edited && rc.kinds[bookPlace{sheet, o.at}] == valueCell:
+		case edited && rc.kinds[bookPlace{sheet, o.at}] < booleanCell:
 			out.WriteString(open + "><" + prefix + "v>" + value + "</" + prefix + "v></" + prefix + "c>")
 		case edited:
 			if !strings.HasPrefix(value, "=") { // else withheld
@@ -480,17 +540,14 @@ func (rc *recalc) calculate(calc func(sheet int, at gridCell) (string, error), s
 	readWithheld := index(all, none)
 	readError := index(all, func(r *formulaReads) []int { return r.guarded })
 	readNumericText := index(func(r *formulaReads) bool { return r.functions }, func(r *formulaReads) []int { return r.textsOK })
+	readBoolean := index(func(r *formulaReads) bool { return r.functions }, func(r *formulaReads) []int { return r.booleansOK })
+	readAnyNumericText := index(all, none)
+	readDecimal := index(func(r *formulaReads) bool { return r.decimalsFail }, none)
+	readEmptyText := index(func(r *formulaReads) bool { return r.emptyFails }, none)
 	readText := index(func(r *formulaReads) bool { return r.textsFail }, none)
 	readCriterion := index(func(r *formulaReads) bool { return r.criteria }, none)
-	readExactly := index(func(r *formulaReads) bool { return r.exact != nil }, func(r *formulaReads) []int {
-		var others []int
-		for j := range r.ranges {
-			if !slices.Contains(r.exact, j) {
-				others = append(others, j)
-			}
-		}
-		return others
-	})
+	readCompared := index(func(r *formulaReads) bool { return r.compared != nil }, func(r *formulaReads) []int { return others(r, r.compared) })
+	readExactly := index(func(r *formulaReads) bool { return r.exact != nil }, func(r *formulaReads) []int { return others(r, r.exact) })
 
 	withhold := func(i int) {
 		rc.nodes[i].withheld = true
@@ -518,12 +575,22 @@ func (rc *recalc) calculate(calc func(sheet int, at gridCell) (string, error), s
 		})
 	}
 	hasKind := func(r sheetRange, kind cellKind) {
+		switch kind {
+		case booleanCell:
+			readBoolean.take(r, withholdReader)
+		case decimalCell:
+			readDecimal.take(r, withholdReader)
+		}
 		if kind < emptyText {
 			return
 		}
 		readText.take(r, withholdReader)
+		readCompared.take(r, withholdReader)
 		switch kind {
+		case emptyText:
+			readEmptyText.take(r, withholdReader)
 		case numericText:
+			readAnyNumericText.take(r, func(j int) { rc.nodes[rc.order[j]].readsNumericText = true })
 			readNumericText.take(r, withholdReader)
 			if rc.alone {
 				withholdReader(0)
@@ -547,7 +614,7 @@ func (rc *recalc) calculate(calc func(sheet int, at gridCell) (string, error), s
 	}
 	for i, sh := range b.sheets {
 		for j := range sh.cells {
-			if c := &sh.cells[j]; c.kind >= emptyText && kept(i, c) {
+			if c := &sh.cells[j]; c.kind >= decimalCell && kept(i, c) {
 				hasKind(sheetRange{i, cellAt(c.at)}, c.kind)
 			}
 		}
@@ -568,9 +635,15 @@ func (rc *recalc) calculate(calc func(sheet int, at gridCell) (string, error), s
 		if n.withheld {
 			continue
 		}
-		if n.reads.blanksFail && rc.readsKind(n, blankCell) {
+		if n.reads.blanksFail && rc.readsKind(n.reads.ranges, blankCell) || rc.keyFails(&n.reads) {
 			withhold(i)
 			continue
+		}
+		if at, ok := rc.checks[i]; ok {
+			if v, err := calc(n.sheet, at); v != "FALSE" && v != "0" || err != nil { // IF makes it 0
+				withhold(i)
+				continue
+			}
 		}
 		v, err := calc(n.sheet, n.at)
 		out := sheetRange{n.sheet, n.out}
@@ -579,17 +652,25 @@ func (rc *recalc) calculate(calc func(sheet int, at gridCell) (string, error), s
 			n.readsError == "" && err != nil && !isErrorValue(v, err, n.reads.functions),
 			// Excel gives 0 for an empty cell, and FALSE where IF has
 			// nothing to give.
-			v == "" && !n.reads.emptyText && !rc.readsKind(n, emptyText):
+			v == "" && !n.reads.emptyText && (!rc.readsKind(n.reads.ranges, emptyText) || rc.readsKind(n.reads.ranges, blankCell)),
+			v == "" && rc.readsKind(untested(&n.reads, n.reads.passed), blankCell):
 			withhold(i)
 			continue
 		case err != nil || strings.HasPrefix(v, "#") && errorLen(v) == len(v): // it may pass on one it reads
 			hasError(out, v)
 		case v == "":
 			hasKind(out, emptyText)
-		case v != "TRUE" && v != "FALSE":
-			if kind := kindOfText(v); kind != numericText { // else a number
+		case v == "TRUE" || v == "FALSE":
+			hasKind(out, booleanCell)
+		default:
+			kind := kindOfText(v)
+			if kind == numericText && !n.reads.givesText && !n.readsNumericText {
+				kind = kindOfNumber(v)
+			}
+			if !rc.alone { // else nothing calculated reads it
 				hasKind(out, kind)
-			} else if n.reads.inexact || strings.Contains(v, ".") {
+			}
+			if n.reads.inexact || kind == decimalCell {
 				readExactly.take(out, withholdReader)
 			}
 		}
@@ -598,30 +679,126 @@ func (rc *recalc) calculate(calc func(sheet int, at gridCell) (string, error), s
 	return true
 }
 
-// readsKind reports whether n reads a cell that is of kind, blankCell or
-// emptyText.
-func (rc *recalc) readsKind(n *recalcFormula, kind cellKind) bool {
-	is := func(place bookPlace) bool {
-		if value, edited := rc.edits[place]; edited {
-			return value == "" && kind == emptyText
+// others are the numbers of r's ranges that are not in which.
+func others(r *formulaReads, which []int) []int {
+	var out []int
+	for i := range r.ranges {
+		if !slices.Contains(which, i) {
+			out = append(out, i)
 		}
-		c := rc.book.sheets[place.sheet].cell(place.at)
-		if c == nil {
-			return kind == blankCell
-		}
-		if c.formula < 0 {
-			return c.kind == kind
-		}
-		f := &rc.nodes[c.formula]
-		if f.gone {
-			return kind == blankCell
-		}
-		if f.toCalculate() {
-			return rc.results[int(c.formula)] == "" && kind == emptyText
-		}
-		return c.kind == kind
 	}
-	for _, r := range n.reads.ranges {
+	return out
+}
+
+// untested are those of r's ranges, by number, that it doesn't test for
+// being empty.
+func untested(r *formulaReads, which []int) []sheetRange {
+	var ranges []sheetRange
+	for _, i := range which {
+		if !slices.ContainsFunc(r.tested, func(j int) bool { return r.ranges[j] == r.ranges[i] }) {
+			ranges = append(ranges, r.ranges[i])
+		}
+	}
+	return ranges
+}
+
+// keyFails reports whether r looks for something excelize doesn't find as
+// Excel does.
+func (rc *recalc) keyFails(r *formulaReads) bool {
+	keys := untested(r, r.keys)
+	if rc.readsKind(keys, blankCell) || rc.readsKind(keys, emptyText) {
+		return true
+	}
+	for _, i := range r.lookups {
+		// Whether it finds a number in place of a text, or the reverse.
+		number, text := true, true // what it may look for
+		zero := true               // an empty cell and FALSE count as 0, TRUE as 1
+		if len(r.keys) > 0 {
+			at := r.ranges[r.keys[0]]
+			if at.cellRange == cellAt(gridCell{at.c1, at.r1}) {
+				kind := rc.kindAt(bookPlace{at.sheet, gridCell{at.c1, at.r1}})
+				number, text = kind < textCell && kind != blankCell, kind == numericText
+				v, known := rc.numberAt(bookPlace{at.sheet, gridCell{at.c1, at.r1}})
+				zero = number && (!known || v == 0 || v == 1)
+			}
+		}
+		in := r.ranges[i]
+		if in.r1 != in.r2 {
+			in.c2 = in.c1
+		}
+		sh := rc.book.sheets[in.sheet]
+		filled := 0
+		first, _ := slices.BinarySearchFunc(sh.cells, gridCell{in.c1, in.r1}, func(c bookCell, at gridCell) int { return compareCells(c.at, at) })
+		for _, c := range sh.cells[first:] {
+			if c.at.row > in.r2 {
+				break
+			}
+			if !c.at.in(in.cellRange) {
+				continue
+			}
+			kind := rc.kindAt(bookPlace{in.sheet, c.at})
+			if kind != blankCell {
+				filled++
+			}
+			switch {
+			case kind == booleanCell && zero:
+				return true
+			case kind == numericText && number, (kind == valueCell || kind == decimalCell) && text:
+				return true
+			}
+		}
+		if zero && filled < (in.c2-in.c1+1)*(in.r2-in.r1+1) {
+			return true
+		}
+	}
+	return false
+}
+
+// numberAt is the number in the cell at place with the edits made.
+func (rc *recalc) numberAt(place bookPlace) (v float64, ok bool) {
+	text, found := rc.edits[place]
+	sh := rc.book.sheets[place.sheet]
+	if c := sh.cell(place.at); !found && c != nil {
+		if text, found = rc.results[int(c.formula)]; !found {
+			text = cellNumber.FindString(string(sh.data[c.start:c.end]))
+			text = strings.Trim(text, ">v</")
+		}
+	}
+	v, err := strconv.ParseFloat(text, 64)
+	return v, err == nil
+}
+
+var cellNumber = regexp.MustCompile(`\bv>[^<]+</`)
+
+// kindAt is what the cell at place holds with the edits made.
+func (rc *recalc) kindAt(place bookPlace) cellKind {
+	if kind, ok := rc.kinds[place]; ok {
+		return kind
+	}
+	c := rc.book.sheets[place.sheet].cell(place.at)
+	switch {
+	case c == nil:
+		return blankCell
+	case c.formula < 0:
+		return c.kind
+	}
+	n := &rc.nodes[c.formula]
+	if v, ok := rc.results[int(c.formula)]; ok {
+		if kind := kindOfText(v); kind != numericText || n.reads.givesText || n.readsNumericText {
+			return kind
+		}
+		return kindOfNumber(v)
+	}
+	if n.gone {
+		return blankCell
+	}
+	return c.kind
+}
+
+// readsKind reports whether any of ranges has a cell of kind, blankCell or
+// emptyText.
+func (rc *recalc) readsKind(ranges []sheetRange, kind cellKind) bool {
+	for _, r := range ranges {
 		// More cells than the sheet has are not all filled.
 		if (r.c2-r.c1+1)*(r.r2-r.r1+1) > len(rc.book.sheets[r.sheet].cells)+len(rc.edits) {
 			if kind == blankCell {
@@ -631,7 +808,7 @@ func (rc *recalc) readsKind(n *recalcFormula, kind cellKind) bool {
 		}
 		for row := r.r1; row <= r.r2; row++ {
 			for col := r.c1; col <= r.c2; col++ {
-				if is(bookPlace{r.sheet, gridCell{col, row}}) {
+				if rc.kindAt(bookPlace{r.sheet, gridCell{col, row}}) == kind {
 					return true
 				}
 			}

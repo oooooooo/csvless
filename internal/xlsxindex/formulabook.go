@@ -288,13 +288,16 @@ func (b *formulaBook) readSheet(wb *Workbook, zr *zip.Reader, i int, stop func()
 				if n, err := strconv.Atoi(text); err == nil && n >= 0 && n < len(b.strings) {
 					c.kind = b.strings[n]
 				}
+			case "b":
+				c.kind = booleanCell
 			case "str":
 				c.kind = kindOfText(text)
 			case "e":
 				b.errors = append(b.errors, errorCell{bookPlace{i, c.at}, text})
 			default:
-				if text == "" {
-					c.kind = blankCell
+				c.kind = blankCell
+				if text != "" {
+					c.kind = kindOfNumber(text)
 				}
 			}
 		case cellPlace + "/is":
