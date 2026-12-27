@@ -67,7 +67,13 @@ func (s source) fingerprint() sourceFingerprint {
 // not expose (see sheetEligibility). Reads go through ReadAt, so they do
 // not disturb an open running at the same time.
 func (s source) archive() (*zip.Reader, error) {
-	return zip.NewReader(s.f, s.size)
+	// The size now, as open's OpenFile takes it: another program can have
+	// rewritten the file in place.
+	info, err := s.f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	return zip.NewReader(s.f, info.Size())
 }
 
 // openFirst opens the workbook when the session starts (see source.open).
