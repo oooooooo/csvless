@@ -606,6 +606,15 @@ func TestSave_NumbersStayNumbers(t *testing.T) {
 		if err := xf.MergeCell("Sheet1", "A8", "B8"); err != nil {
 			t.Fatal(err)
 		}
+		hidden := `0;0;0;""`
+		hidesText, err := xf.NewStyle(&excelize.Style{CustomNumFmt: &hidden})
+		if err != nil {
+			t.Fatal(err)
+		}
+		set(t, xf, "A9", "12")
+		if err := xf.SetCellStyle("Sheet1", "A9", "A9", hidesText); err != nil {
+			t.Fatal(err)
+		}
 		// Only a merged range's first cell counts.
 		if err := xf.SetCellStyle("Sheet1", "B8", "B8", textStyle); err != nil {
 			t.Fatal(err)
@@ -638,10 +647,11 @@ func TestSave_NumbersStayNumbers(t *testing.T) {
 		{"A3", "3", true},
 		{"A4", "3", true}, // a formula before
 		{"A5", "3", true},
-		{"A6", "3", false}, // formatted as text
-		{"B1", "3", true},  // empty before
-		{"C1", "3", false}, // in a column formatted as text
-		{"B8", "3", true},  // in a merged range
+		{"A6", "3", false},  // formatted as text
+		{"B1", "3", true},   // empty before
+		{"C1", "3", false},  // in a column formatted as text
+		{"B8", "3", true},   // in a merged range
+		{"A9", "13", false}, // a code its format hides
 	} {
 		c := previewCell(t, tc.ref)
 		ov := edits.New()

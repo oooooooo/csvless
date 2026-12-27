@@ -33,7 +33,7 @@ const (
 )
 
 func kindOfNumber(s string) cellKind {
-	if strings.ContainsAny(s, ".-") && strings.Trim(s[1:], "0123456789") != "" {
+	if strings.ContainsAny(s, ".-") && strings.Trim(strings.TrimPrefix(s, "-"), "0123456789") != "" {
 		return decimalCell
 	}
 	return valueCell
@@ -139,4 +139,12 @@ type sharedString struct {
 	R []string `xml:"r>t"`
 }
 
-func (s sharedString) String() string { return s.T + strings.Join(s.R, "") }
+// String is the text with its _xHHHH_ escapes decoded, as excelize reads it.
+func (s sharedString) String() string {
+	return stringEscape.ReplaceAllStringFunc(s.T+strings.Join(s.R, ""), func(esc string) string {
+		n, _ := strconv.ParseUint(esc[2:6], 16, 16)
+		return string(rune(n))
+	})
+}
+
+var stringEscape = regexp.MustCompile(`_x[0-9A-Fa-f]{4}_`)

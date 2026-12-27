@@ -291,7 +291,12 @@ func (rc *recalc) sheetsXML() map[string][]byte {
 		}
 		check := errorCheck(cmp.Or(n.reads.calc, n.text))
 		// It is in another column than the formula.
-		check = ownColumn.ReplaceAllLiteralString(check, "COLUMN("+n.at.String()+")")
+		check = ownColumn.ReplaceAllStringFunc(check, func(s string) string {
+			if s[0] == '"' || s[0] == '\'' {
+				return s
+			}
+			return "COLUMN(" + n.at.String() + ")"
+		})
 		if check == "" {
 			continue
 		}
@@ -794,7 +799,8 @@ func (rc *recalc) numberAt(place bookPlace) (v float64, ok bool) {
 	return v, err == nil
 }
 
-var ownColumn = regexp.MustCompile(`(?i)\bCOLUMN\(\s*\)`)
+// ownColumn matches COLUMN(), and quoted text to pass over.
+var ownColumn = regexp.MustCompile(`(?i)"[^"]*"|'[^']*'|\bCOLUMN\(\s*\)`)
 
 var cellNumber = regexp.MustCompile(`\bv>[^<]+</`)
 

@@ -46,7 +46,9 @@ func errorCheck(formula string) string {
 				check = "IF(" + o.args[0] + "," + check + ",FALSE)"
 			case o.function == "IF" && at == 2:
 				check = "IF(" + o.args[0] + ",FALSE," + check + ")"
-			case (o.function == "IFERROR" || o.function == "IFNA") && at == 1:
+			case o.function == "IFNA" && at == 1:
+				check = "IF(ISNA(" + o.args[0] + ")," + check + ",FALSE)"
+			case o.function == "IFERROR" && at == 1:
 				check = "IF(ISERROR(" + o.args[0] + ")," + check + ",FALSE)"
 			}
 		}

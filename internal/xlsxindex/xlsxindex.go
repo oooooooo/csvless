@@ -511,7 +511,7 @@ func isNumberIn(xf *excelize.File, sheet string, e cellEdit, headerRows int, mer
 		return false, err
 	}
 	if kind == excelize.CellTypeSharedString || kind == excelize.CellTypeInlineString || kind == excelize.CellTypeFormula {
-		if text, err := xf.GetCellValue(sheet, ref); err != nil || text != "" {
+		if text, err := xf.GetCellValue(sheet, ref, excelize.Options{RawCellValue: true}); err != nil || text != "" {
 			return false, err
 		}
 	}
