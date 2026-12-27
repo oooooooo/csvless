@@ -373,17 +373,14 @@ func fillMergedCells(record []string, wsRow int, merges []sheetMerge, active []a
 // any header row — see edits.Overlay's doc) back into worksheet rows: a
 // sheet was serialized to CSV row for row, with no rows skipped or
 // reordered (see sheetToCSV), so CSV row i is worksheet row i+1 (1-based),
-// and data row dr is CSV row dr+headerRows. Edits are written with
-// SetCellStr rather than SetCellValue so a value like a postal code's
-// leading zero lands exactly as typed instead of Excel's usual
-// type-sniffing reinterpreting it as a number — except a value starting
-// with "=", which is written with SetCellFormula instead (see
-// internal/tui's startExternalEdit, which seeds an edit on a formula cell
-// with the formula text, not its computed value, precisely so a formula
-// edited and saved unchanged — or changed but still a formula — comes
-// back through here as one; typing "=" is the same "this is a formula, not
-// text" signal Excel itself treats it as, so this applies to any cell, not
-// only ones that already held a formula).
+// and data row dr is CSV row dr+headerRows. A value starting with "=" is
+// written as a formula, as in Excel, whatever the cell held (internal/tui's
+// startExternalEdit gives the editor a formula cell's formula, not its
+// result, so one left as it was comes back as one). A plain number is
+// written as a number, since SUM leaves out numbers stored as texts; what
+// may be a code rather than a number stays a text, exactly as typed: a
+// postal code with a zero in front, or anything in a cell that holds or is
+// formatted as text (see isNumberEdit).
 func (wb *Workbook) Save(w io.Writer, overlays map[int]*edits.Overlay, headerRows int) error {
 	// A workbook of its own, read from the file as opened: writing the
 	// edits into wb.xf instead kept them there, so a later save after U
@@ -419,8 +416,8 @@ type cellEdit struct {
 
 // withCellEdits opens a workbook of its own from the file as opened (see
 // source) and writes edits into it, as Save writes them: a value starting
-// with "=" as a formula, anything else as text. It writes them sorted by
-// sheet, row and column, so that edits which touch the same underlying
+// with "=" as a formula, a number as one, anything else as text. It writes
+// them sorted by sheet, row and column, so that edits which touch the same underlying
 // cell (a merged range's cells, a shared formula's master and followers)
 // always end the same way, for a save and a preview alike.
 func (wb *Workbook) withCellEdits(cells []cellEdit, headerRows int) (*excelize.File, error) {
@@ -448,13 +445,31 @@ func (wb *Workbook) withCellEdits(cells []cellEdit, headerRows int) (*excelize.F
 	return xf, nil
 }
 
-// applyCellEdits writes cells, in order, into xf: a value starting with
-// "=" as a formula, anything else as text.
+// applyCellEdits writes cells, in order, into xf (see Save).
 func (wb *Workbook) applyCellEdits(xf *excelize.File, cells []cellEdit, headerRows int) error {
-	for _, e := range cells {
+	// Before any is written: two may be for the same merged range.
+	numbers := make([]bool, len(cells))
+	merges := map[int][]excelize.MergeCell{}
+	for i, e := range cells {
 		if e.cell.Sheet < 0 || e.cell.Sheet >= len(wb.names) {
 			return fmt.Errorf("sheet index %d out of range", e.cell.Sheet)
 		}
+		if !isNumberEdit(e.value, false, false) {
+			continue
+		}
+		_, known := merges[e.cell.Sheet]
+		var err error
+		if !known {
+			merges[e.cell.Sheet], err = xf.GetMergeCells(wb.names[e.cell.Sheet], true)
+		}
+		if err == nil {
+			numbers[i], err = isNumberIn(xf, wb.names[e.cell.Sheet], e, headerRows, merges[e.cell.Sheet])
+		}
+		if err != nil {
+			return fmt.Errorf("sheet %q: %w", wb.names[e.cell.Sheet], err)
+		}
+	}
+	for i, e := range cells {
 		sheetName := wb.names[e.cell.Sheet]
 		ref, err := CellRef(e.cell.Col, e.cell.Row, headerRows)
 		if err == nil {
@@ -464,7 +479,11 @@ func (wb *Workbook) applyCellEdits(xf *excelize.File, cells []cellEdit, headerRo
 				if f, _ := xf.GetCellFormula(sheetName, ref); f != "" {
 					nameCalcChainSheets(xf)
 				}
-				err = xf.SetCellStr(sheetName, ref, e.value)
+				if numbers[i] {
+					err = xf.SetCellDefault(sheetName, ref, e.value)
+				} else {
+					err = xf.SetCellStr(sheetName, ref, e.value)
+				}
 			}
 		}
 		if err != nil {
@@ -472,6 +491,32 @@ func (wb *Workbook) applyCellEdits(xf *excelize.File, cells []cellEdit, headerRo
 		}
 	}
 	return nil
+}
+
+// isNumberIn reports whether e is to be written into xf, where formulas
+// have no results left, as a number.
+func isNumberIn(xf *excelize.File, sheet string, e cellEdit, headerRows int, merges []excelize.MergeCell) (bool, error) {
+	ref, err := CellRef(e.cell.Col, e.cell.Row, headerRows)
+	if err != nil {
+		return false, err
+	}
+	at := gridCell{e.cell.Col + 1, e.cell.Row + headerRows + 1}
+	for _, m := range merges {
+		if r, ok := parseRange(m[0]); ok && at.in(r) {
+			ref = m.GetStartAxis() // where the edit is written
+		}
+	}
+	kind, err := xf.GetCellType(sheet, ref)
+	if err != nil {
+		return false, err
+	}
+	if kind == excelize.CellTypeSharedString || kind == excelize.CellTypeInlineString || kind == excelize.CellTypeFormula {
+		if text, err := xf.GetCellValue(sheet, ref, excelize.Options{RawCellValue: true}); err != nil || text != "" {
+			return false, err
+		}
+	}
+	style, err := xf.GetCellStyle(sheet, ref)
+	return err == nil && !isTextStyle(xf, style), err
 }
 
 // nameCalcChainSheets writes out the sheet of every entry in xf's list of

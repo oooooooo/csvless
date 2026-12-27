@@ -270,6 +270,11 @@ func (r ref) shift(dCol, dRow int) (s string, ok bool) {
 	return b.String(), true
 }
 
+func (r ref) String() string {
+	s, _ := r.shift(0, 0)
+	return s
+}
+
 func colName(col int) string {
 	var s []byte
 	for ; col > 0; col = (col - 1) / 26 {

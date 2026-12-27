@@ -700,9 +700,9 @@ func TestUpdate_EditorFinishedMsg_XlsxEditPersistsOnQuitSave(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 
-	_, cmd := m.Update(editorFinishedMsg{row: 0, col: 0, value: "edited"})
-	if cmd != nil {
-		t.Fatal("expected no autosave Cmd right after the xlsx edit")
+	m.Update(editorFinishedMsg{row: 0, col: 0, value: "edited"})
+	if m.saveRunning != nil {
+		t.Fatal("expected no autosave right after the xlsx edit")
 	}
 	if !m.dirty {
 		t.Fatal("expected dirty after the edit, with nothing having cleared it yet")

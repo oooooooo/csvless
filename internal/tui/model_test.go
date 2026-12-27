@@ -2809,9 +2809,9 @@ func TestUpdate_EditorFinishedMsg_NoAutosaveForWorkbook(t *testing.T) {
 		"one": {{"h"}, {"a"}},
 	}, []string{"one"})
 
-	_, cmd := m.Update(editorFinishedMsg{row: 0, col: 0, value: "9"})
-	if cmd != nil {
-		t.Error("expected no autosave Cmd for an xlsx session — only \"w\" should persist it")
+	m.Update(editorFinishedMsg{row: 0, col: 0, value: "9"})
+	if m.saveRunning != nil {
+		t.Error("expected no autosave for an xlsx session — only \"w\" should persist it")
 	}
 	v, ok := m.overlay.Get(0, 0)
 	if !ok || v != "9" {

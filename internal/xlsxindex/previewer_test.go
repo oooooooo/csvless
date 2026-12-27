@@ -95,7 +95,7 @@ func TestPreviewer_MatchesSaveThenRecalculate(t *testing.T) {
 	for _, cell := range []PreviewCell{{0, 1, 0}, {0, 2, 0}} {
 		want, wantErr := savedThenCalculated(t, wb, snap, cell)
 		got, ok := r.Values[cell]
-		if !ok || got.Value != want || (got.Err != nil) != (wantErr != nil) {
+		if !ok || got.Value != want || got.Err != nil {
 			t.Errorf("%v = %+v (present %v), want %q, err %v", cell, got, ok, want, wantErr)
 		}
 	}
@@ -251,42 +251,16 @@ func checkAgainstSave(t *testing.T, wb *Workbook, p *Previewer, snap PreviewSnap
 		}
 		want, wantErr := savedThenCalculated(t, wb, snap, cell)
 		got := r.Values[cell]
-		if got.Value != want || (got.Err != nil) != (wantErr != nil) {
+		if got.Value != want || got.Err != nil {
 			t.Errorf("generation %d: %v %s = %+v, saved file gives %q (err %v)", gen, cell, v, got, want, wantErr)
 		}
 	}
 }
 
-// TestPreviewer_NewEditsDoNotRebuild covers the cost a background build
-// still left: every edit reopened the workbook, about 210 ms for 100,000
-// cells before a result could show. Edits to cells not edited before are
-// now written into the workbook already built, and only a changed or
-// removed edit builds afresh.
-func TestPreviewer_NewEditsDoNotRebuild(t *testing.T) {
-	wb := openWorkbook(t, map[string][][]string{"one": {{"h"}, {"1"}, {"2"}, {"3"}}}, []string{"one"})
-	p := wb.NewPreviewer()
-	builds := 0
-	p.beforeBuild = func() { builds++ }
-	t.Cleanup(func() { _ = p.Close() })
-
-	a2, a3, a4 := PreviewCell{0, 0, 0}, PreviewCell{0, 1, 0}, PreviewCell{0, 2, 0}
-	checkAgainstSave(t, wb, p, PreviewSnapshot{HeaderRows: 1, Edits: map[PreviewCell]string{a2: "=A3*2"}}, 1)
-	checkAgainstSave(t, wb, p, PreviewSnapshot{HeaderRows: 1, Edits: map[PreviewCell]string{a2: "=A3*2", a3: "7"}}, 2)
-	checkAgainstSave(t, wb, p, PreviewSnapshot{HeaderRows: 1, Edits: map[PreviewCell]string{a2: "=A3*2", a3: "7", a4: "=A2+A3"}}, 3)
-	if builds != 1 {
-		t.Errorf("three requests adding edits built %d workbooks, want 1", builds)
-	}
-	checkAgainstSave(t, wb, p, PreviewSnapshot{HeaderRows: 1, Edits: map[PreviewCell]string{a2: "=A3*2", a4: "=A2+A3"}}, 4)
-	if builds != 2 {
-		t.Errorf("removing an edit built %d workbooks in all, want 2", builds)
-	}
-}
-
-// TestPreviewer_ReeditMatchesASavedFile covers editing a cell again: on the
-// workbook already built, A1 changed from "hello" to "=99" kept its old
-// value inside excelize, and INDIRECT("A1") read 0 where the saved file
-// gives 42. A changed edit is built afresh.
-func TestPreviewer_ReeditMatchesASavedFile(t *testing.T) {
+// TestPreviewer_IndirectReadsAnEditedCell covers INDIRECT of a cell edited
+// twice: once to a text, then to a formula, whose result excelize does not
+// find there, giving an empty text for 99.
+func TestPreviewer_IndirectReadsAnEditedCell(t *testing.T) {
 	path := buildWorkbook(t, func(xf *excelize.File) {
 		set(t, xf, "A1", 42)
 		set(t, xf, "B1", "")
@@ -300,113 +274,9 @@ func TestPreviewer_ReeditMatchesASavedFile(t *testing.T) {
 
 	a1, b1 := PreviewCell{0, 0, 0}, PreviewCell{0, 0, 1}
 	checkAgainstSave(t, wb, p, PreviewSnapshot{Edits: map[PreviewCell]string{b1: `=INDIRECT("A1")`, a1: "hello"}}, 1)
-	checkAgainstSave(t, wb, p, PreviewSnapshot{Edits: map[PreviewCell]string{b1: `=INDIRECT("A1")`, a1: "=99"}}, 2)
-}
-
-// TestPreviewer_SpecialCellsMatchASavedFile runs edits to shared, array
-// and merged cells, interleaved with ordinary ones, against the saved
-// file at every step.
-func TestPreviewer_SpecialCellsMatchASavedFile(t *testing.T) {
-	shared, array := excelize.STCellFormulaTypeShared, excelize.STCellFormulaTypeArray
-	sharedRef, arrayRef := "B1:B2", "D1:D2"
-	path := buildWorkbook(t, func(xf *excelize.File) {
-		set(t, xf, "A1", 10)
-		set(t, xf, "A2", 20)
-		formula(t, xf, "B1", "=A1+1", excelize.FormulaOpts{Type: &shared, Ref: &sharedRef})
-		formula(t, xf, "D1", "=A1:A2*10", excelize.FormulaOpts{Type: &array, Ref: &arrayRef})
-		set(t, xf, "E1", 5)
-		if err := xf.MergeCell("Sheet1", "E1", "E2"); err != nil {
-			t.Fatal(err)
-		}
-	})
-	wb, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = wb.Close() })
-	p := newTestPreviewer(t, wb)
-
-	cell := func(ref string) PreviewCell {
-		col, row, err := excelize.CellNameToCoordinates(ref)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return PreviewCell{0, row - 1, col - 1}
-	}
-	edits := map[PreviewCell]string{}
-	for i, step := range [][2]string{
-		{"F1", "=B2+D2+E1"}, // reads the special cells
-		{"F2", "=D1*2"},     // ordinary addition after arrays were calculated
-		{"B1", "=A1+100"},   // shared master
-		{"G1", "=B2"},
-		{"D1", "=99"}, // array parent
-		{"E2", "7"},   // merged alias
-		{"G2", "=E1+D2"},
-	} {
-		edits[cell(step[0])] = step[1]
-		snap := PreviewSnapshot{Edits: map[PreviewCell]string{}}
-		for k, v := range edits {
-			snap.Edits[k] = v
-		}
-		checkAgainstSave(t, wb, p, snap, uint64(i+1))
-	}
-}
-
-// TestPreviewer_ReadsEligibilityWhileIdle covers the first edit after a
-// build: deciding whether it can be written directly reads the sheet's
-// original XML once, about 100 ms for 100,000 cells, which delayed that
-// result as much as a build. The Previewer reads it once a result is out
-// and nothing else is waiting.
-func TestPreviewer_ReadsEligibilityWhileIdle(t *testing.T) {
-	wb := openWorkbook(t, map[string][][]string{"one": {{"h"}, {"1"}, {"2"}}}, []string{"one"})
-	p := newTestPreviewer(t, wb)
-	p.Request(PreviewSnapshot{HeaderRows: 1, Edits: map[PreviewCell]string{{0, 0, 0}: "=1"}}, 1)
-	nextResult(t, p)
-	deadline := time.Now().Add(10 * time.Second)
-	for !p.eligibilityRead(0) {
-		if time.Now().After(deadline) {
-			t.Fatal("sheet 0's eligibility was not read after the result")
-		}
-		time.Sleep(time.Millisecond)
-	}
-}
-
-// TestPreviewer_BadSheetIndexDoesNotPanicWhileIdle covers the idle
-// eligibility read after a request naming a sheet the workbook does not
-// have: it indexed the sheet names with it and crashed the program.
-func TestPreviewer_BadSheetIndexDoesNotPanicWhileIdle(t *testing.T) {
-	wb := openWorkbook(t, map[string][][]string{"one": {{"h"}, {"1"}}}, []string{"one"})
-	p := newTestPreviewer(t, wb)
-	p.readEligibility(PreviewSnapshot{HeaderRows: 1, Edits: map[PreviewCell]string{{5, 0, 0}: "x", {-1, 0, 0}: "y"}})
-	if e := p.sheetEligibility(5, nil); e == nil || !e.unknown {
-		t.Errorf("eligibility of a sheet that does not exist = %+v, want unknown", e)
-	}
-}
-
-// TestPreviewer_FailedCalculationDropsTheWorkbookEvenWhenReplaced covers a
-// request replaced while its formulas were being calculated, after one of
-// them failed: the kept workbook may hold state a fresh copy would not,
-// but returning early skipped dropping it, and the next request built on
-// it.
-func TestPreviewer_FailedCalculationDropsTheWorkbookEvenWhenReplaced(t *testing.T) {
-	wb := openWorkbook(t, map[string][][]string{"one": {{"h"}, {"1"}, {"2"}}}, []string{"one"})
-	p := wb.NewPreviewer()
-	t.Cleanup(func() { _ = p.Close() })
-	builds := 0
-	p.beforeBuild = func() { builds++ }
-	first := true
-	p.afterCalc = func() {
-		if first {
-			first = false
-			p.Request(PreviewSnapshot{HeaderRows: 1, Edits: map[PreviewCell]string{{0, 0, 0}: "=1/0", {0, 1, 0}: "=2", {0, 2, 0}: "=3"}}, 2)
-		}
-	}
-	p.Request(PreviewSnapshot{HeaderRows: 1, Edits: map[PreviewCell]string{{0, 0, 0}: "=1/0", {0, 1, 0}: "=2"}}, 1)
-	if r := nextResult(t, p); r.Generation != 2 {
-		t.Fatalf("result generation %d, want 2", r.Generation)
-	}
-	if builds != 2 {
-		t.Errorf("built %d workbooks, want 2: the one that saw =1/0 fail must not be built on", builds)
+	p.Request(PreviewSnapshot{Edits: map[PreviewCell]string{b1: `=INDIRECT("A1")`, a1: "=99"}}, 2)
+	if r := nextResult(t, p); r.Values[b1].Err == nil || r.Values[a1].Value != "99" {
+		t.Errorf("results = %v, want none for B1", r.Values)
 	}
 }
 

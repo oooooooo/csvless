@@ -290,9 +290,13 @@ func (s *sheetScanner) next() (xml.Token, error) {
 
 // text reads the element se, which next just returned, to its end.
 func (s *sheetScanner) text(se *xml.StartElement) (text string, err error) {
-	err = s.d.DecodeElement(&text, se)
-	s.path = s.path[:len(s.path)-1]
+	err = s.decode(&text, se)
 	return text, err
+}
+
+func (s *sheetScanner) decode(v any, se *xml.StartElement) error {
+	s.path = s.path[:len(s.path)-1]
+	return s.d.DecodeElement(v, se)
 }
 
 // skip reads to the end of the element next just returned.

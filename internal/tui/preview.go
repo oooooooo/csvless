@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/oooooooo/csvless/internal/edits"
 	"github.com/oooooooo/csvless/internal/xlsxindex"
 )
 
@@ -16,7 +17,7 @@ import (
 // being calculated.
 const previewPendingText = "calculating…"
 
-// waitingStatus says an action waits for edited formulas' results.
+// waitingStatus says an action waits for formulas' results.
 const waitingStatus = "calculating formulas…"
 
 // previewResultMsg carries a formula preview the Previewer finished.
@@ -24,7 +25,7 @@ type previewResultMsg struct {
 	result xlsxindex.PreviewResult
 }
 
-// waitingAction is something that needs edited formulas' results and runs
+// waitingAction is something that needs formulas' results and runs
 // once they are in (see waitForPreview), unless what it was asked for no
 // longer exists: the sheet changed (sheetGen), or, when viewGen is not
 // -1, the rows on screen did (viewGen, as a scan's own result checks).
@@ -33,6 +34,18 @@ type waitingAction struct {
 	run               func() tea.Cmd
 	// copy marks a waiting y, which a later y replaces.
 	copy bool
+}
+
+// computedValue is what data row dr, column col of the sheet on screen
+// shows because the edits reach the formula behind it, if they do. ok is
+// false for any other cell, and for an edited one (see previewOverlayValue).
+// While that is being calculated, a cell shows what it did before.
+func (m *Model) computedValue(dr, col int) (value string, ok bool) {
+	computed := m.computed[m.sheetIndex]
+	if computed == nil || m.overlay.Has(dr, col) {
+		return "", false
+	}
+	return computed.Get(dr, col)
 }
 
 // previewOverlayValue is cellValue's and preparedRow's shared resolution
@@ -56,14 +69,15 @@ func (m *Model) previewOverlayValue(dr, col int, raw string) string {
 	return raw
 }
 
-// previewPending reports whether data row dr, column col holds an edited
-// formula whose result is not in yet.
+// previewPending reports whether what data row dr, column col shows may
+// change once the edits' results are in: which formulas they reach is not
+// known before.
 func (m *Model) previewPending(dr, col int) bool {
 	if m.workbook == nil || m.previewReady() {
 		return false
 	}
 	v, ok := m.overlay.Get(dr, col)
-	return ok && strings.HasPrefix(v, "=")
+	return !ok || strings.HasPrefix(v, "=")
 }
 
 // previewReady reports whether previewValues belong to the edits as they
@@ -113,13 +127,12 @@ func (m *Model) syncRowCache() {
 	m.rowCache = make(map[int]shownRow)
 }
 
-// requestPreview asks for the edited formulas of every sheet to be
-// calculated, once per change of the edits. Calculating means opening the
-// workbook again with the edits written in (see xlsxindex.Previewer),
-// which takes about 220 ms for 100,000 cells, so it runs in the
-// background; the grid shows previewPendingText meanwhile. The returned
-// command receives the result, or runs what was waiting when nothing
-// needs calculating.
+// requestPreview asks for the formulas of every sheet that the edits reach
+// to be calculated, once per change of the edits. That can take seconds in
+// a large workbook (see xlsxindex.Previewer), so it runs in the
+// background; meanwhile an edited formula shows previewPendingText, the
+// other cells what they did, and the footer says so. The returned command
+// receives the result, or runs what was waiting when nothing is edited.
 func (m *Model) requestPreview() tea.Cmd {
 	if m.workbook == nil {
 		return nil
@@ -131,10 +144,10 @@ func (m *Model) requestPreview() tea.Cmd {
 	m.previewKey = key
 	m.previewGen++
 	snap := m.previewSnapshot()
-	if !hasFormula(snap) {
+	if len(snap.Edits) == 0 {
 		// Nothing to calculate: ready at once. A Previewer still working
 		// on older edits is told, so its result is not taken for these.
-		m.previewValues, m.previewValuesKey = nil, key
+		m.previewValues, m.computed, m.previewValuesKey = nil, nil, key
 		if m.previewer != nil {
 			m.previewer.Request(snap, m.previewGen)
 		}
@@ -164,15 +177,6 @@ func (m *Model) previewSnapshot() xlsxindex.PreviewSnapshot {
 	return snap
 }
 
-func hasFormula(snap xlsxindex.PreviewSnapshot) bool {
-	for _, v := range snap.Edits {
-		if strings.HasPrefix(v, "=") {
-			return true
-		}
-	}
-	return false
-}
-
 // waitPreview receives the Previewer's next result, or nothing once Close
 // stops it. Update arms it again after each result, so exactly one waits
 // at a time.
@@ -200,6 +204,18 @@ func (m *Model) acceptPreview(r xlsxindex.PreviewResult) tea.Cmd {
 		return nil
 	}
 	m.previewValues, m.previewValuesKey = r.Values, m.previewKey
+	m.computed = map[int]*edits.Overlay{}
+	for c, v := range r.Values {
+		if m.computed[c.Sheet] == nil {
+			m.computed[c.Sheet] = edits.New()
+		}
+		m.computed[c.Sheet].Set(c.Row, c.Col, v.Value)
+	}
+	if r.Err != nil {
+		// Which formulas the edits reach may not be known, so those not
+		// edited can't be told from the ones still right.
+		m.setStatus(statusError, "formulas not calculated: %v", r.Err)
+	}
 	return m.runWaiting()
 }
 
@@ -222,7 +238,7 @@ func (m *Model) pendingColumns() map[int]bool {
 	return cols
 }
 
-// waitForPreview runs run once edited formulas' results are in, and says
+// waitForPreview runs run once the formulas' results are in, and says
 // so meanwhile. viewGen is -1 when run does not depend on the rows on
 // screen.
 func (m *Model) waitForPreview(viewGen int, run func() tea.Cmd) tea.Cmd {

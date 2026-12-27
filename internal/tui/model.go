@@ -316,8 +316,10 @@ type Model struct {
 	previewKey       string
 	previewValues    map[xlsxindex.PreviewCell]xlsxindex.PreviewValue
 	previewValuesKey string
-	previewWaiting   []waitingAction
-	rowCacheKey      string
+	// computed is what the cells in previewValues show, by sheet.
+	computed       map[int]*edits.Overlay
+	previewWaiting []waitingAction
+	rowCacheKey    string
 
 	// The clipboard (see clipboard.go): y runs its helper in the
 	// background.
@@ -1200,12 +1202,21 @@ func (m *Model) invalidateRow(dr int) {
 // touched cellValue left the grid itself still showing raw "=..." text —
 // a real report caught exactly that gap.
 func (m *Model) applyOverlay(dr int, fields []string) []string {
-	if w := m.overlay.Width(dr); w > len(fields) {
+	computed := m.computed[m.sheetIndex]
+	w := m.overlay.Width(dr)
+	if computed != nil {
+		w = max(w, computed.Width(dr))
+	}
+	if w > len(fields) {
 		fields = append(fields, make([]string, w-len(fields))...)
 	}
-	for col := range fields {
-		if v, ok := m.overlay.Get(dr, col); ok {
-			fields[col] = m.previewOverlayValue(dr, col, v)
+	if computed != nil && computed.HasRow(dr) || m.overlay.HasRow(dr) {
+		for col := range fields {
+			if v, ok := m.overlay.Get(dr, col); ok {
+				fields[col] = m.previewOverlayValue(dr, col, v)
+			} else if v, ok := m.computedValue(dr, col); ok {
+				fields[col] = v
+			}
 		}
 	}
 	return fields
@@ -2365,6 +2376,9 @@ func (m *Model) cellValue(dr, col int) (value string, ok bool) {
 	if v, ok := m.overlay.Get(dr, col); ok {
 		return m.previewOverlayValue(dr, col, v), true
 	}
+	if v, ok := m.computedValue(dr, col); ok {
+		return v, true
+	}
 	if fields, err := m.file.Row(dr + m.headerRows); shown(err) && col < len(fields) {
 		return fields[col], true
 	}
@@ -2403,34 +2417,23 @@ func (m *Model) autosaveIfDue() tea.Cmd {
 	return m.autosave()
 }
 
-// scanEdits is the copy of the edits a background scan (sort, filter,
-// search, profile) reads: a copy because the UI keeps editing while it
-// runs, and with each xlsx formula replaced by the result the grid shows
-// (see previewOverlayValue), so the scan agrees with the screen. col is
-// the one column the scan reads, or -1 for all; only formulas there are
-// replaced, and ready is false while they are still being calculated: the
-// scan then waits for them (see waitForPreview).
-func (m *Model) scanEdits(col int) (edited *edits.Overlay, ready bool) {
-	c := m.overlay.Clone()
-	if m.workbook == nil {
-		return c, true
-	}
-	type cell struct {
-		row, col int
-		formula  string
-	}
-	var formulas []cell
-	c.Each(func(row, fcol int, v string) {
-		if strings.HasPrefix(v, "=") && (col < 0 || fcol == col) {
-			formulas = append(formulas, cell{row, fcol, v})
-		}
-	})
-	if len(formulas) > 0 && !m.previewReady() {
+// scanEdits is what a background scan (sort, filter, search, profile)
+// reads in place of the file's cells: a copy of the edits, because the UI
+// keeps editing while it runs, with every xlsx formula the edits reach, an
+// edited one included, as the result the grid shows (see
+// previewOverlayValue), so the scan agrees with the screen. ready is false
+// while those are being calculated: the scan then waits for them (see
+// waitForPreview).
+func (m *Model) scanEdits() (edited *edits.Overlay, ready bool) {
+	computed := m.computed[m.sheetIndex]
+	if !m.previewReady() {
 		return nil, false
 	}
-	for _, f := range formulas {
-		c.Set(f.row, f.col, m.previewOverlayValue(f.row, f.col, f.formula))
+	if computed == nil {
+		return m.overlay.Clone(), true
 	}
+	c := computed.Clone()
+	m.overlay.Each(func(row, col int, v string) { c.Set(row, col, m.previewOverlayValue(row, col, v)) })
 	return c, true
 }
 
@@ -3607,7 +3610,7 @@ func (m *Model) startSearch(re *regexp.Regexp, query string, forward bool) tea.C
 	headerRows := m.headerRows
 	plain := isPlainLiteral(query) && !m.caseInsensitive
 	fromRow, fromCol := m.row, m.col
-	edited, ready := m.scanEdits(-1)
+	edited, ready := m.scanEdits()
 	if !ready {
 		return m.waitForPreview(m.viewGen, func() tea.Cmd { return m.startSearch(re, query, forward) })
 	}
@@ -3934,7 +3937,7 @@ func (m *Model) startFilterScan(query string, extended bool, re *regexp.Regexp) 
 	file := m.file
 	headerRows := m.headerRows
 	n := max(m.file.RowCount()-headerRows, 0)
-	edited, ready := m.scanEdits(-1)
+	edited, ready := m.scanEdits()
 	if !ready {
 		return m.waitForPreview(-1, func() tea.Cmd { return m.startFilterScan(query, extended, re) })
 	}
@@ -4129,7 +4132,7 @@ func (m *Model) startSort(col int, dir sortview.Order) tea.Cmd {
 	n := m.dataRowCount()
 	headerRows := m.headerRows
 	universe := m.order.filter
-	edited, ready := m.scanEdits(col)
+	edited, ready := m.scanEdits()
 	if !ready {
 		return m.waitForPreview(m.viewGen, func() tea.Cmd { return m.startSort(col, dir) })
 	}
@@ -4245,7 +4248,7 @@ func (m *Model) startSum(col int) tea.Cmd {
 	n := m.dataRowCount()
 	headerRows := m.headerRows
 	universe := m.order.filter
-	edited, ready := m.scanEdits(col)
+	edited, ready := m.scanEdits()
 	if !ready {
 		return m.waitForPreview(m.viewGen, func() tea.Cmd { return m.startSum(col) })
 	}
@@ -4440,6 +4443,9 @@ func (m *Model) headerFields() (labels []string, malformed bool, err error) {
 		return nil, false, err
 	}
 	malformed = err != nil && m.headerRows > 0
+	if m.headerRows > 0 {
+		fields = m.applyOverlay(-m.headerRows, fields) // a formula can be a label
+	}
 	n := m.columnCount(len(fields))
 	if m.headerRows == 0 {
 		fields = fields[:0] // row 0 is data, not labels: relabel every column
@@ -5860,6 +5866,7 @@ func (m *Model) footerSegments() []footerSegment {
 		{m.searching, "searching..."},
 		{m.filtering, "filtering..."},
 		{m.summing, "summing..."},
+		{!m.previewReady(), "calculating..."},
 	} {
 		if s.active {
 			segs = append(segs, footerSegment{text: s.text, prio: prioState})

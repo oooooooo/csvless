@@ -265,6 +265,5 @@ func (sf *sharedFormulas) unshare(edited []gridCell) (map[gridCell]string, error
 }
 
 func (c gridCell) String() string {
-	s, _ := ref{kind: cellRef, col: c.col, row: c.row}.shift(0, 0)
-	return s
+	return ref{kind: cellRef, col: c.col, row: c.row}.String()
 }
