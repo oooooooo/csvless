@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"encoding/xml"
 	"errors"
-	"fmt"
 	"io"
 	"path"
 	"strings"
@@ -78,6 +77,8 @@ func (wb *Workbook) sheetEligibility(sheetIdx int, stop func() bool) (*sheetElig
 	return e, nil
 }
 
+var errNoPart = errors.New("the workbook has no part for this sheet")
+
 // sheetPart finds the zip entry holding the sheet named name, through the
 // workbook's relationships: sheet parts need not be numbered in sheet
 // order.
@@ -116,7 +117,7 @@ func sheetPart(zr *zip.Reader, name string) (string, error) {
 			}
 		}
 	}
-	return "", fmt.Errorf("no part for sheet %q", name)
+	return "", errNoPart
 }
 
 const (

@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/xuri/excelize/v2"
 	"golang.org/x/net/html/charset"
 )
 
@@ -29,10 +28,10 @@ type sharedFormulas struct {
 type gridCell struct{ col, row int }
 
 type sharedMember struct {
-	si         int
-	start, end int64  // the <f> element's bytes in the sheet's XML
-	open       string // its start tag without t, ref and si
-	name       string // its name as written, with any prefix
+	si    int
+	start int64  // where the <f> element is in the sheet's XML
+	open  string // its start tag without t, ref and si
+	name  string // its name as written, with any prefix
 }
 
 type sharedGroup struct {
@@ -47,50 +46,44 @@ type mergedRange struct {
 }
 
 // sharedFormulas reads sheet index sheetIdx's shared formulas from the
-// workbook as opened. data is the sheet's XML and part its name in the
-// archive; a sheet without any gives nil for all three.
-func (wb *Workbook) sharedFormulas(sheetIdx int) (sf *sharedFormulas, data []byte, part string, err error) {
-	zr, err := wb.src.archive()
+// workbook as opened; nil for a sheet without any.
+func (wb *Workbook) sharedFormulas(sheetIdx int) (*sharedFormulas, error) {
+	// "&#" starts a character reference, which could spell the word.
+	data, _, err := wb.sheetXML(sheetIdx, "shared", "&#")
+	if err != nil || data == nil {
+		return nil, err
+	}
+	sf, err := readSharedFormulas(data)
 	if err != nil {
-		return nil, nil, "", err
-	}
-	if part, err = sheetPart(zr, wb.names[sheetIdx]); err != nil {
-		return nil, nil, "", err
-	}
-	// Most sheets have none, and looking for the word, or for a character
-	// reference that could spell it, costs far less than reading the XML.
-	f, err := zr.Open(part)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	found, err := containsAny(f, "shared", "&#")
-	_ = f.Close()
-	if err != nil || !found {
-		return nil, nil, "", err
-	}
-	if f, err = zr.Open(part); err != nil {
-		return nil, nil, "", err
-	}
-	data, err = io.ReadAll(f)
-	_ = f.Close()
-	if err != nil {
-		return nil, nil, "", err
-	}
-	if data, err = toUTF8(data); err != nil {
-		return nil, nil, "", err
-	}
-	if sf, err = readSharedFormulas(data); err != nil {
-		return nil, nil, "", err
+		return nil, err
 	}
 	sf.sheets = wb.names
-	return sf, data, part, nil
+	return sf, nil
 }
 
 var xmlDeclaration = regexp.MustCompile(`^(?:\xef\xbb\xbf)?<\?xml[^>]*?\sencoding\s*=\s*["']([^"']*)["'][^>]*\?>`)
 
+// The marks UTF-16 text starts with, by its byte order.
+const utf16LE, utf16BE = "\xff\xfe", "\xfe\xff"
+
 // toUTF8 is data, an XML document, in UTF-8, so that places in it are the
 // ones a decoder reports.
 func toUTF8(data []byte) ([]byte, error) {
+	for mark, label := range map[string]string{utf16LE: "utf-16le", utf16BE: "utf-16be"} {
+		rest, ok := bytes.CutPrefix(data, []byte(mark))
+		if !ok {
+			continue
+		}
+		r, err := charset.NewReaderLabel(label, bytes.NewReader(rest))
+		if err != nil {
+			return nil, err
+		}
+		text, err := io.ReadAll(r)
+		if bytes.HasPrefix(text, []byte("<?xml")) { // the header below replaces it
+			_, text, _ = bytes.Cut(text, []byte("?>"))
+		}
+		return append([]byte(xml.Header), text...), err
+	}
 	m := xmlDeclaration.FindSubmatchIndex(data)
 	if m == nil || strings.EqualFold(string(data[m[2]:m[3]]), "utf-8") {
 		return data, nil
@@ -133,79 +126,43 @@ func containsAny(r io.Reader, words ...string) (bool, error) {
 
 func readSharedFormulas(data []byte) (*sharedFormulas, error) {
 	sf := &sharedFormulas{members: map[gridCell]sharedMember{}, groups: map[int]*sharedGroup{}}
-	d := xml.NewDecoder(bytes.NewReader(data))
-	var path []string // the open elements; "" for one of another namespace
-	var space string  // the sheet's own namespace
-	var at gridCell   // the cell being read; r may be left out, meaning "the next"
+	s := newSheetScanner(data)
 	for {
-		start := d.InputOffset()
-		tok, err := d.Token()
+		tok, err := s.next()
 		if err == io.EOF {
 			return sf, nil
 		}
 		if err != nil {
 			return nil, err
 		}
-		if _, ok := tok.(xml.EndElement); ok {
-			path = path[:len(path)-1]
-			continue
-		}
 		se, ok := tok.(xml.StartElement)
 		if !ok {
 			continue
 		}
-		if len(path) == 0 {
-			space = se.Name.Space
-		}
-		name := se.Name.Local
-		if se.Name.Space != space {
-			name = ""
-		}
-		path = append(path, name)
-		// The whole path, as an extension may hold elements of these names.
-		switch strings.Join(path, "/") {
-		case "worksheet/sheetData/row":
-			at = gridCell{0, at.row + 1}
-			if r := parseRef(attr(se, "r")); r.kind == rowRef {
-				at.row = r.row
-			}
-		case "worksheet/sheetData/row/c":
-			at.col++
-			if r := parseRef(attr(se, "r")); r.kind == cellRef {
-				at = gridCell{r.col, r.row}
-			}
-		case "worksheet/sheetData/row/c/f":
+		switch s.place {
+		case formulaPlace:
 			// A number, as "00" is the same index as "0".
 			si, err := strconv.Atoi(strings.TrimSpace(attr(se, "si")))
 			if attr(se, "t") != "shared" || err != nil {
 				continue
 			}
-			var text string
-			if err := d.DecodeElement(&text, &se); err != nil {
+			text, err := s.text(&se)
+			if err != nil {
 				return nil, err
 			}
-			path = path[:len(path)-1] // DecodeElement read the end
-			sf.add(at, si, se, text, data, start, d.InputOffset())
+			sf.add(s.at, si, se, text, data[s.start:s.d.InputOffset()], s.start)
 		case "worksheet/mergeCells/mergeCell":
-			first, last, isRange := strings.Cut(attr(se, "ref"), ":")
-			if !isRange {
-				last = first
-			}
-			a, z := parseRef(first), parseRef(last)
-			if a.kind == cellRef && z.kind == cellRef {
-				sf.merges = append(sf.merges, mergedRange{
-					cellRange{min(a.col, z.col), min(a.row, z.row), max(a.col, z.col), max(a.row, z.row)},
-					gridCell{a.col, a.row},
-				})
+			if r, ok := parseRange(attr(se, "ref")); ok {
+				first, _, _ := strings.Cut(attr(se, "ref"), ":")
+				a := parseRef(first)
+				sf.merges = append(sf.merges, mergedRange{r, gridCell{a.col, a.row}})
 			}
 		}
 	}
 }
 
-func (sf *sharedFormulas) add(at gridCell, si int, se xml.StartElement, text string, data []byte, start, end int64) {
-	// Only the tag is copied: a string of the rest of data, once per cell,
-	// would use memory by the square of the sheet's size.
-	tag := data[start+1 : end]
+func (sf *sharedFormulas) add(at gridCell, si int, se xml.StartElement, text string, element []byte, start int64) {
+	tag := element[1:]
 	if i := bytes.IndexAny(tag, " \t\r\n/>"); i >= 0 {
 		tag = tag[:i]
 	}
@@ -213,12 +170,16 @@ func (sf *sharedFormulas) add(at gridCell, si int, se xml.StartElement, text str
 	var open strings.Builder
 	open.WriteString("<" + name)
 	for _, a := range se.Attr {
-		if a.Name.Space != "" || a.Name.Local == "t" || a.Name.Local == "ref" || a.Name.Local == "si" || a.Name.Local == "xmlns" {
+		if a.Name.Space == "xmlns" { // the prefix may be this element's own
+			open.WriteString(" xmlns:" + a.Name.Local + `="` + escapeXML(a.Value) + `"`)
+			continue
+		}
+		if a.Name.Space != "" || a.Name.Local == "t" || a.Name.Local == "ref" || a.Name.Local == "si" {
 			continue
 		}
 		open.WriteString(" " + a.Name.Local + `="` + escapeXML(a.Value) + `"`)
 	}
-	sf.members[at] = sharedMember{si: si, start: start, end: end, open: open.String() + ">", name: name}
+	sf.members[at] = sharedMember{si: si, start: start, open: open.String() + ">", name: name}
 	g := sf.groups[si]
 	if g == nil {
 		g = &sharedGroup{}
@@ -243,7 +204,7 @@ func escapeXML(s string) string {
 // all its first one.
 func (sf *sharedFormulas) target(at gridCell) gridCell {
 	for _, m := range sf.merges {
-		if at.col >= m.c1 && at.col <= m.c2 && at.row >= m.r1 && at.row <= m.r2 {
+		if at.in(m.cellRange) {
 			return m.anchor
 		}
 	}
@@ -271,96 +232,39 @@ func (sf *sharedFormulas) formula(at gridCell) (formula string, ok bool, err err
 	return formula, err == nil, err
 }
 
-// unshare gives every cell of the shared formulas whose master is written
-// to by an edit a formula of its own, as openpyxl and LibreOffice do for
-// all of them. It returns the sheet's new XML and each changed cell's
-// formula; both are nil when there is nothing to change.
-func (sf *sharedFormulas) unshare(data []byte, edited []gridCell) ([]byte, map[gridCell]string, error) {
-	formulas := map[gridCell]string{}
+// unshare is the formula of its own for every cell of the shared formulas.
+// One that can't be read is left out, and stays shared, unless an edit
+// writes to its master and so would lose it.
+func (sf *sharedFormulas) unshare(edited []gridCell) (map[gridCell]string, error) {
+	mustKeep := map[int]gridCell{}
 	for _, at := range edited {
 		at = sf.target(at)
-		m, ok := sf.members[at]
-		if !ok {
-			continue
+		if m, ok := sf.members[at]; ok && slices.Contains(sf.groups[m.si].masters, at) {
+			mustKeep[m.si] = at
 		}
-		if _, done := formulas[at]; done {
-			continue
-		}
-		g := sf.groups[m.si]
-		if !slices.Contains(g.masters, at) {
-			continue
-		}
-		for _, c := range g.cells {
+	}
+	formulas := make(map[gridCell]string, len(sf.members))
+	for si, g := range sf.groups {
+		for i, c := range g.cells {
 			f, ok, err := sf.formula(c)
 			if err != nil {
-				return nil, nil, fmt.Errorf("can't keep the formula of %s, shared with %s: %w", c, at, err)
+				if at, must := mustKeep[si]; must {
+					return nil, fmt.Errorf("can't keep the formula of %s, shared with %s: %w", c, at, err)
+				}
+				for _, c := range g.cells[:i] {
+					delete(formulas, c)
+				}
+				break
 			}
 			if ok {
 				formulas[c] = f
 			}
 		}
 	}
-	if len(formulas) == 0 {
-		return nil, nil, nil
-	}
-	cells := make([]gridCell, 0, len(formulas))
-	for c := range formulas {
-		cells = append(cells, c)
-	}
-	slices.SortFunc(cells, func(a, b gridCell) int { return int(sf.members[a].start - sf.members[b].start) })
-	var out bytes.Buffer
-	out.Grow(len(data) + len(data)/8)
-	var last int64
-	for _, c := range cells {
-		m := sf.members[c]
-		out.Write(data[last:m.start])
-		out.WriteString(m.open + escapeXML(formulas[c]) + "</" + m.name + ">")
-		last = m.end
-	}
-	out.Write(data[last:])
-	return out.Bytes(), formulas, nil
+	return formulas, nil
 }
 
 func (c gridCell) String() string {
 	s, _ := ref{kind: cellRef, col: c.col, row: c.row}.shift(0, 0)
 	return s
-}
-
-// keepSharedFormulas readies xf, just opened from wb's source, for cells:
-// overwriting a shared formula's master makes excelize remove the formula
-// from all its followers, so those get formulas of their own first. It
-// must run before anything reads the sheets from xf, which takes the new
-// XML only until then. Changing the XML rather than the cells keeps the
-// followers' stored results and types.
-func (wb *Workbook) keepSharedFormulas(xf *excelize.File, cells []cellEdit, headerRows int) error {
-	edited := map[int][]gridCell{}
-	for _, e := range cells {
-		edited[e.cell.Sheet] = append(edited[e.cell.Sheet], gridCell{e.cell.Col + 1, e.cell.Row + headerRows + 1})
-	}
-	for sheetIdx, at := range edited {
-		sf, data, part, err := wb.sharedFormulas(sheetIdx)
-		if err != nil {
-			return fmt.Errorf("sheet %q: %w", wb.names[sheetIdx], err)
-		}
-		if sf == nil {
-			continue
-		}
-		data, formulas, err := sf.unshare(data, at)
-		if err != nil {
-			return fmt.Errorf("sheet %q: %w", wb.names[sheetIdx], err)
-		}
-		if formulas == nil {
-			continue
-		}
-		xf.Pkg.Store(part, data)
-		// Had xf not taken the new XML, the edit would lose the formulas
-		// without a word.
-		for c, want := range formulas {
-			if got, err := xf.GetCellFormula(wb.names[sheetIdx], c.String()); err != nil || got != want {
-				return fmt.Errorf("sheet %q: can't keep the formula of %s: read back %q, %v", wb.names[sheetIdx], c, got, err)
-			}
-			break
-		}
-	}
-	return nil
 }
