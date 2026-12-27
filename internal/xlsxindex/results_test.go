@@ -206,7 +206,15 @@ func TestSave_ASheetWithoutAPart(t *testing.T) {
 // TestSave_DropsResultsOfASheetInUTF16 covers the other encoding a sheet
 // may have. csvless can't show such a sheet, but Excel can.
 func TestSave_DropsResultsOfASheetInUTF16(t *testing.T) {
-	for name, order := range map[string]unicode.Endianness{"little endian": unicode.LittleEndian, "big endian": unicode.BigEndian} {
+	for name, tc := range map[string]struct {
+		order       unicode.Endianness
+		declaration string
+	}{
+		"little endian":  {unicode.LittleEndian, `<?xml version="1.0" encoding="UTF-16"?>`},
+		"big endian":     {unicode.BigEndian, `<?xml version="1.0" encoding="UTF-16"?>`},
+		"no encoding":    {unicode.LittleEndian, `<?xml version="1.0" standalone='yes' ?>`},
+		"no declaration": {unicode.BigEndian, ""},
+	} {
 		t.Run(name, func(t *testing.T) {
 			src := sharedBook(t, `<row r="1"><c r="A1"><v>1</v></c></row>`, "")
 			path := t.TempDir() + "/utf16.xlsx"
@@ -215,8 +223,8 @@ func TestSave_DropsResultsOfASheetInUTF16(t *testing.T) {
 					return s
 				}
 				s = strings.Replace(s, "<v>40</v>", `<f>Sheet1!A1&amp;"é"</f><v>old</v>`, 1)
-				s = strings.Replace(s, `encoding="UTF-8"`, `encoding="UTF-16"`, 1)
-				s, err := unicode.UTF16(order, unicode.UseBOM).NewEncoder().String(s)
+				_, sheet, _ := strings.Cut(s, "?>")
+				s, err := unicode.UTF16(tc.order, unicode.UseBOM).NewEncoder().String(tc.declaration + sheet)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -230,7 +238,7 @@ func TestSave_DropsResultsOfASheetInUTF16(t *testing.T) {
 			ov := edits.New()
 			ov.Set(0, 0, "2")
 			got := partOf(t, saveTo(t, wb, ov), "xl/worksheets/sheet2.xml")
-			if !strings.Contains(got, `<f>Sheet1!A1&amp;"é"</f></c>`) || !strings.HasPrefix(got, xml.Header) || strings.Contains(got, "UTF-16") {
+			if !strings.Contains(got, `<f>Sheet1!A1&amp;"é"</f></c>`) || !strings.HasPrefix(got, xml.Header) || strings.Count(got, "<?xml") != 1 {
 				t.Errorf("Sheet2 = %q", got)
 			}
 		})

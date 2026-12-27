@@ -79,8 +79,8 @@ func toUTF8(data []byte) ([]byte, error) {
 			return nil, err
 		}
 		text, err := io.ReadAll(r)
-		if m := xmlDeclaration.FindIndex(text); m != nil {
-			text = text[m[1]:]
+		if bytes.HasPrefix(text, []byte("<?xml")) { // the header below replaces it
+			_, text, _ = bytes.Cut(text, []byte("?>"))
 		}
 		return append([]byte(xml.Header), text...), err
 	}
