@@ -2,10 +2,13 @@ package xlsxindex
 
 import (
 	"archive/zip"
+	"encoding/xml"
 	"io"
 	"regexp"
 	"strings"
 	"testing"
+
+	"golang.org/x/text/encoding/unicode"
 
 	"github.com/oooooooo/csvless/internal/edits"
 )
@@ -138,7 +141,7 @@ func TestSave_KeepsCalculationSettings(t *testing.T) {
 	if old == "</workbook>" {
 		calc += old
 	}
-	rewriteArchive(t, src.xf.Path, path, strings.NewReplacer(old, calc))
+	rewriteArchive(t, src.xf.Path, path, strings.NewReplacer(old, calc).Replace)
 	wb, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -159,7 +162,7 @@ func TestSave_KeepsCalculationSettings(t *testing.T) {
 func TestSave_LeavesASheetNoProgramCanRead(t *testing.T) {
 	src := sharedBook(t, sharedColumn, "")
 	path := t.TempDir() + "/broken.xlsx"
-	rewriteArchive(t, src.xf.Path, path, strings.NewReplacer(`<v>40</v>`, `<v>40<f></v>`))
+	rewriteArchive(t, src.xf.Path, path, strings.NewReplacer(`<v>40</v>`, `<v>40<f></v>`).Replace)
 	wb, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -181,4 +184,55 @@ func TestPreviewer_ReadsNoResultFromBeforeTheEdit(t *testing.T) {
 	p := newTestPreviewer(t, wb)
 	snap := PreviewSnapshot{Edits: map[PreviewCell]string{{0, 1, 0}: "9", {0, 0, 3}: "=B2+1", {0, 0, 4}: `=INDIRECT("B1")`}}
 	checkAgainstSave(t, wb, p, snap, 1)
+}
+
+// TestSave_ASheetWithoutAPart covers a sheet the workbook lists but has no
+// file for: an edit on another sheet can still be saved.
+func TestSave_ASheetWithoutAPart(t *testing.T) {
+	src := sharedBook(t, sharedColumn, "")
+	path := t.TempDir() + "/nopart.xlsx"
+	rel := regexp.MustCompile(`<Relationship [^>]*worksheets/sheet2\.xml[^>]*>(</Relationship>)?`)
+	rewriteArchive(t, src.xf.Path, path, func(s string) string { return rel.ReplaceAllString(s, "") })
+	wb, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = wb.Close() })
+	ov := edits.New()
+	ov.Set(0, 0, "x")
+	checkCells(t, cellsXML(t, saveTo(t, wb, ov)), map[string]string{"B2": b2Kept})
+}
+
+// TestSave_DropsResultsOfASheetInUTF16 covers the other encoding a sheet
+// may have. csvless can't show such a sheet, but Excel can.
+func TestSave_DropsResultsOfASheetInUTF16(t *testing.T) {
+	for name, order := range map[string]unicode.Endianness{"little endian": unicode.LittleEndian, "big endian": unicode.BigEndian} {
+		t.Run(name, func(t *testing.T) {
+			src := sharedBook(t, `<row r="1"><c r="A1"><v>1</v></c></row>`, "")
+			path := t.TempDir() + "/utf16.xlsx"
+			rewriteArchive(t, src.xf.Path, path, func(s string) string {
+				if !strings.Contains(s, "<v>40</v>") {
+					return s
+				}
+				s = strings.Replace(s, "<v>40</v>", `<f>Sheet1!A1&amp;"é"</f><v>old</v>`, 1)
+				s = strings.Replace(s, `encoding="UTF-8"`, `encoding="UTF-16"`, 1)
+				s, err := unicode.UTF16(order, unicode.UseBOM).NewEncoder().String(s)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return s
+			})
+			wb, err := Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = wb.Close() })
+			ov := edits.New()
+			ov.Set(0, 0, "2")
+			got := partOf(t, saveTo(t, wb, ov), "xl/worksheets/sheet2.xml")
+			if !strings.Contains(got, `<f>Sheet1!A1&amp;"é"</f></c>`) || !strings.HasPrefix(got, xml.Header) || strings.Contains(got, "UTF-16") {
+				t.Errorf("Sheet2 = %q", got)
+			}
+		})
+	}
 }

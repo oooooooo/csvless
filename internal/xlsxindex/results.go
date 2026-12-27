@@ -38,7 +38,7 @@ func (wb *Workbook) prepareForEdits(xf *excelize.File, cells []cellEdit, headerR
 	for i, name := range wb.names {
 		if err := wb.prepareSheet(xf, i, edited[i]); err != nil {
 			var syntax *xml.SyntaxError
-			if edited[i] == nil && (errors.As(err, &syntax) || errors.Is(err, fs.ErrNotExist)) {
+			if edited[i] == nil && (errors.As(err, &syntax) || errors.Is(err, fs.ErrNotExist) || errors.Is(err, errNoPart)) {
 				continue // no program can read this sheet; saved as it is
 			}
 			return fmt.Errorf("sheet %q: %w", name, err)
@@ -102,7 +102,8 @@ func (wb *Workbook) sheetXML(sheetIdx int, words ...string) (data []byte, part s
 	if err != nil {
 		return nil, "", err
 	}
-	found, err := containsAny(f, words...)
+	// UTF-16 starts with one of two marks, neither of which can be in UTF-8.
+	found, err := containsAny(f, append(words, utf16LE, utf16BE)...)
 	_ = f.Close()
 	if err != nil || !found {
 		return nil, "", err

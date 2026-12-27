@@ -63,9 +63,27 @@ func (wb *Workbook) sharedFormulas(sheetIdx int) (*sharedFormulas, error) {
 
 var xmlDeclaration = regexp.MustCompile(`^(?:\xef\xbb\xbf)?<\?xml[^>]*?\sencoding\s*=\s*["']([^"']*)["'][^>]*\?>`)
 
+// The marks UTF-16 text starts with, by its byte order.
+const utf16LE, utf16BE = "\xff\xfe", "\xfe\xff"
+
 // toUTF8 is data, an XML document, in UTF-8, so that places in it are the
 // ones a decoder reports.
 func toUTF8(data []byte) ([]byte, error) {
+	for mark, label := range map[string]string{utf16LE: "utf-16le", utf16BE: "utf-16be"} {
+		rest, ok := bytes.CutPrefix(data, []byte(mark))
+		if !ok {
+			continue
+		}
+		r, err := charset.NewReaderLabel(label, bytes.NewReader(rest))
+		if err != nil {
+			return nil, err
+		}
+		text, err := io.ReadAll(r)
+		if m := xmlDeclaration.FindIndex(text); m != nil {
+			text = text[m[1]:]
+		}
+		return append([]byte(xml.Header), text...), err
+	}
 	m := xmlDeclaration.FindSubmatchIndex(data)
 	if m == nil || strings.EqualFold(string(data[m[2]:m[3]]), "utf-8") {
 		return data, nil

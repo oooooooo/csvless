@@ -357,7 +357,7 @@ func TestSave_WorkbooksOfOtherShapes(t *testing.T) {
 			src := sharedBook(t, strings.Replace(sharedColumn, `</row>`,
 				`<c r="D1" t="inlineStr"><is><t>&lt;&lt;</t></is></c></row>`, 1), "")
 			path := filepath.Join(t.TempDir(), "other.xlsx")
-			rewriteArchive(t, src.xf.Path, path, strings.NewReplacer(repl...))
+			rewriteArchive(t, src.xf.Path, path, strings.NewReplacer(repl...).Replace)
 			wb, err := Open(path)
 			if err != nil {
 				t.Fatal(err)
@@ -374,9 +374,9 @@ func TestSave_WorkbooksOfOtherShapes(t *testing.T) {
 	}
 }
 
-// rewriteArchive copies the zip file src to dst with r applied to the
+// rewriteArchive copies the zip file src to dst with change applied to the
 // names and contents of its entries.
-func rewriteArchive(t *testing.T, src, dst string, r *strings.Replacer) {
+func rewriteArchive(t *testing.T, src, dst string, change func(string) string) {
 	t.Helper()
 	zr, err := zip.OpenReader(src)
 	if err != nil {
@@ -397,11 +397,11 @@ func rewriteArchive(t *testing.T, src, dst string, r *strings.Replacer) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		w, err := zw.Create(r.Replace(e.Name))
+		w, err := zw.Create(change(e.Name))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := io.WriteString(w, r.Replace(string(b))); err != nil {
+		if _, err := io.WriteString(w, change(string(b))); err != nil {
 			t.Fatal(err)
 		}
 	}
