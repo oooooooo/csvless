@@ -15,7 +15,8 @@ import (
 // formulaBook is a workbook's cells and what its formulas read, taken from
 // the XML: excelize shows neither a formula's stored result apart from the
 // formula, nor the cells an array formula or a data table fills. It holds
-// every sheet's XML, but is read only once a cell has been edited.
+// every sheet's XML, but is read only once a cell has been edited, or for
+// formulas without results.
 type formulaBook struct {
 	names    bookNames
 	sheets   []*bookSheet
@@ -31,11 +32,12 @@ type errorCell struct {
 }
 
 type bookSheet struct {
-	part   string // its name in the archive
-	data   []byte // its XML, in UTF-8
-	root   xml.StartElement
-	cells  []bookCell // by row, then column
-	merges map[gridCell]cellRange
+	unreadable bool   // it holds nothing else then
+	part       string // its name in the archive
+	data       []byte // its XML, in UTF-8
+	root       xml.StartElement
+	cells      []bookCell // by row, then column
+	merges     map[gridCell]cellRange
 	// anchors are the merged ranges again, to find the one a cell is in.
 	anchors []mergedRange
 	// rowStyles and colStyles are for cells without a style of their own.
@@ -72,6 +74,9 @@ type bookFormula struct {
 	// stored says the file holds its result. An empty one doesn't count:
 	// excelize can't tell an empty text from an empty cell.
 	stored bool
+	// missing says it holds none, not even an empty text (see
+	// lacksResults).
+	missing bool
 }
 
 // readFormulaBook reads wb's source as it is now. It gives up with
@@ -95,9 +100,9 @@ func (wb *Workbook) readFormulaBook(stop func() bool) (*formulaBook, error) {
 		formulas, errs := len(b.formulas), len(b.errors)
 		err := b.readSheet(wb, zr, i, stop)
 		var syntax *xml.SyntaxError
-		if errors.As(err, &syntax) || errors.Is(err, fs.ErrNotExist) || errors.Is(err, errNoPart) {
-			// No program can read this sheet.
-			b.sheets[i], b.formulas, b.errors = &bookSheet{}, b.formulas[:formulas], b.errors[:errs]
+		if errors.As(err, &syntax) || errors.As(err, new(charsetError)) || errors.Is(err, fs.ErrNotExist) || errors.Is(err, errNoPart) {
+			// Neither can excelize read this sheet.
+			b.sheets[i], b.formulas, b.errors = &bookSheet{unreadable: true}, b.formulas[:formulas], b.errors[:errs]
 			continue
 		}
 		if err != nil {
@@ -108,6 +113,7 @@ func (wb *Workbook) readFormulaBook(stop func() bool) (*formulaBook, error) {
 		f := &b.formulas[i]
 		if f.fills == nil {
 			f.reads = b.names.reads(f.text, f.sheet, f.at)
+			f.reads.unsupported = f.reads.unsupported || slices.ContainsFunc(f.reads.ranges, func(r sheetRange) bool { return b.sheets[r.sheet].unreadable })
 			continue
 		}
 		// excelize calculates no array formula right that needs to be one.
@@ -272,6 +278,7 @@ func (b *formulaBook) readSheet(wb *Workbook, zr *zip.Reader, i int, stop func()
 				continue // nothing to calculate it from
 			}
 			c.formula = int32(len(b.formulas))
+			f.missing = true
 			b.formulas = append(b.formulas, f)
 		case cellPlace + "/v":
 			text, err := s.text(&se)
@@ -280,6 +287,9 @@ func (b *formulaBook) readSheet(wb *Workbook, zr *zip.Reader, i int, stop func()
 			}
 			if c.formula >= 0 {
 				b.formulas[c.formula].stored = text != ""
+				if text != "" || kind == "str" {
+					b.formulas[c.formula].missing = false
+				}
 			}
 			c.kind = valueCell
 			switch kind {
@@ -306,6 +316,9 @@ func (b *formulaBook) readSheet(wb *Workbook, zr *zip.Reader, i int, stop func()
 				return err
 			}
 			c.kind = kindOfText(text.String())
+			if c.formula >= 0 {
+				b.formulas[c.formula].missing = false
+			}
 		}
 	}
 	slices.SortStableFunc(sh.cells, func(a, z bookCell) int { return compareCells(a.at, z.at) })

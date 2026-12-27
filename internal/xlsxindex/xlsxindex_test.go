@@ -317,7 +317,7 @@ func TestSave_NilOrEmptyOverlaySkipsSheet(t *testing.T) {
 // hand: a formula cell written by something other than Excel/LibreOffice
 // (here, SetCellFormula with no accompanying SetCellValue — the same shape
 // a script using e.g. openpyxl would produce) has no cached result, so
-// Rows/Columns alone returns "". fillFormulaFallbacks should recompute it.
+// Rows/Columns alone returns "". It must be calculated.
 func TestSheetToCSV_FormulaFallbackForMissingCache(t *testing.T) {
 	xf := excelize.NewFile()
 	t.Cleanup(func() { _ = xf.Close() })
@@ -360,11 +360,10 @@ func TestSheetToCSV_FormulaFallbackForMissingCache(t *testing.T) {
 	}
 }
 
-// TestSheetToCSV_FormulaFallbackLeavesUncomputableFormulaBlank ensures a
-// formula excelize's calc engine can't evaluate doesn't fail the whole
-// sheet load — the cell just stays blank, same as before this fallback
-// existed.
-func TestSheetToCSV_FormulaFallbackLeavesUncomputableFormulaBlank(t *testing.T) {
+// TestSheetToCSV_ShowsAFormulaThatCannotBeCalculated ensures a formula
+// excelize's calc engine can't evaluate doesn't fail the whole sheet load:
+// the cell shows the formula, as after an edit.
+func TestSheetToCSV_ShowsAFormulaThatCannotBeCalculated(t *testing.T) {
 	xf := excelize.NewFile()
 	t.Cleanup(func() { _ = xf.Close() })
 	sheet := "Sheet1"
@@ -397,8 +396,8 @@ func TestSheetToCSV_FormulaFallbackLeavesUncomputableFormulaBlank(t *testing.T) 
 	if err != nil {
 		t.Fatalf("Row(1): %v", err)
 	}
-	if len(row) != 2 || row[0] != "marker" || row[1] != "" {
-		t.Fatalf("Row(1) = %v, want [marker \"\"] (uncomputable formula left blank)", row)
+	if len(row) != 2 || row[0] != "marker" || row[1] != "=NOSUCHFUNCTION(1)" {
+		t.Fatalf("Row(1) = %v, want [marker =NOSUCHFUNCTION(1)]", row)
 	}
 }
 

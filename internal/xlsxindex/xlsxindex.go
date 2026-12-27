@@ -50,6 +50,9 @@ type Workbook struct {
 	sharedMu sync.Mutex
 	shared   map[int]*sharedFormulas // see sharedFormulaAt
 
+	// calcMissing is calculateMissing, run once, when a sheet needs it.
+	calcMissing func() ([]map[int][]rowResult, error)
+
 	stop     chan struct{}
 	stopOnce sync.Once
 	wg       sync.WaitGroup
@@ -110,6 +113,8 @@ func Open(path string) (*Workbook, error) {
 		errs:    make([]error, len(names)),
 		stop:    make(chan struct{}),
 	}
+
+	wb.calcMissing = sync.OnceValues(wb.calculateMissing)
 
 	first, err := wb.loadSheet(0)
 	if err != nil {
@@ -178,9 +183,9 @@ func (wb *Workbook) loadRest() {
 //  1. A formula cell with no cached result (common in xlsx files written by
 //     something other than Excel/LibreOffice/Google Sheets, e.g. a script
 //     using openpyxl, none of which are obligated to also compute and cache
-//     a value) comes back as "". fillFormulaFallbacks recomputes those with
-//     excelize's own formula engine, but not the ones whose result is an
-//     empty text, which come back the same.
+//     a value) comes back as "". Those are calculated (see
+//     calculateMissing), but not the ones whose result is an empty text,
+//     which come back the same.
 //  2. Every cell in a merged range except its top-left anchor comes back as
 //     "" too (Excel only ever stores the anchor's value; merging discards
 //     the rest, per MergeCell's own doc). fillMergedCells copies the
@@ -202,7 +207,17 @@ func (wb *Workbook) sheetToCSV(i int) ([]byte, error) {
 	var activeMerges []activeMerge
 
 	// Most sheets have no formula that reads as empty, and are read once.
-	missing := sync.OnceValues(func() (map[gridCell]bool, error) { return wb.missingResults(i) })
+	missing := sync.OnceValues(func() (map[int][]rowResult, error) {
+		if lacks, err := wb.lacksResults(i); !lacks || err != nil {
+			return nil, err
+		}
+		all, err := wb.calcMissing()
+		if err != nil {
+			return nil, err
+		}
+		return all[i], nil
+	})
+	seen := false // a formula that reads as empty
 	var buf bytes.Buffer
 	w := csv.NewWriter(&buf)
 	cur := 0
@@ -212,8 +227,12 @@ func (wb *Workbook) sheetToCSV(i int) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := fillFormulaFallbacks(xf, sheet, cur, record, missing); err != nil {
-			return nil, err
+		if seen = seen || holdsEmptyFormula(xf, sheet, cur, record); seen {
+			results, err := missing()
+			if err != nil {
+				return nil, err
+			}
+			record = fillResults(record, results[cur])
 		}
 		record, activeMerges = fillMergedCells(record, cur, merges, activeMerges)
 		if err := w.Write(record); err != nil {
@@ -230,50 +249,6 @@ func (wb *Workbook) sheetToCSV(i int) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// fillFormulaFallbacks recomputes, in place, any cell in record (worksheet
-// row wsRow, 1-based) that came back empty from Rows/Columns but actually
-// holds a formula without a result, which missing has — see sheetToCSV's doc
-// for why that combination happens. A result the file holds stays, as in
-// openpyxl and Apache POI: excelize calculates some formulas wrong, such as
-// IF(A3="","",A3*2) with an empty A3.
-//
-// Cells that already have a value skip the formula lookup entirely, so a
-// normal, densely-populated sheet pays nothing extra here; the cost is
-// bounded by how many cells are genuinely blank, an existing csv/xlsx
-// scanning cost this project already tolerates (see Open's doc on paying
-// the whole first sheet's parse cost up front).
-//
-// A cell that excelize's formula engine can't evaluate (not every Excel
-// function is implemented) is left blank rather than failing the whole
-// sheet load — a best-effort value is strictly better than not loading the
-// workbook at all, and the sheet's other cells are unaffected either way.
-func fillFormulaFallbacks(xf *excelize.File, sheet string, wsRow int, record []string, missing func() (map[gridCell]bool, error)) error {
-	for i, v := range record {
-		if v != "" {
-			continue
-		}
-		cell, err := excelize.CoordinatesToCellName(i+1, wsRow)
-		if err != nil {
-			continue
-		}
-		formula, err := xf.GetCellFormula(sheet, cell)
-		if err != nil || formula == "" {
-			continue
-		}
-		cells, err := missing()
-		if err != nil {
-			return err
-		}
-		if !cells[gridCell{i + 1, wsRow}] {
-			continue
-		}
-		if calc, err := xf.CalcCellValue(sheet, cell); err == nil {
-			record[i] = calc
-		}
-	}
-	return nil
-}
-
 // sheetMerge is one merged range, in 1-based worksheet coordinates
 // (matching excelize's own CoordinatesToCellName/CellNameToCoordinates),
 // normalized so col0/row0 is always the top-left corner. Excel itself
@@ -287,7 +262,7 @@ type sheetMerge struct {
 // its anchor and its last row (see fillMergedCells), carrying the value
 // that'll be copied across the rest of its range — the anchor cell's own
 // value, captured once when the loop first reaches row0, after
-// fillFormulaFallbacks has already resolved it in case the anchor is
+// fillResults has already resolved it in case the anchor is
 // itself a cache-less formula cell.
 type activeMerge struct {
 	sheetMerge
@@ -297,7 +272,7 @@ type activeMerge struct {
 // sheetMerges reads sheet's merged ranges once, up front, and converts each
 // into 1-based coordinates. withoutValues=true skips excelize's own
 // GetCellValue lookup per range (GetMergeCells' normal behavior): the value
-// this package actually wants is read off record after fillFormulaFallbacks
+// this package actually wants is read off record after fillResults
 // has run, not the raw cached value, so fetching it here would be wasted
 // work.
 func sheetMerges(xf *excelize.File, sheet string) ([]sheetMerge, error) {

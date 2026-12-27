@@ -52,9 +52,11 @@ type formulaReads struct {
 	keys    []int
 	lookups []int
 	across  bool // it looks along rows
-	// passed are the cells that IF gives as they are: 0 when empty.
-	passed []int
-	tested []int // those A1="" tests
+	// passed are the ranges of which IF and the like give a cell as it is: 0
+	// when empty.
+	passed []passedRange
+	// tested are the cells read only where IF has found them not empty.
+	tested []int
 	// textsFail is for one that is wrong when any text is read, blanksFail
 	// when an empty cell is, criteria when a text is that means a
 	// comparison.
@@ -170,6 +172,33 @@ type readsCall struct {
 	start    int            // where it is in the text
 	args     [][]sheetRange // what each argument reads directly
 	logical  bool           // the argument being read gives TRUE or FALSE
+	// filled are the cells an IF, by argument, reads only when not empty.
+	filled map[int][]sheetRange
+}
+
+// passedRange is a range read only where IF has found the cells filled not
+// empty.
+type passedRange struct {
+	sheetRange
+	filled []sheetRange
+}
+
+// passesOn says whether function gives argument number arg, or a cell of it,
+// as it is.
+func passesOn(function string, arg int) bool {
+	switch function {
+	case "IFERROR", "IFNA":
+		return true
+	case "CHOOSE", "IF", "SWITCH":
+		return arg > 0
+	case "HLOOKUP", "IFS", "VLOOKUP":
+		return arg%2 == 1
+	case "INDEX":
+		return arg == 0
+	case "XLOOKUP":
+		return arg >= 2
+	}
+	return false
 }
 
 func (p *readsParser) unknown() { p.out.dynamic, p.out.unsupported = true, true }
@@ -179,6 +208,22 @@ func (p *readsParser) add(r sheetRange) {
 		return // it reads no cell
 	}
 	p.out.ranges = append(p.out.ranges, r)
+	var filled []sheetRange
+	for _, c := range p.calls {
+		filled = append(filled, c.filled[len(c.args)-1]...)
+	}
+	if slices.Contains(filled, r) {
+		p.out.tested = append(p.out.tested, len(p.out.ranges)-1)
+	}
+	for _, c := range slices.Backward(p.calls) {
+		if c.function == "" {
+			continue
+		}
+		if passesOn(c.function, len(c.args)-1) {
+			p.out.passed = append(p.out.passed, passedRange{r, filled})
+		}
+		break
+	}
 	if n := len(p.calls); n > 0 {
 		args := p.calls[n-1].args
 		if p.calls[n-1].function == "CONCATENATE" && (r.c1 != r.c2 || r.r1 != r.r2) {
@@ -307,6 +352,9 @@ func (p *readsParser) parse(s string) {
 			p.out.functions = true
 			if n := len(p.calls); n > 0 {
 				p.calls[n-1].logical = true
+				if len(p.calls[n-1].args) == 1 {
+					p.calls[n-1].filled = nil // it tests more than that
+				}
 			}
 			operator := comparisonAfter.FindString(s[i:])
 			if (operator == "=" || operator == "<>") && !harmlessBefore.MatchString(s[:i]) && !harmlessAfter.MatchString(s[i+len(operator):]) {
@@ -443,7 +491,7 @@ func (p *readsParser) argument(s string, from, to, before int) int {
 	if m := emptyTest.FindStringSubmatchIndex(s[to:]); m != nil && single {
 		p.out.functions, p.out.emptyText = true, true
 		p.out.textsOK, p.out.booleansOK = append(p.out.textsOK, before), append(p.out.booleansOK, before)
-		p.out.tested = append(p.out.tested, before)
+		p.testsEmpty(s, r, s[to+m[2]:to+m[3]] == "=")
 		if n := len(p.calls); n > 0 {
 			p.calls[n-1].logical = true
 		}
@@ -471,10 +519,31 @@ func (p *readsParser) argument(s string, from, to, before int) int {
 		}
 		if call.function == "IFERROR" || call.function == "IFNA" || call.function == "IF" && len(call.args) > 1 {
 			p.out.textsOK = append(p.out.textsOK, before)
-			p.out.passed = append(p.out.passed, before)
 		}
 	}
 	return to
+}
+
+// testsEmpty notes that the argument being read is r="" when equal is set,
+// or else r<>"". Where that alone, or in OR and AND, is what an IF tests, one
+// of the IF's other arguments is read only when r is not empty.
+func (p *readsParser) testsEmpty(s string, r sheetRange, equal bool) {
+	n := len(p.calls)
+	function, filled := "AND", 1
+	if equal {
+		function, filled = "OR", 2
+	}
+	if n > 1 && p.calls[n-1].function == function && strings.HasSuffix(strings.TrimRight(s[:p.calls[n-1].start], " \t\r\n"), "(") {
+		n--
+	}
+	if n == 0 || p.calls[n-1].function != "IF" || len(p.calls[n-1].args) != 1 {
+		return
+	}
+	call := &p.calls[n-1]
+	if call.filled == nil {
+		call.filled = map[int][]sheetRange{}
+	}
+	call.filled[filled] = append(call.filled[filled], r)
 }
 
 // keyArgument says whether argument number arg of function is what it looks

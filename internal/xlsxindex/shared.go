@@ -63,6 +63,9 @@ func (wb *Workbook) sharedFormulas(sheetIdx int) (*sharedFormulas, error) {
 
 var xmlDeclaration = regexp.MustCompile(`^(?:\xef\xbb\xbf)?<\?xml[^>]*?\sencoding\s*=\s*["']([^"']*)["'][^>]*\?>`)
 
+// charsetError reports a document in an encoding that isn't known.
+type charsetError struct{ error }
+
 // The marks UTF-16 text starts with, by its byte order.
 const utf16LE, utf16BE = "\xff\xfe", "\xfe\xff"
 
@@ -90,7 +93,7 @@ func toUTF8(data []byte) ([]byte, error) {
 	}
 	r, err := charset.NewReaderLabel(string(data[m[2]:m[3]]), bytes.NewReader(data[m[1]:]))
 	if err != nil {
-		return nil, err
+		return nil, charsetError{err}
 	}
 	body, err := io.ReadAll(r)
 	return append([]byte(xml.Header), body...), err

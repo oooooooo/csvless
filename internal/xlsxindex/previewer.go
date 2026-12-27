@@ -227,44 +227,54 @@ func (p *Previewer) calculate(req *previewRequest) (res PreviewResult, ok bool) 
 	rc := p.book.plan(p.book.placeEdits(req.snap))
 	p.planned = rc
 
-	if slices.ContainsFunc(rc.order, func(i int) bool { return !rc.nodes[i].withheld }) {
-		if p.beforeBuild != nil {
-			p.beforeBuild()
-		}
-		if p.replaced() {
-			return res, false
-		}
-		xf, err := p.wb.src.open()
-		if err != nil {
-			return fail(err)
-		}
-		defer func() { _ = xf.Close() }()
-		textStyles := map[int]bool{}
-		rc.classify(func(id int) bool {
-			is, known := textStyles[id]
-			if !known {
-				is = isTextStyle(xf, id)
-				textStyles[id] = is
-			}
-			return is
-		})
-		// Before excelize reads a sheet, as it takes the new XML only then.
-		for part, data := range rc.sheetsXML() {
-			xf.Pkg.Store(part, data)
-		}
-		finished := rc.calculate(func(sheet int, at gridCell) (string, error) {
-			v, err := xf.CalcCellValue(p.wb.names[sheet], at.String())
-			if p.afterCalc != nil {
-				p.afterCalc()
-			}
-			return v, err
-		}, p.replaced)
-		if !finished {
-			return res, false
-		}
+	finished, err := p.wb.run(rc, p.replaced, p.beforeBuild, p.afterCalc)
+	if err != nil {
+		return fail(err)
+	}
+	if !finished {
+		return res, false
 	}
 	rc.publish(req.snap, res.Values)
 	return res, true
+}
+
+// run calculates the formulas rc has in order. It returns false once stop
+// reports true. beforeBuild and afterCalc may be nil (see Previewer).
+func (wb *Workbook) run(rc *recalc, stop func() bool, beforeBuild, afterCalc func()) (finished bool, err error) {
+	if !slices.ContainsFunc(rc.order, func(i int) bool { return !rc.nodes[i].withheld }) {
+		return true, nil
+	}
+	if beforeBuild != nil {
+		beforeBuild()
+	}
+	if stop() {
+		return false, nil
+	}
+	xf, err := wb.src.open()
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = xf.Close() }()
+	textStyles := map[int]bool{}
+	rc.classify(func(id int) bool {
+		is, known := textStyles[id]
+		if !known {
+			is = isTextStyle(xf, id)
+			textStyles[id] = is
+		}
+		return is
+	})
+	// Before excelize reads a sheet, as it takes the new XML only then.
+	for part, data := range rc.sheetsXML() {
+		xf.Pkg.Store(part, data)
+	}
+	return rc.calculate(func(sheet int, at gridCell) (string, error) {
+		v, err := xf.CalcCellValue(wb.names[sheet], at.String())
+		if afterCalc != nil {
+			afterCalc()
+		}
+		return v, err
+	}, stop), nil
 }
 
 // calculateRecovering is calculate, turning a panic inside excelize into
