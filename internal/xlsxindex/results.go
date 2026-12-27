@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/xuri/excelize/v2"
@@ -215,11 +216,11 @@ func dropResults(data []byte, sf *sharedFormulas, formulas map[gridCell]string) 
 // result, which excelize doesn't tell from an empty text. That one is an
 // empty <v> in a cell of type str. Without the type, as openpyxl and
 // XlsxWriter write it, or without a <v>, as excelize does, there is no
-// result. It is nil when the sheet's XML can't be read.
-func (wb *Workbook) missingResults(i int) map[gridCell]bool {
+// result.
+func (wb *Workbook) missingResults(i int) (map[gridCell]bool, error) {
 	data, _, err := wb.sheetXML(i, "<f", ":f")
 	if err != nil || data == nil {
-		return nil
+		return nil, err
 	}
 	missing := map[gridCell]bool{}
 	var hasFormula, hasResult, isText bool
@@ -227,10 +228,10 @@ func (wb *Workbook) missingResults(i int) map[gridCell]bool {
 	for {
 		tok, err := s.next()
 		if err == io.EOF {
-			return missing
+			return missing, nil
 		}
 		if err != nil {
-			return nil
+			return nil, err
 		}
 		if _, ok := tok.(xml.EndElement); ok {
 			if s.place == cellPlace && hasFormula && !hasResult {
@@ -257,7 +258,7 @@ func (wb *Workbook) missingResults(i int) map[gridCell]bool {
 			err = s.skip()
 		}
 		if err != nil {
-			return nil
+			return nil, err
 		}
 	}
 }
@@ -326,8 +327,8 @@ func (s *sheetScanner) next() (xml.Token, error) {
 		switch s.place {
 		case rowPlace:
 			s.at = gridCell{0, s.at.row + 1}
-			if r := parseRef(attr(t, "r")); r.kind == rowRef {
-				s.at.row = r.row
+			if n, err := strconv.Atoi(attr(t, "r")); err == nil && n > 0 {
+				s.at.row = n
 			}
 		case cellPlace:
 			s.at.col++

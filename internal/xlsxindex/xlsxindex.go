@@ -202,7 +202,7 @@ func (wb *Workbook) sheetToCSV(i int) ([]byte, error) {
 	var activeMerges []activeMerge
 
 	// Most sheets have no formula that reads as empty, and are read once.
-	missing := sync.OnceValue(func() map[gridCell]bool { return wb.missingResults(i) })
+	missing := sync.OnceValues(func() (map[gridCell]bool, error) { return wb.missingResults(i) })
 	var buf bytes.Buffer
 	w := csv.NewWriter(&buf)
 	cur := 0
@@ -212,7 +212,9 @@ func (wb *Workbook) sheetToCSV(i int) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		fillFormulaFallbacks(xf, sheet, cur, record, missing)
+		if err := fillFormulaFallbacks(xf, sheet, cur, record, missing); err != nil {
+			return nil, err
+		}
 		record, activeMerges = fillMergedCells(record, cur, merges, activeMerges)
 		if err := w.Write(record); err != nil {
 			return nil, err
@@ -245,7 +247,7 @@ func (wb *Workbook) sheetToCSV(i int) ([]byte, error) {
 // function is implemented) is left blank rather than failing the whole
 // sheet load — a best-effort value is strictly better than not loading the
 // workbook at all, and the sheet's other cells are unaffected either way.
-func fillFormulaFallbacks(xf *excelize.File, sheet string, wsRow int, record []string, missing func() map[gridCell]bool) {
+func fillFormulaFallbacks(xf *excelize.File, sheet string, wsRow int, record []string, missing func() (map[gridCell]bool, error)) error {
 	for i, v := range record {
 		if v != "" {
 			continue
@@ -255,13 +257,21 @@ func fillFormulaFallbacks(xf *excelize.File, sheet string, wsRow int, record []s
 			continue
 		}
 		formula, err := xf.GetCellFormula(sheet, cell)
-		if err != nil || formula == "" || !missing()[gridCell{i + 1, wsRow}] {
+		if err != nil || formula == "" {
+			continue
+		}
+		cells, err := missing()
+		if err != nil {
+			return err
+		}
+		if !cells[gridCell{i + 1, wsRow}] {
 			continue
 		}
 		if calc, err := xf.CalcCellValue(sheet, cell); err == nil {
 			record[i] = calc
 		}
 	}
+	return nil
 }
 
 // sheetMerge is one merged range, in 1-based worksheet coordinates

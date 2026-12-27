@@ -73,3 +73,33 @@ func TestOpen_ResultsOfSharedAndMergedCells(t *testing.T) {
 		}
 	}
 }
+
+// TestOpen_RowNumberWithZeros: XML allows zeros in front of a number, and
+// cells without a reference are found by their row's.
+func TestOpen_RowNumberWithZeros(t *testing.T) {
+	row := openRow(t, `<row r="1"><c r="A1"><v>5</v></c></row><row r="03"><c><v>6</v></c><c><f>A1*2</f></c><c><v>1</v></c></row>`, 2, "")
+	if want := []string{"6", "10", "1"}; !slices.Equal(row, want) {
+		t.Errorf("the row reads %q, want %q", row, want)
+	}
+}
+
+// TestSheetToCSV_UnreadableSource: which formulas have no result can't be
+// told then, and leaving them empty would hide it.
+func TestSheetToCSV_UnreadableSource(t *testing.T) {
+	path := buildWorkbook(t, func(xf *excelize.File) {
+		set(t, xf, "A1", 5)
+		formula(t, xf, "B1", "A1*2")
+		set(t, xf, "C1", 1)
+	})
+	wb, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = wb.Close() })
+	if err := wb.src.close(); err != nil {
+		t.Fatal(err)
+	}
+	if csv, err := wb.sheetToCSV(0); err == nil {
+		t.Errorf("the sheet reads %q without an error", csv)
+	}
+}
