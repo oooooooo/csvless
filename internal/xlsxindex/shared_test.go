@@ -231,7 +231,8 @@ func TestFormulaAt_SharedFormula(t *testing.T) {
 // of an edit which reads the kept formulas matches the saved file, through
 // further edits and their removal.
 func TestPreviewer_FormulaReadingASharedFormulasCells(t *testing.T) {
-	wb := sharedBook(t, sharedColumn, "")
+	column := strings.NewReplacer(`<v>text</v>`, `<v>61</v>`, ` t="str"`, ``, ` t="e"`, ``, `<v>#N/A</v>`, `<v>81</v>`).Replace(sharedColumn)
+	wb := sharedBook(t, column, "")
 	p := newTestPreviewer(t, wb)
 	b1, b2, d1 := PreviewCell{0, 0, 1}, PreviewCell{0, 1, 1}, PreviewCell{0, 0, 3}
 	for i, snap := range []map[PreviewCell]string{

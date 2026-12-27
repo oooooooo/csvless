@@ -3,6 +3,7 @@ package xlsxindex
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -578,4 +579,93 @@ func equalRows(got, want []string) bool {
 		}
 	}
 	return true
+}
+
+// TestSave_NumbersStayNumbers covers an edited number that was saved as a
+// text: SUM left it out in Excel and LibreOffice, and A1>5 was true for
+// 2. What may be a code stays the text that was typed.
+func TestSave_NumbersStayNumbers(t *testing.T) {
+	var textStyle int
+	path := buildWorkbook(t, func(xf *excelize.File) {
+		var err error
+		if textStyle, err = xf.NewStyle(&excelize.Style{NumFmt: 49}); err != nil {
+			t.Fatal(err)
+		}
+		set(t, xf, "A1", 1)
+		set(t, xf, "A2", "12")
+		set(t, xf, "A3", true)
+		formula(t, xf, "A4", `"x"`)
+		set(t, xf, "A5", "")
+		set(t, xf, "A6", 1)
+		if err := xf.SetCellStyle("Sheet1", "A6", "A6", textStyle); err != nil {
+			t.Fatal(err)
+		}
+		if err := xf.SetColStyle("Sheet1", "C", textStyle); err != nil {
+			t.Fatal(err)
+		}
+		if err := xf.MergeCell("Sheet1", "A8", "B8"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	wb, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = wb.Close() })
+	for _, tc := range []struct {
+		ref, value string
+		number     bool
+	}{
+		{"A1", "2", true},
+		{"A1", "-1.50", true},
+		{"A1", "0", true},
+		{"A1", "0.05", true},
+		{"A1", "007", false},
+		{"A1", "1,000", false},
+		{"A1", "1e3", false},
+		{"A1", " 2", false},
+		{"A1", "+2", false},
+		{"A1", ".5", false},
+		{"A1", "NaN", false},
+		{"A1", "123456789012345", true},
+		{"A1", "1234567890123456", false},
+		{"A1", "", false},
+		{"A2", "13", false}, // a code before
+		{"A3", "3", true},
+		{"A4", "3", true}, // a formula before
+		{"A5", "3", true},
+		{"A6", "3", false}, // formatted as text
+		{"B1", "3", true},  // empty before
+		{"C1", "3", false}, // in a column formatted as text
+		{"B8", "3", true},  // in a merged range
+	} {
+		c := previewCell(t, tc.ref)
+		ov := edits.New()
+		ov.Set(c.Row, c.Col, tc.value)
+		xf, err := excelize.OpenFile(saveTo(t, wb, ov))
+		if err != nil {
+			t.Fatal(err)
+		}
+		kind, err := xf.GetCellType("Sheet1", tc.ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if number := kind == excelize.CellTypeUnset || kind == excelize.CellTypeNumber; number != tc.number {
+			t.Errorf("%s set to %q is a number: %v, want %v", tc.ref, tc.value, number, tc.number)
+		}
+		if got, _ := xf.GetCellValue("Sheet1", tc.ref, excelize.Options{RawCellValue: true}); got != tc.value {
+			t.Errorf("%s set to %q reads %q", tc.ref, tc.value, got)
+		}
+		_ = xf.Close()
+
+		// The preview takes it for the same. B8 itself is empty, as in
+		// Excel.
+		sum := "=SUM(" + strings.Replace(tc.ref, "B8", "A8", 1) + ")"
+		p := newTestPreviewer(t, wb)
+		at := PreviewCell{0, 20, 0}
+		p.Request(PreviewSnapshot{Edits: map[PreviewCell]string{c: tc.value, at: sum}}, 1)
+		if got := nextResult(t, p).Values[at]; (got.Err == nil && got.Value != "0") != (tc.number && tc.value != "0") {
+			t.Errorf("SUM of %s set to %q previews %+v", tc.ref, tc.value, got)
+		}
+	}
 }

@@ -175,15 +175,21 @@ func TestSave_LeavesASheetNoProgramCanRead(t *testing.T) {
 	}
 }
 
-// TestPreviewer_ReadsNoResultFromBeforeTheEdit checks that a preview reads
-// the same cells as the saved file: an array formula's other cells and
-// INDIRECT take stored results, which a save drops.
+// TestPreviewer_ReadsNoResultFromBeforeTheEdit checks what reads an array
+// formula's other cells, whose results the file holds and excelize does not
+// calculate, and INDIRECT, for which excelize takes a stored result.
 func TestPreviewer_ReadsNoResultFromBeforeTheEdit(t *testing.T) {
 	wb := sharedBook(t, `<row r="1"><c r="A1"><v>1</v></c><c r="B1"><f t="array" ref="B1:B2">A1:A2*2</f><v>2</v></c></row>`+
 		`<row r="2"><c r="A2"><v>2</v></c><c r="B2"><v>4</v></c></row>`, "")
 	p := newTestPreviewer(t, wb)
-	snap := PreviewSnapshot{Edits: map[PreviewCell]string{{0, 1, 0}: "9", {0, 0, 3}: "=B2+1", {0, 0, 4}: `=INDIRECT("B1")`}}
-	checkAgainstSave(t, wb, p, snap, 1)
+	d1, e1 := PreviewCell{0, 0, 3}, PreviewCell{0, 0, 4}
+	p.Request(PreviewSnapshot{Edits: map[PreviewCell]string{{0, 1, 0}: "9", d1: "=B2+1", e1: `=INDIRECT("B1")`}}, 1)
+	r := nextResult(t, p)
+	for _, c := range []PreviewCell{d1, e1} {
+		if r.Values[c].Err == nil {
+			t.Errorf("%v = %+v, want no result", c, r.Values[c])
+		}
+	}
 }
 
 // TestSave_ASheetWithoutAPart covers a sheet the workbook lists but has no

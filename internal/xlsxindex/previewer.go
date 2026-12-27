@@ -4,12 +4,9 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
-
-	"github.com/xuri/excelize/v2"
 )
 
 // PreviewCell is one cell of a workbook: a sheet index, and a zero-based
@@ -28,36 +25,35 @@ type PreviewSnapshot struct {
 	Edits      map[PreviewCell]string
 }
 
-// PreviewValue is what one edited formula calculates to, or why it could
-// not be calculated.
+// PreviewValue is what a formula's cell shows: its result, which may be an
+// error value such as #DIV/0!, or, with Err saying why there is none, the
+// formula itself.
 type PreviewValue struct {
 	Value string
 	Err   error
 }
 
 // PreviewResult answers one request: a value for every edited formula of
-// its snapshot (every edit starting with "="), so that whoever reads it
-// never has to ask for more. Err is set when no preview could be built
-// at all; every formula then carries that error too.
+// its snapshot (every edit starting with "=") and for every other cell
+// whose content the edits may have changed through a formula, so that
+// whoever reads it never has to ask for more. Any other formula keeps the
+// result the file holds. Err is set when no preview could be built at all.
 type PreviewResult struct {
 	Generation uint64
 	Values     map[PreviewCell]PreviewValue
 	Err        error
 }
 
-// Previewer calculates edited formulas off the caller's goroutine.
-// Building a preview means opening the workbook again, which decodes
-// every worksheet's XML: about 220 ms for 100,000 cells and 1.1 s for
-// 500,000, during which a caller drawing the screen would freeze. The
-// workbook built is kept, and a request that only adds edits to cells
-// not edited before writes those into it, which takes microseconds (see
-// planPreview); one that changes or removes an edit builds afresh.
+// Previewer calculates the formulas edits reach off the caller's
+// goroutine: the first request reads every sheet's XML (see formulaBook),
+// about 0.8 s for 400,000 cells, during which a caller drawing the screen
+// would freeze. Each calculates on a workbook of its own that holds only
+// the cells it needs.
 //
-// One worker owns every workbook it opens. Requests replace each other:
-// only the latest waiting one is built, and a build whose request has
-// been replaced is abandoned between formulas, so a burst of edits costs
-// one build, not one per edit. Results arrive on Results; an unread
-// result is replaced by a newer one.
+// One worker does all of it. Requests replace each other: only the latest
+// waiting one is worked on, and one that has been replaced is abandoned
+// between formulas, so a burst of edits costs little more than one.
+// Results arrive on Results; an unread result is replaced by a newer one.
 type Previewer struct {
 	wb *Workbook
 
@@ -71,24 +67,19 @@ type Previewer struct {
 	done      chan struct{}
 	closeOnce sync.Once
 
-	// Worker-only state. resident is the workbook built for an earlier
-	// request, kept so the next can build on it (see planPreview), and
-	// applied the edits it holds. eligibility caches each edited sheet's
-	// sheetEligibility.
-	resident *excelize.File
-	applied  *PreviewSnapshot
-
-	eligibilityMu sync.Mutex // eligibility is read by tests too
-	eligibility   map[int]*sheetEligibility
-
-	// seenSource is the source's fingerprint as of the start of the
-	// latest request: resident and eligibility were read after it.
+	// Worker-only state: the source as read for an earlier request, and
+	// its fingerprint from before that.
+	book       *formulaBook
 	seenSource sourceFingerprint
+	// planned is what the request being worked on has to answer, once
+	// known.
+	planned *recalc
 
 	// beforeBuild, when set, runs on the worker before each workbook it
-	// opens, letting tests hold a build in progress; afterCalc runs after
-	// each formula it calculates.
+	// opens, letting tests hold a build in progress; beforeRead before it
+	// reads the source; afterCalc after each formula it calculates.
 	beforeBuild func()
+	beforeRead  func()
 	afterCalc   func()
 }
 
@@ -148,7 +139,6 @@ func (p *Previewer) Close() error {
 
 func (p *Previewer) run() {
 	defer close(p.done)
-	defer p.dropResident()
 	for {
 		select {
 		case <-p.stop:
@@ -161,7 +151,6 @@ func (p *Previewer) run() {
 		}
 		if res, ok := p.calculateRecovering(req); ok {
 			p.publish(res)
-			p.readEligibility(req.snap)
 		}
 	}
 }
@@ -199,193 +188,111 @@ func (p *Previewer) publish(res PreviewResult) {
 	}
 }
 
-// calculate gets a workbook holding req's edits, as Save writes them
-// (see planPreview), and calculates every edited formula on it. ok is
+// errWithheld is a formula without a result: excelize can't calculate it,
+// or may do so wrongly, or it reads such a formula.
+var errWithheld = errors.New("can't calculate this formula")
+
+// calculate finds the formulas req's edits reach and calculates them. ok is
 // false when req was replaced before it finished.
 func (p *Previewer) calculate(req *previewRequest) (res PreviewResult, ok bool) {
+	p.planned = nil
 	res = PreviewResult{Generation: req.generation, Values: map[PreviewCell]PreviewValue{}}
-	var formulas []PreviewCell
-	for c, v := range req.snap.Edits {
-		if strings.HasPrefix(v, "=") {
-			formulas = append(formulas, c)
-		}
-	}
-	if len(formulas) == 0 {
-		p.dropResident()
+	if len(req.snap.Edits) == 0 {
 		return res, true
 	}
-	slices.SortFunc(formulas, PreviewCell.compare)
-
-	if fp := p.wb.src.fingerprint(); fp != p.seenSource {
-		// The file changed in place since the kept workbook or the
-		// eligibility was read from it, kept or not right now; a save
-		// would read the new contents.
-		p.dropResident()
-		p.dropEligibility()
-		p.seenSource = fp
+	fail := func(err error) (PreviewResult, bool) {
+		return failedResult(req, p.planned, err), true
 	}
-	plan := planPreview(p.applied, req.snap, p.ordinary(req.snap.HeaderRows))
-	if plan.mode == replayDelta {
-		if err := p.wb.applyCellEdits(p.resident, plan.additions, req.snap.HeaderRows); err != nil {
-			// A half-applied workbook matches no request: build afresh.
-			plan.mode = replayRebuild
+	for c := range req.snap.Edits {
+		if c.Sheet < 0 || c.Sheet >= len(p.wb.names) {
+			return fail(fmt.Errorf("sheet index %d out of range", c.Sheet))
 		}
 	}
-	if plan.mode == replayRebuild {
-		p.dropResident()
+	if fp := p.wb.src.fingerprint(); p.book == nil || fp != p.seenSource {
+		// The file may have changed in place since; a save would read the
+		// new contents.
+		p.book = nil
+		if p.beforeRead != nil {
+			p.beforeRead()
+		}
+		book, err := p.wb.readFormulaBook(p.replaced)
+		if errors.Is(err, errStopped) {
+			return res, false
+		}
+		if err != nil {
+			return fail(err)
+		}
+		p.book, p.seenSource = book, fp
+	}
+	rc := p.book.plan(p.book.placeEdits(req.snap))
+	p.planned = rc
+
+	if slices.ContainsFunc(rc.order, func(i int) bool { return !rc.nodes[i].withheld }) {
 		if p.beforeBuild != nil {
 			p.beforeBuild()
 		}
 		if p.replaced() {
 			return res, false
 		}
-		cells := make([]cellEdit, 0, len(req.snap.Edits))
-		for c, v := range req.snap.Edits {
-			cells = append(cells, cellEdit{c, v})
-		}
-		xf, err := p.wb.withCellEdits(cells, req.snap.HeaderRows)
+		xf, err := p.wb.src.open()
 		if err != nil {
-			res.Err = err
-			for _, c := range formulas {
-				res.Values[c] = PreviewValue{Err: err}
+			return fail(err)
+		}
+		defer func() { _ = xf.Close() }()
+		textStyles := map[int]bool{}
+		rc.classify(func(id int) bool {
+			is, known := textStyles[id]
+			if !known {
+				is = isTextStyle(xf, id)
+				textStyles[id] = is
 			}
-			return res, true
+			return is
+		})
+		// Before excelize reads a sheet, as it takes the new XML only then.
+		for part, data := range rc.sheetsXML() {
+			xf.Pkg.Store(part, data)
 		}
-		p.resident = xf
-	}
-	p.applied = &PreviewSnapshot{HeaderRows: req.snap.HeaderRows, Edits: maps.Clone(req.snap.Edits)}
-
-	failed := false
-	// A calculation that failed part way may leave state behind that a
-	// fresh copy would not have; the next request builds afresh, also when
-	// this one is abandoned.
-	defer func() {
-		if failed {
-			p.dropResident()
-		}
-	}()
-	for _, c := range formulas {
-		if p.replaced() {
+		finished := rc.calculate(func(sheet int, at gridCell) (string, error) {
+			v, err := xf.CalcCellValue(p.wb.names[sheet], at.String())
+			if p.afterCalc != nil {
+				p.afterCalc()
+			}
+			return v, err
+		}, p.replaced)
+		if !finished {
 			return res, false
 		}
-		v, err := calcCell(p.resident, p.wb.names[c.Sheet], c, req.snap.HeaderRows)
-		res.Values[c] = PreviewValue{v, err}
-		failed = failed || err != nil
-		if p.afterCalc != nil {
-			p.afterCalc()
-		}
 	}
+	rc.publish(req.snap, res.Values)
 	return res, true
 }
 
 // calculateRecovering is calculate, turning a panic inside excelize into
 // an error on every formula. The worker is not a Bubble Tea command, so a
-// panic here would end the program without restoring the terminal. The
-// workbook kept may be in any state after one, so it is dropped.
+// panic here would end the program without restoring the terminal.
 func (p *Previewer) calculateRecovering(req *previewRequest) (res PreviewResult, ok bool) {
 	defer func() {
-		r := recover()
-		if r == nil {
-			return
+		if r := recover(); r != nil {
+			res, ok = failedResult(req, p.planned, fmt.Errorf("calculating formulas: %v", r)), true
 		}
-		p.dropResident()
-		err := fmt.Errorf("calculating formulas: %v", r)
-		res = PreviewResult{Generation: req.generation, Values: map[PreviewCell]PreviewValue{}, Err: err}
-		for c, v := range req.snap.Edits {
-			if strings.HasPrefix(v, "=") {
-				res.Values[c] = PreviewValue{Err: err}
-			}
-		}
-		ok = true
 	}()
 	return p.calculate(req)
 }
 
-// dropResident closes the workbook kept from an earlier request.
-func (p *Previewer) dropResident() {
-	if p.resident != nil {
-		_ = p.resident.Close()
-	}
-	p.resident, p.applied = nil, nil
-}
-
-// readEligibility reads, while nothing else waits, the eligibility of
-// every sheet snap edits, so that the next request adding an edit need
-// not. A request arriving meanwhile stops it, and the sheet is read when
-// next needed instead.
-func (p *Previewer) readEligibility(snap PreviewSnapshot) {
-	for c := range snap.Edits {
-		if p.replaced() {
-			return
+// failedResult answers req with no formula calculated. planned may be nil:
+// which formulas the edits reach isn't known then.
+func failedResult(req *previewRequest, planned *recalc, err error) PreviewResult {
+	res := PreviewResult{Generation: req.generation, Values: map[PreviewCell]PreviewValue{}, Err: err}
+	if planned != nil {
+		for i := range planned.nodes {
+			planned.nodes[i].withheld = true
 		}
-		p.sheetEligibility(c.Sheet, p.replaced)
+		planned.publish(req.snap, res.Values)
 	}
-}
-
-// sheetEligibility is sheet sheetIdx's sheetEligibility, read the first
-// time it is needed and kept. stop, when not nil, abandons the reading;
-// nothing is kept then.
-func (p *Previewer) sheetEligibility(sheetIdx int, stop func() bool) *sheetEligibility {
-	if sheetIdx < 0 || sheetIdx >= len(p.wb.names) {
-		return &sheetEligibility{unknown: true}
-	}
-	p.eligibilityMu.Lock()
-	e, ok := p.eligibility[sheetIdx]
-	p.eligibilityMu.Unlock()
-	if ok {
-		return e
-	}
-	e, err := p.wb.sheetEligibility(sheetIdx, stop)
-	if errors.Is(err, errStopped) {
-		return nil
-	}
-	if err != nil {
-		e = &sheetEligibility{unknown: true}
-	}
-	p.eligibilityMu.Lock()
-	defer p.eligibilityMu.Unlock()
-	if p.eligibility == nil {
-		p.eligibility = map[int]*sheetEligibility{}
-	}
-	p.eligibility[sheetIdx] = e
-	return e
-}
-
-// dropEligibility forgets every sheet's eligibility.
-func (p *Previewer) dropEligibility() {
-	p.eligibilityMu.Lock()
-	defer p.eligibilityMu.Unlock()
-	p.eligibility = nil
-}
-
-// eligibilityRead reports whether sheet sheetIdx's eligibility is kept.
-func (p *Previewer) eligibilityRead(sheetIdx int) bool {
-	p.eligibilityMu.Lock()
-	defer p.eligibilityMu.Unlock()
-	_, ok := p.eligibility[sheetIdx]
-	return ok
-}
-
-// ordinary reports whether an edit to a cell can be written into the
-// kept workbook (see sheetEligibility), reading each sheet's original
-// XML the first time one of its cells is asked about. A sheet that cannot
-// be read has no ordinary cells.
-func (p *Previewer) ordinary(headerRows int) func(PreviewCell) bool {
-	return func(c PreviewCell) bool {
-		e := p.sheetEligibility(c.Sheet, nil)
-		ref, err := CellRef(c.Col, c.Row, headerRows)
-		if err != nil {
-			return false
+	for c, v := range req.snap.Edits {
+		if strings.HasPrefix(v, "=") {
+			res.Values[c] = PreviewValue{v, err}
 		}
-		col, row, err := excelize.CellNameToCoordinates(ref)
-		return err == nil && e.ordinary(col, row)
 	}
-}
-
-func calcCell(xf *excelize.File, sheet string, c PreviewCell, headerRows int) (string, error) {
-	ref, err := CellRef(c.Col, c.Row, headerRows)
-	if err != nil {
-		return "", err
-	}
-	return xf.CalcCellValue(sheet, ref)
+	return res
 }

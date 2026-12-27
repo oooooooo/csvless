@@ -2,12 +2,17 @@ package tui
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/xuri/excelize/v2"
 
 	"github.com/oooooooo/csvless/internal/xlsxindex"
 )
@@ -326,24 +331,187 @@ func TestPreview_EditKeepsTheColumnWidthsSeen(t *testing.T) {
 	}
 }
 
-// TestPreview_SortOfAnotherColumnDoesNotWait covers s on a column without
-// a pending formula: it waited for every formula on the sheet, though it
-// reads only its own column.
-func TestPreview_SortOfAnotherColumnDoesNotWait(t *testing.T) {
-	m := newTestWorkbookModel(t, map[string][][]string{"one": {{"a", "b"}, {"2", "x"}, {"1", "y"}}}, []string{"one"})
-	for deadline := time.Now().Add(2 * time.Second); !m.file.Indexed(); time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("sheet never finished indexing")
+// recalcModel shows a sheet whose formulas the file holds results of, as
+// Excel writes them: qty 1 to 3, and double, qty twice. The label of the
+// third column is a formula too, the total, and so is a cell past the
+// others in the last row and one on another sheet.
+func recalcModel(t *testing.T) *Model {
+	t.Helper()
+	xf := excelize.NewFile()
+	t.Cleanup(func() { _ = xf.Close() })
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
 		}
 	}
-	m.indexingDone = true
-	m.Update(editorFinishedMsg{row: 0, col: 1, original: "x", value: "=1+1"})
-	m.col = 0
-	if cmd := m.toggleSort(); cmd == nil {
-		t.Error("sorting column a waited for column b's formula")
+	if _, err := xf.NewSheet("other"); err != nil {
+		t.Fatal(err)
 	}
-	if cmd := m.toggleSum(); cmd == nil {
-		t.Error("profiling column a waited for column b's formula")
+	// A stream writes a formula with its result.
+	rows := map[string][][]any{
+		"Sheet1": {
+			{"qty", "double", excelize.Cell{Formula: "SUM(A2:A4)", Value: 6}},
+			{1, excelize.Cell{Formula: "A2*2", Value: 2}},
+			{2, excelize.Cell{Formula: "A3*2", Value: 4}},
+			{3, excelize.Cell{Formula: "A4*2", Value: 6}, nil, nil, excelize.Cell{Formula: `IF(A2>10,"long text","")`, Value: ""}},
+		},
+		"other": {{"h"}, {excelize.Cell{Formula: "Sheet1!A2+0.5", Value: 1.5}}},
+	}
+	for sheet, rows := range rows {
+		sw, err := xf.NewStreamWriter(sheet)
+		check(err)
+		for i, row := range rows {
+			check(sw.SetRow(fmt.Sprintf("A%d", i+1), row))
+		}
+		check(sw.Flush())
+	}
+	path := filepath.Join(t.TempDir(), "recalc.xlsx")
+	check(xf.SaveAs(path))
+	wb, err := xlsxindex.Open(path)
+	check(err)
+	t.Cleanup(func() { _ = wb.Close() })
+	m := NewWorkbook(path, wb, 0, true, false, false, false)
+	t.Cleanup(m.closeForTest)
+	m.width, m.height = 100, 12
+	m.indexingDone = true
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		if _, ready, _ := wb.Sheet(1); ready && m.file.Indexed() {
+			return m
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the sheets never finished loading")
+		}
+	}
+}
+
+// TestPreview_FormulasFollowAnEdit covers formulas that read an edited cell
+// keeping their result from before the edit until the saved file was opened
+// again, on screen and in all that reads what the screen shows. It goes
+// through the commands Update returns, as the program does.
+func TestPreview_FormulasFollowAnEdit(t *testing.T) {
+	var copied string
+	old := clipboardWrite
+	clipboardWrite = func(_ context.Context, text string) error { copied = text; return nil }
+	t.Cleanup(func() { clipboardWrite = old })
+
+	m := recalcModel(t)
+	loop := newEventLoop(t, m)
+	press := func(keys ...string) {
+		for _, k := range keys {
+			loop.update(key(k))
+		}
+	}
+	grid := func() string { return stripANSI(m.View().Content) }
+	if v := grid(); !strings.Contains(v, "double") || strings.Contains(v, "calculating") {
+		t.Fatalf("before the edit:\n%s", v)
+	}
+
+	loop.update(editorFinishedMsg{row: 0, col: 0, original: "1", value: "50"})
+	if v := grid(); !strings.Contains(v, "calculating...") {
+		t.Errorf("the footer does not say the values are being calculated:\n%s", v)
+	}
+	loop.until(m.previewReady)
+	v := grid()
+	for _, want := range []string{"100", "55", "long text"} { // double, the total in the header, the cell past the row's others
+		if !strings.Contains(v, want) {
+			t.Errorf("the grid has no %q:\n%s", want, v)
+		}
+	}
+	if strings.Contains(v, "calculating") {
+		t.Errorf("still calculating:\n%s", v)
+	}
+	if n := m.totalUnsavedEdits(); n != 1 || m.overlay.Has(0, 1) {
+		t.Errorf("%d unsaved edits, want the one made", n)
+	}
+
+	m.row, m.col = 0, 1
+	press("y")
+	loop.until(func() bool { return copied != "" })
+	if copied != "100" {
+		t.Errorf("y copied %q, want 100", copied)
+	}
+	press("V")
+	if v := grid(); !strings.Contains(v, "=A2*2") || !strings.Contains(v, "100") {
+		t.Errorf("V shows:\n%s", v)
+	}
+	press("esc", "S")
+	loop.until(func() bool { return m.sumCol == 1 })
+	if m.sumResult.sum != 110 {
+		t.Errorf("sum of double = %v, want 110", m.sumResult.sum)
+	}
+	press("s")
+	loop.until(func() bool { return m.order.sort != nil })
+	if got := m.order.sort; !slices.Equal(got, []int32{1, 2, 0}) {
+		t.Errorf("ascending order = %v, want [1 2 0]", got)
+	}
+
+	search := func(query string) (int, int) {
+		m.row, m.col = 0, 0
+		loop.update(searchOf(m, query))
+		return m.row, m.col
+	}
+	if row, col := search("^100$"); m.dataRow(row) != 0 || col != 1 {
+		t.Errorf("search for 100 went to row %d, column %d", row, col)
+	}
+	if search("^2$"); m.dataRow(m.row) != 1 || m.col != 0 { // A3; B2 read 2 before
+		t.Errorf("search for 2 went to data row %d, column %d", m.dataRow(m.row), m.col)
+	}
+	loop.update(m.startFilterScan(">=100", true, nil)())
+	if got := m.order.filter; !slices.Equal(got, []int32{0}) {
+		t.Errorf("rows >=100 = %v, want [0]", got)
+	}
+
+	m.switchSheet(1)
+	if got, _ := m.cellValue(0, 0); got != "50.5" {
+		t.Errorf("the other sheet's formula reads %q, want 50.5", got)
+	}
+	m.switchSheet(-1)
+	m.row, m.col = 0, 0
+	press("U")
+	loop.until(m.previewReady)
+	if got, _ := m.cellValue(0, 1); got != "2" {
+		t.Errorf("after U, double reads %q, want 2", got)
+	}
+	if v := grid(); strings.Contains(v, "55") || strings.Contains(v, "long text") {
+		t.Errorf("after U the grid still shows calculated values:\n%s", v)
+	}
+}
+
+func searchOf(m *Model, query string) tea.Msg {
+	return m.startSearch(regexp.MustCompile(query), query, true)()
+}
+
+// TestPreview_ScansAndCopiesWaitForWhatAnEditReaches covers s and y on
+// cells that aren't edited: which of them an edit reaches isn't known until
+// it is calculated.
+func TestPreview_ScansAndCopiesWaitForWhatAnEditReaches(t *testing.T) {
+	m := recalcModel(t)
+	m.Update(editorFinishedMsg{row: 0, col: 0, original: "1", value: "50"})
+	m.row, m.col = 0, 1
+	if cmd := m.toggleSort(); cmd != nil {
+		t.Error("the sort did not wait")
+	}
+	if cmd := m.copyCellToClipboard(); cmd != nil {
+		t.Error("the copy did not wait")
+	}
+	if cmd := m.copyCell(0, 0); cmd == nil {
+		t.Error("the copy of the cell edited to a value waited")
+	}
+	cmd := settlePreview(t, m)
+	if cmd == nil {
+		t.Fatal("nothing ran once the results were in")
+	}
+}
+
+// TestPreview_SaysWhenFormulasCouldNotBeCalculated covers a result without
+// any: the cells still show what they did, so the footer has to say it.
+func TestPreview_SaysWhenFormulasCouldNotBeCalculated(t *testing.T) {
+	m := recalcModel(t)
+	m.Update(editorFinishedMsg{row: 0, col: 0, original: "1", value: "50"})
+	m.Update(previewResultMsg{result: xlsxindex.PreviewResult{Generation: m.previewGen, Err: errors.New("bad file")}})
+	if v := stripANSI(m.View().Content); !strings.Contains(v, "formulas not calculated: bad file") {
+		t.Errorf("the footer does not say so:\n%s", v)
 	}
 }
 
