@@ -102,44 +102,15 @@ func rowSpan(data []byte, row Row, delimiter []byte) []byte {
 // the scan paying a channel check on every single row.
 const stopCheckInterval = 1000
 
-// scanSampleRows caps how many rows Scan samples up front to estimate an
-// average row length for preallocating the full result. Scan has no
-// caller-supplied sample to reuse the way indexFully reuses Open's quick
-// pass (see estimateRowCount), so it takes its own small one here; capping
-// it bounds the sample pass's cost to a fixed fraction of a huge file
-// rather than a growing one.
-const scanSampleRows = 500
-
 // Scan walks data (e.g. an mmap'd file's bytes), split on commas, and
 // returns the byte span of every CSV record. It is quote-aware per RFC
 // 4180: a newline inside a quoted field does not end the record, and a
 // doubled quote ("") inside a quoted field does not end the quoted
 // section. A quote opens a quoted field only where a field starts.
-//
-// It scans data twice: once, bounded to scanSampleRows, to estimate an
-// average row length and preallocate rows' backing array, then once more in
-// full into that preallocation. This mirrors indexFully's own
-// sample-then-rescan-from-scratch approach (see its doc for why resuming
-// mid-scan from the sample, rather than rescanning, isn't worth the extra
-// bookkeeping) rather than resuming scanFrom from the sample pass's cutoff
-// state: this file's scan/scanFrom already guarantee a full rescan is a
-// cheap linear pass over bytes still resident from the first one, and the
-// sample is capped small enough that rescanning the bytes it covered is
-// noise next to the reallocations it lets the full pass skip.
 func Scan(data []byte) []Row {
-	sampled, sampledEnd := 0, 0
-	comma := []byte{','}
-	// noteLong, called before visit for a long row, gives its end.
-	scan(data, comma, func(r Row) bool {
-		sampled++
-		if !r.long() {
-			sampledEnd = int(r.Offset() + r.Length())
-		}
-		return sampled < scanSampleRows
-	}, func(_ Row, end int) { sampledEnd = end })
-
-	rows := make([]Row, 0, estimateRowCount(len(data), sampled, sampledEnd))
-	scan(data, comma, func(r Row) bool {
+	// Every record but the last ends at a newline, so there are no more.
+	rows := make([]Row, 0, bytes.Count(data, []byte{'\n'})+1)
+	scan(data, []byte{','}, func(r Row) bool {
 		rows = append(rows, r)
 		return true
 	}, nil)

@@ -174,8 +174,8 @@ func TestFile_LongShiftJISRowWithExceptions(t *testing.T) {
 			if copied := f.sjisRaw != nil; copied != (limit == 0) {
 				t.Fatalf("copy of %d bytes, %d exceptions", len(f.sjisRaw), len(f.sjisExceptions))
 			}
-			if !f.rows[1].long() {
-				t.Fatalf("the row is %d bytes decoded, not past the limit", f.rows[1].Length())
+			if !f.rows.at(1).long() {
+				t.Fatalf("the row is %d bytes decoded, not past the limit", f.rows.at(1).Length())
 			}
 			if raw, term, ok := f.RawRow(1); !ok || string(raw) != long+",2" || string(term) != "\n" {
 				t.Errorf("RawRow(1) is %d bytes, terminator %q, %v; want %d", len(raw), term, ok, len(long)+2)

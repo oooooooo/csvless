@@ -86,9 +86,8 @@ func BenchmarkFieldAt_WideRow(b *testing.B) {
 }
 
 // scanManyRowsCSV builds a CSV with n short, uniform rows — big enough
-// (hundreds of thousands of rows) that Scan's []Row slice must grow past
-// many capacity doublings, which is exactly the cost a size-based
-// preallocation is meant to avoid.
+// (hundreds of thousands of rows) that keeping the rows found is a
+// real part of the cost of a Scan.
 func scanManyRowsCSV(n int) []byte {
 	var sb strings.Builder
 	sb.WriteString("id,name,dept,region\n")
@@ -100,9 +99,8 @@ func scanManyRowsCSV(n int) []byte {
 	return []byte(sb.String())
 }
 
-// BenchmarkScan_ManyRows exercises Scan's own row-slice growth in isolation
-// (no File, no mmap) on a CSV large enough for slice-growth reallocation to
-// dominate — the shape a size-based preallocation targets.
+// BenchmarkScan_ManyRows exercises Scan in isolation, with no File and no
+// mmap.
 func BenchmarkScan_ManyRows(b *testing.B) {
 	data := scanManyRowsCSV(300000)
 	b.ReportAllocs()
