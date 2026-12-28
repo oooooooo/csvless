@@ -973,8 +973,8 @@ func delimiterAt(b []byte, delimiters [][]byte) int {
 // confirm with a real decode (Row) before treating this as a match. It
 // only ever produces false positives, never false negatives, so no
 // genuine match is ever skipped: a quote or a line break in substr, which
-// the file can spell as "" or CRLF, is where it is cut into pieces, each
-// looked for on its own.
+// the file can spell as "" or CRLF, is where it is cut into pieces,
+// looked for one after the other.
 func (f *File) RawContains(i int, substr []byte) (found bool) {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
@@ -990,7 +990,8 @@ func (f *File) RawContains(i int, substr []byte) (found bool) {
 }
 
 // rawContains is RawContains of a record's bytes, span: whether span holds
-// each piece of substr that decoding a field leaves as it is. Decoding
+// the pieces of substr that decoding a field leaves as they are, one after
+// the other, so that a query of many pieces reads span once. Decoding
 // drops only the second of two quotes and the CR before an LF inside a
 // field (see decodeQuotedFieldBytes), so substr is cut after each quote
 // and at each LF. A field is never longer than its bytes in the file.
@@ -1008,9 +1009,11 @@ func rawContains(span, substr []byte) bool {
 		default:
 			continue
 		}
-		if !bytes.Contains(span, substr[start:end]) {
+		at := bytes.Index(span, substr[start:end])
+		if at < 0 {
 			return false
 		}
+		span = span[at+end-start:]
 		start = i + 1
 	}
 	return bytes.Contains(span, substr[start:])

@@ -64,6 +64,7 @@ func TestFile_RawContains_QuoteOrLineBreak(t *testing.T) {
 		`a"z`:          false,
 		`z"b`:          false,
 		"b\nz":         false,
+		"c\nb":         false,
 		"\n\nz":        false,
 		"no such text": false,
 	} {
