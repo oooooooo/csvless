@@ -536,6 +536,23 @@ func TestCutShort_WhileIndexing(t *testing.T) {
 	}
 }
 
+// TestCutShort_FileOfOnePage is a small file, all of it in one page, cut
+// short: nothing faults there, and the rows past the cut were shown as
+// NUL bytes with no question asked.
+func TestCutShort_FileOfOnePage(t *testing.T) {
+	t.Chdir(t.TempDir())
+	content := cutShortRows()[:1000]
+	writeSJIS(t, "t.csv", content)
+	m := openWithOptions(t, "t.csv", csvindex.Options{}, false)
+	m.Init()
+	cutTo(t, "t.csv", content[:100])
+	m.handleKey(key("G"))
+	if view := m.View().Content; strings.Contains(view, "\x00") {
+		t.Errorf("the screen shows NUL bytes:\n%q", view)
+	}
+	awaitReopenQuestion(t, m, "t.csv", 0)
+}
+
 // TestCutShort_HidesTheRowAcrossTheCut is t.csv cut to its first rows, as
 // they were, the cut inside a row. After "n" the rows before the cut
 // show, and the row across it is not shown: what is left of it is not

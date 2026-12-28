@@ -49,15 +49,9 @@ func endGuard[T any](f *File, old bool, result *T, failed T) {
 // channel is closed. hadBOM is read without f.mu: the callers hold it, or
 // are the indexer, its only writer.
 func (f *File) markCut() {
-	limit := int64(0)
-	if info, err := f.osFile.Stat(); err == nil {
-		limit = info.Size()
-		if f.hadBOM {
-			limit -= int64(len(utf8BOM))
-		}
-	}
+	limit, _ := f.contentSize() // 0 if it can't be told
 	// cutLimit is the limit plus 1, so that 0 is a file not cut.
-	next := max(limit, 0) + 1
+	next := limit + 1
 	for {
 		cur := f.cutLimit.Load()
 		if (cur != 0 && cur <= next) || f.cutLimit.CompareAndSwap(cur, next) {
@@ -77,6 +71,45 @@ func (f *File) markCut() {
 func (f *File) readable(end int64) bool {
 	l := f.cutLimit.Load()
 	return l == 0 || end < l
+}
+
+// minPageSize divides the size of a page on every system.
+const minPageSize = 4096
+
+// findCut marks f cut short if the file now ends before the line ending of
+// the row that ends at end, or before the last byte of a last row that has
+// none. The rest of a cut file's last page reads as zeros rather than
+// faulting, and a line ending is never zero, so only a zero there is worth
+// asking for the file's length: that costs far more than reading a row.
+// Callers hold f.mu, and call it under guard.
+func (f *File) findCut(end int64) {
+	// Shift_JIS is read from its decoding, whose offsets aren't the file's.
+	if f.data == nil || f.encoding == EncodingShiftJIS {
+		return
+	}
+	at := min(end, int64(len(f.content))-1)
+	// The first byte of a page may be gone with all of the row before it
+	// still there. Reading it would fault, and fail the row's read.
+	startsPage := (at+int64(len(f.data)-len(f.content)))%minPageSize == 0
+	if !startsPage && f.content[at] != 0 {
+		return
+	}
+	if size, err := f.contentSize(); err == nil && size <= at {
+		f.markCut()
+	}
+}
+
+// contentSize is how much of content the file holds now.
+func (f *File) contentSize() (int64, error) {
+	info, err := f.osFile.Stat()
+	if err != nil {
+		return 0, err
+	}
+	size := info.Size()
+	if f.hadBOM {
+		size -= int64(len(utf8BOM))
+	}
+	return max(size, 0), nil
 }
 
 // CutShort is closed once a read finds the file cut short by another
