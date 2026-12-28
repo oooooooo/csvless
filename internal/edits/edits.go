@@ -337,6 +337,11 @@ func writeSpliced(bw *bufio.Writer, src RawSource, rawRow func(int) ([]byte, []b
 		return rowErr
 	}
 	width := max(len(fields), overlay.Width(dataRow))
+	if width > len(fields) {
+		// The CR a row can end in isn't shown as part of its last cell (see
+		// csvindex.File.Row), but would be with a new cell after it.
+		raw = bytes.TrimSuffix(raw, []byte("\r"))
+	}
 	rawFields, separators := src.RawFields(raw)
 	// The delimiter is written only as a separator the row doesn't have:
 	// a row of one cell given more, or a row written anew. Encoding it
