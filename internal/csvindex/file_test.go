@@ -180,34 +180,6 @@ func TestFile_RowCountGrowsDuringBackgroundIndex(t *testing.T) {
 	}
 }
 
-func TestEstimateRowCount(t *testing.T) {
-	// 10 sample rows of "N,x\n", each a handful of bytes: an exact multiple
-	// of the sample's average row length should estimate close to the true
-	// row count.
-	var sample []Row
-	var content []byte
-	for i := range 10 {
-		row := []byte(strconv.Itoa(i) + ",x\n")
-		sample = append(sample, newRow(int64(len(content)), int64(len(row)-1)))
-		content = append(content, row...)
-	}
-	// Triple the content by repeating the same 10-row pattern, so the true
-	// row count is exactly 3x the sample size.
-	full := append(append([]byte{}, content...), append(append([]byte{}, content...), content...)...)
-
-	last := sample[len(sample)-1]
-	got := estimateRowCount(len(full), len(sample), int(last.Offset()+last.Length()))
-	if got < 20 || got > 40 {
-		t.Errorf("estimateRowCount = %d, want roughly 30 (3x the 10-row sample)", got)
-	}
-}
-
-func TestEstimateRowCount_EmptySampleReturnsZero(t *testing.T) {
-	if got := estimateRowCount(len("a,b\n"), 0, 0); got != 0 {
-		t.Errorf("estimateRowCount with empty sample = %d, want 0", got)
-	}
-}
-
 func TestFile_EmptyFile(t *testing.T) {
 	path := writeTemp(t, "")
 

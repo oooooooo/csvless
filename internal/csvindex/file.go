@@ -118,7 +118,7 @@ type File struct {
 	sjisCheckpoints []sjisCheckpoint
 
 	mu   sync.RWMutex
-	rows []Row
+	rows rowIndex
 	// longEnds is the end of each long row (see Row.long), by its offset:
 	// the exact end its Row can't hold. Set by the indexer before the row
 	// is published in rows.
@@ -291,10 +291,10 @@ func (f *File) startIndexing(delimiter rune) {
 		f.delimiter = rune(DetectDelimiter(f.content))
 	}
 
-	var quick []Row
+	var quick rowIndex
 	scan(f.content, delimiterBytes(f.delimiter), func(r Row) bool {
-		quick = append(quick, r)
-		return len(quick) < initialRowTarget
+		quick.add(r)
+		return quick.len() < initialRowTarget
 	}, f.noteEnd)
 	f.rows = quick
 
@@ -402,7 +402,7 @@ func (f *File) growAndIndex(writerDone <-chan struct{}) {
 
 	var mappedSize int64
 	var st scanState
-	n := 0
+	var rows rowIndex
 
 	// remapAndScan reports cancelled=true if f.stop fired mid-scan, checked
 	// every stopCheckInterval rows exactly like indexFully does. Without
@@ -446,11 +446,9 @@ func (f *File) growAndIndex(writerDone <-chan struct{}) {
 			delimiter = rune(detectDelimiter(newContent))
 		}
 
-		var newRows []Row
 		st = scanFrom(newContent, delimiterBytes(delimiter), st, func(r Row) bool {
-			newRows = append(newRows, r)
-			n++
-			if n%stopCheckInterval == 0 {
+			rows.add(r)
+			if rows.len()%stopCheckInterval == 0 {
 				select {
 				case <-f.stop:
 					cancelled = true
@@ -473,7 +471,7 @@ func (f *File) growAndIndex(writerDone <-chan struct{}) {
 		// lock as the rest of this swap so Row/FieldAt's own locked reads
 		// see it.
 		f.delimiter = delimiter
-		f.rows = append(f.rows, newRows...)
+		f.rows = rows
 		f.mu.Unlock()
 
 		if old != nil {
@@ -515,9 +513,10 @@ func (f *File) growAndIndex(writerDone <-chan struct{}) {
 			// fault there unwinds past this line.
 			defer f.mu.Unlock()
 			flushTail(f.content, st, func(r Row) bool {
-				f.rows = append(f.rows, r)
+				f.rows.add(r)
 				return true
 			}, f.noteEndLocked)
+			f.rows.trim()
 			f.indexed = true
 			return
 		case <-ticker.C:
@@ -584,19 +583,9 @@ var indexingStarts = func() {}
 
 func (f *File) indexFully() {
 	indexingStarts()
-	// Appending to full between publications is safe without the lock even
-	// though readers hold f.rows aliasing the same backing array: a reader
-	// is bounded by the slice header's len it took under the lock, and
-	// appends only ever touch indices at or past that len (or, on a
-	// capacity-doubling append, a brand-new array the reader can't see at
-	// all). The published header itself is never modified — the next
-	// publication swaps in a new one under the lock.
-	var sampledEnd int64
-	if len(f.rows) > 0 {
-		sampledEnd = f.rowEnd(len(f.rows) - 1)
-	}
-	full := make([]Row, 0, estimateRowCount(len(f.content), len(f.rows), int(sampledEnd)))
-	n := 0
+	// Rows are added to full without the lock while readers hold the copies
+	// of it published in f.rows (see rowIndex).
+	var full rowIndex
 	cancelled, cut := false, false
 	// The rows found before a cut are kept, Open's if this scan had
 	// found fewer: their bytes were read before it, and readable sorts
@@ -604,7 +593,7 @@ func (f *File) indexFully() {
 	defer func() {
 		if cut {
 			f.mu.Lock()
-			if len(full) > len(f.rows) {
+			if full.len() > f.rows.len() {
 				f.rows = full
 			}
 			f.mu.Unlock()
@@ -613,9 +602,8 @@ func (f *File) indexFully() {
 	}()
 	defer endGuard(f, guard(), &cut, true)
 	scan(f.content, delimiterBytes(f.delimiter), func(r Row) bool {
-		full = append(full, r)
-		n++
-		if n%stopCheckInterval == 0 {
+		full.add(r)
+		if full.len()%stopCheckInterval == 0 {
 			f.mu.Lock()
 			f.rows = full
 			f.mu.Unlock()
@@ -632,28 +620,11 @@ func (f *File) indexFully() {
 		return
 	}
 
+	full.trim()
 	f.mu.Lock()
 	f.rows = full
 	f.indexed = true
 	f.mu.Unlock()
-}
-
-// estimateRowCount predicts how many rows content (contentLen bytes)
-// holds in total, from the average row length of a sample of sampled rows
-// ending at byte sampledEnd (Open's initial quick-scan rows) — just a
-// capacity hint for indexFully's preallocation, not required to be exact.
-// Without it, growing full via repeated append to several million entries
-// (a real multi-GB file, this project's own gbizinfo sample data among
-// them) pays for its underlying array being copied on every doubling along
-// the way; a decent upfront estimate avoids most of that copying. Returns 0
-// (i.e. no preallocation, append grows from scratch as it always has) if
-// the sample is empty or degenerate.
-func estimateRowCount(contentLen, sampled, sampledEnd int) int {
-	if sampled == 0 || sampledEnd <= 0 {
-		return 0
-	}
-	avgRowBytes := float64(sampledEnd) / float64(sampled)
-	return int(float64(contentLen) / avgRowBytes)
 }
 
 // noteEnd records end as long row r's end (see longEnds), taking f.mu:
@@ -675,7 +646,7 @@ func (f *File) noteEndLocked(r Row, end int) {
 // rowEnd is the end of row i within f.content. Callers hold f.mu, or are
 // the indexer, the only goroutine that writes longEnds.
 func (f *File) rowEnd(i int) int64 {
-	r := f.rows[i]
+	r := f.rows.at(i)
 	if r.long() {
 		return f.longEnds[r.Offset()]
 	}
@@ -690,7 +661,7 @@ func (f *File) span(i int) ([]byte, bool) {
 	if !f.readable(end) {
 		return nil, false
 	}
-	return f.content[f.rows[i].Offset():end], true
+	return f.content[f.rows.at(i).Offset():end], true
 }
 
 // RowCount returns the number of rows discovered so far. It grows until
@@ -698,7 +669,7 @@ func (f *File) span(i int) ([]byte, bool) {
 func (f *File) RowCount() int {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
-	return len(f.rows)
+	return f.rows.len()
 }
 
 // Indexed reports whether the entire file has been scanned.
@@ -716,8 +687,8 @@ func (f *File) Row(i int) (fields []string, err error) {
 	if f.closed {
 		return nil, errors.New("file is closed")
 	}
-	if i < 0 || i >= len(f.rows) {
-		return nil, fmt.Errorf("row %d out of range (have %d)", i, len(f.rows))
+	if i < 0 || i >= f.rows.len() {
+		return nil, fmt.Errorf("row %d out of range (have %d)", i, f.rows.len())
 	}
 	span, ok := f.span(i)
 	if !ok {
@@ -733,7 +704,7 @@ func (f *File) Row(i int) (fields []string, err error) {
 func (f *File) FieldAt(i, col int) (value string, ok bool) {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
-	if f.closed || i < 0 || i >= len(f.rows) {
+	if f.closed || i < 0 || i >= f.rows.len() {
 		return "", false
 	}
 	span, ok := f.span(i)
@@ -794,10 +765,10 @@ func (f *File) RawRow(i int) (raw, terminator []byte, ok bool) {
 func (f *File) rawRow(i int, last *sjisCheckpoint) (raw, terminator []byte, ok bool) {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
-	if f.closed || i < 0 || i >= len(f.rows) {
+	if f.closed || i < 0 || i >= f.rows.len() {
 		return nil, nil, false
 	}
-	start, end := f.rows[i].Offset(), f.rowEnd(i)
+	start, end := f.rows.at(i).Offset(), f.rowEnd(i)
 	// The byte after the row, read for its terminator, must be there too.
 	if !f.readable(min(end+1, int64(len(f.content)))) {
 		return nil, nil, false
@@ -912,7 +883,7 @@ func (f *File) firstNotUTF8Row() int {
 			return
 		}
 		if at := f.contentNotUTF8(); at >= 0 {
-			f.notUTF8Row = max(0, sort.Search(len(f.rows), func(i int) bool { return f.rows[i].Offset() > int64(at) })-1)
+			f.notUTF8Row = max(0, sort.Search(f.rows.len(), func(i int) bool { return f.rows.at(i).Offset() > int64(at) })-1)
 		}
 	})
 	return f.notUTF8Row
@@ -978,7 +949,7 @@ func delimiterAt(b []byte, delimiters [][]byte) int {
 func (f *File) RawContains(i int, substr []byte) (found bool) {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
-	if f.closed || i < 0 || i >= len(f.rows) {
+	if f.closed || i < 0 || i >= f.rows.len() {
 		return false
 	}
 	span, ok := f.span(i)
@@ -1036,7 +1007,7 @@ func rawContains(span, substr []byte) bool {
 func (f *File) FieldsFunc(i int, yield func(col int, value []byte) bool) (ok bool) {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
-	if f.closed || i < 0 || i >= len(f.rows) {
+	if f.closed || i < 0 || i >= f.rows.len() {
 		return false
 	}
 	span, ok := f.span(i)
