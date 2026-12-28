@@ -957,22 +957,24 @@ func delimiterAt(b []byte, delimiters [][]byte) int {
 	return 0
 }
 
-// RawContains reports whether row i's raw, undecoded bytes contain substr,
-// without paying for a CSV decode at all — no allocation, no quote-aware
-// state machine, just a substring search directly against the mmap'd
-// bytes. It exists as a cheap pre-filter for a text search that (unlike a
+// RawContains reports whether row i's raw, undecoded bytes can hold a field
+// that contains substr, without paying for a CSV decode at all — no
+// allocation, no quote-aware state machine, just a substring search
+// directly against the mmap'd bytes. It exists as a cheap pre-filter for a text search that (unlike a
 // sort key, which lives in one known column) can match any column: without
 // it, finding one rare match means fully decoding every row along the way
 // with Row, and a real CSV in the wild can have single rows hundreds of KB
 // long, making that decode the dominant cost of the scan rather than the
 // search itself.
 //
-// A row whose raw bytes contain substr isn't quite guaranteed to have a
-// field that, once quote-unescaped, also contains it (substr could
-// straddle a field boundary, or the query itself could contain a quote or
-// comma) — callers must still confirm with a real decode (Row) before
-// treating this as a match. It only ever produces false positives, never
-// false negatives, so no genuine match is ever skipped.
+// A true isn't quite guaranteed to mean a field that, once decoded,
+// contains substr (substr could straddle a field boundary, or its pieces
+// could be apart from each other, see rawContains) — callers must still
+// confirm with a real decode (Row) before treating this as a match. It
+// only ever produces false positives, never false negatives, so no
+// genuine match is ever skipped: a quote or a line break in substr, which
+// the file can spell as "" or CRLF, is where it is cut into pieces,
+// looked for one after the other.
 func (f *File) RawContains(i int, substr []byte) (found bool) {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
@@ -984,7 +986,37 @@ func (f *File) RawContains(i int, substr []byte) (found bool) {
 		return false
 	}
 	defer endGuard(f, guard(), &found, false)
-	return bytes.Contains(span, substr)
+	return rawContains(span, substr)
+}
+
+// rawContains is RawContains of a record's bytes, span: whether span holds
+// the pieces of substr that decoding a field leaves as they are, one after
+// the other, so that a query of many pieces reads span once. Decoding
+// drops only the second of two quotes and the CR before an LF inside a
+// field (see decodeQuotedFieldBytes), so substr is cut after each quote
+// and at each LF. A field is never longer than its bytes in the file.
+func rawContains(span, substr []byte) bool {
+	if len(substr) > len(span) {
+		return false
+	}
+	start := 0
+	for i, c := range substr {
+		end := i
+		switch c {
+		case '"':
+			end++
+		case '\n':
+		default:
+			continue
+		}
+		at := bytes.Index(span, substr[start:end])
+		if at < 0 {
+			return false
+		}
+		span = span[at+end-start:]
+		start = i + 1
+	}
+	return bytes.Contains(span, substr[start:])
 }
 
 // FieldsFunc calls yield with the zero-copy bytes of every field of row i,
