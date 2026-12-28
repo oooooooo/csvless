@@ -94,6 +94,30 @@ func TestFile_CutWithinAPageKeepsWholeRows(t *testing.T) {
 	}
 }
 
+// TestFile_CutAtAPageEndKeepsTheRowBefore cuts a file at the end of a page
+// that is also the end of a row: only the row's line ending is gone, and
+// looking for it faults.
+func TestFile_CutAtAPageEndKeepsTheRowBefore(t *testing.T) {
+	page := os.Getpagesize()
+	for name, bom := range map[string]string{"no BOM": "", "BOM": "\ufeff"} {
+		t.Run(name, func(t *testing.T) {
+			row := strings.Repeat("x", page-len(bom))
+			f := cutFile(t, bom+row+"\ny\n", Options{Delimiter: ','}, int64(page))
+			for range 2 {
+				if fields, err := f.Row(0); err != nil || fields[0] != row {
+					t.Fatalf("row 0: %d fields, %v", len(fields), err)
+				}
+			}
+			if !foundCut(f) {
+				t.Error("the cut was not found")
+			}
+			if _, err := f.Row(1); !errors.Is(err, ErrCutShort) {
+				t.Errorf("row 1: %v, want ErrCutShort", err)
+			}
+		})
+	}
+}
+
 // TestFile_NULIsNotACut reads files that hold NUL bytes of their own, or
 // that are read from memory, where the file's length says nothing.
 func TestFile_NULIsNotACut(t *testing.T) {

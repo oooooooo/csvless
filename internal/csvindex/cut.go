@@ -73,6 +73,9 @@ func (f *File) readable(end int64) bool {
 	return l == 0 || end < l
 }
 
+// minPageSize divides the size of a page on every system.
+const minPageSize = 4096
+
 // findCut marks f cut short if the file now ends before the line ending of
 // the row that ends at end, or before the last byte of a last row that has
 // none. The rest of a cut file's last page reads as zeros rather than
@@ -85,7 +88,10 @@ func (f *File) findCut(end int64) {
 		return
 	}
 	at := min(end, int64(len(f.content))-1)
-	if f.content[at] != 0 {
+	// The first byte of a page may be gone with all of the row before it
+	// still there. Reading it would fault, and fail the row's read.
+	startsPage := (at+int64(len(f.data)-len(f.content)))%minPageSize == 0
+	if !startsPage && f.content[at] != 0 {
 		return
 	}
 	if size, err := f.contentSize(); err == nil && size <= at {
