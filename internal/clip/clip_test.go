@@ -99,8 +99,14 @@ func TestACopyThatFailsKillsTheHelpersChild(t *testing.T) {
 func TestACopyWhoseChildHoldsStdinIsGivenUpOn(t *testing.T) {
 	dir := t.TempDir()
 	useHelper(t, "exec 3<&0; sleep 30 <&3 & echo $! > "+dir+"/child; exit 0", "")
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-	defer cancel()
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		for readPidOK(filepath.Join(dir, "child")) == 0 {
+			time.Sleep(10 * time.Millisecond)
+		}
+		time.Sleep(100 * time.Millisecond) // for the helper to return
+		cancel()
+	}()
 	if err := Write(ctx, strings.Repeat("x", 1<<20)); err == nil {
 		t.Error("Write: no error")
 	}
@@ -143,7 +149,8 @@ func TestAHelperThatHangsIsGivenUpOnAndKilled(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			useHelper(t, script, script)
-			ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+			// Long enough for the helper to write both pids first.
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
 			start := time.Now()
 			err := tc.call(ctx)
@@ -191,7 +198,7 @@ func TestCancelKillsTheHelper(t *testing.T) {
 // written, which is a copy that failed.
 func TestAHelperLeftRunningKeepsTheCopy(t *testing.T) {
 	dir := t.TempDir()
-	useHelper(t, "cat > /dev/null; (sleep 2 < /dev/null > /dev/null 2>&1 & echo $! > "+dir+"/child)", "")
+	useHelper(t, "cat > /dev/null; (sleep 30 < /dev/null > /dev/null 2>&1 & echo $! > "+dir+"/child)", "")
 	if err := Write(context.Background(), "x"); err != nil {
 		t.Fatal(err)
 	}

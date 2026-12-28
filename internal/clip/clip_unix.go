@@ -150,8 +150,8 @@ func run(ctx context.Context, argv []string, stdin *strings.Reader) ([]byte, err
 	}
 	timedOut := ctx.Err()
 	// os/exec drops a write's EPIPE when the helper exits 0. What is left
-	// unwritten shows it, but only for text past what the pipe holds
-	// (64KiB on Linux): text that fits is written whether read or not.
+	// unwritten shows it, but text the pipe took (64KiB on Linux) before
+	// the helper exited counts as written, whether it was read or not.
 	short := stdin != nil && stdin.Len() > 0
 	if cmd.Process != nil && (output || err != nil || timedOut != nil || short) {
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
