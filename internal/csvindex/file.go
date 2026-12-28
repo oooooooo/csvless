@@ -654,10 +654,13 @@ func (f *File) rowEnd(i int) int64 {
 }
 
 // span is row i's bytes within f.content, and false if the file was cut
-// short before its end (see readable). Callers hold f.mu and read the
-// bytes under guard.
+// short before its end (see readable and findCut). Callers hold f.mu, and
+// call it and read the bytes under guard.
 func (f *File) span(i int) ([]byte, bool) {
 	end := f.rowEnd(i)
+	if f.readable(end) {
+		f.findCut(end)
+	}
 	if !f.readable(end) {
 		return nil, false
 	}
@@ -690,11 +693,11 @@ func (f *File) Row(i int) (fields []string, err error) {
 	if i < 0 || i >= f.rows.len() {
 		return nil, fmt.Errorf("row %d out of range (have %d)", i, f.rows.len())
 	}
+	defer endGuard(f, guard(), &err, ErrCutShort)
 	span, ok := f.span(i)
 	if !ok {
 		return nil, ErrCutShort
 	}
-	defer endGuard(f, guard(), &err, ErrCutShort)
 	return fieldsOf(span, f.delimiter)
 }
 
@@ -707,11 +710,11 @@ func (f *File) FieldAt(i, col int) (value string, ok bool) {
 	if f.closed || i < 0 || i >= f.rows.len() {
 		return "", false
 	}
+	defer endGuard(f, guard(), &ok, false)
 	span, ok := f.span(i)
 	if !ok {
 		return "", false
 	}
-	defer endGuard(f, guard(), &ok, false)
 	b, ok := fieldBytesOf(span, col, delimiterBytes(f.delimiter))
 	return string(b), ok
 }
@@ -806,6 +809,12 @@ func (f *File) rawRow(i int, last *sjisCheckpoint) (raw, terminator []byte, ok b
 		terminator = crlf
 	default: // f.content[end] == '\n'
 		terminator = lf
+	}
+	// Looked for after the copy: a save must not write the zeros of a cut
+	// made during it.
+	f.findCut(end)
+	if !f.readable(min(end+1, int64(len(f.content)))) {
+		return nil, nil, false
 	}
 	return raw, terminator, true
 }
@@ -952,11 +961,11 @@ func (f *File) RawContains(i int, substr []byte) (found bool) {
 	if f.closed || i < 0 || i >= f.rows.len() {
 		return false
 	}
+	defer endGuard(f, guard(), &found, false)
 	span, ok := f.span(i)
 	if !ok {
 		return false
 	}
-	defer endGuard(f, guard(), &found, false)
 	return rawContains(span, substr)
 }
 
@@ -1010,11 +1019,11 @@ func (f *File) FieldsFunc(i int, yield func(col int, value []byte) bool) (ok boo
 	if f.closed || i < 0 || i >= f.rows.len() {
 		return false
 	}
+	defer endGuard(f, guard(), &ok, false)
 	span, ok := f.span(i)
 	if !ok {
 		return false
 	}
-	defer endGuard(f, guard(), &ok, false)
 	fieldsFuncOf(span, delimiterBytes(f.delimiter), yield)
 	return true
 }
