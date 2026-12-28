@@ -212,30 +212,29 @@ func dropResults(data []byte, sf *sharedFormulas, formulas map[gridCell]string) 
 	}
 }
 
-// missingResults are the cells of sheet index i that hold a formula but no
-// result, which excelize doesn't tell from an empty text. That one is an
+// lacksResults reports whether any cell of sheet index i holds a formula but
+// no result, which excelize doesn't tell from an empty text. That one is an
 // empty <v> in a cell of type str. Without the type, as openpyxl and
 // XlsxWriter write it, or without a <v>, as excelize does, there is no
 // result.
-func (wb *Workbook) missingResults(i int) (map[gridCell]bool, error) {
+func (wb *Workbook) lacksResults(i int) (bool, error) {
 	data, _, err := wb.sheetXML(i, "<f", ":f")
 	if err != nil || data == nil {
-		return nil, err
+		return false, err
 	}
-	missing := map[gridCell]bool{}
 	var hasFormula, hasResult, isText bool
 	s := newSheetScanner(data)
 	for {
 		tok, err := s.next()
 		if err == io.EOF {
-			return missing, nil
+			return false, nil
 		}
 		if err != nil {
-			return nil, err
+			return false, err
 		}
 		if _, ok := tok.(xml.EndElement); ok {
 			if s.place == cellPlace && hasFormula && !hasResult {
-				missing[s.at] = true
+				return true, nil
 			}
 			continue
 		}
@@ -258,7 +257,7 @@ func (wb *Workbook) missingResults(i int) (map[gridCell]bool, error) {
 			err = s.skip()
 		}
 		if err != nil {
-			return nil, err
+			return false, err
 		}
 	}
 }

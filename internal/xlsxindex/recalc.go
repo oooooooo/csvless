@@ -102,6 +102,17 @@ func (b *formulaBook) plan(edits map[bookPlace]string) *recalc {
 	return rc
 }
 
+// planMissing plans the formulas the file holds no result of. Those that
+// read one keep theirs.
+func (b *formulaBook) planMissing() *recalc {
+	rc := &recalc{book: b, nodes: make([]recalcFormula, len(b.formulas))}
+	for i, f := range b.formulas {
+		rc.nodes[i] = recalcFormula{bookFormula: f, dirty: f.missing}
+	}
+	rc.sort()
+	return rc
+}
+
 // toCalculate says formula n has no result to read: it is dirty, or the
 // file holds none.
 func (n *recalcFormula) toCalculate() bool { return !n.gone && (n.dirty || !n.stored) }
@@ -663,7 +674,7 @@ func (rc *recalc) calculate(calc func(sheet int, at gridCell) (string, error), s
 			// Excel gives 0 for an empty cell, and FALSE where IF has
 			// nothing to give.
 			v == "" && !n.reads.emptyText && (!rc.readsKind(n.reads.ranges, emptyText) || rc.readsKind(n.reads.ranges, blankCell)),
-			v == "" && rc.readsKind(untested(&n.reads, n.reads.passed), blankCell):
+			v == "" && rc.passesBlank(&n.reads):
 			withhold(i)
 			continue
 		case err != nil || strings.HasPrefix(v, "#") && errorLen(v) == len(v): // it may pass on one it reads
@@ -700,21 +711,35 @@ func others(r *formulaReads, which []int) []int {
 	return out
 }
 
-// untested are those of r's ranges, by number, that it doesn't test for
-// being empty.
+// untested are those of r's ranges, by number, that may be read when empty.
 func untested(r *formulaReads, which []int) []sheetRange {
 	var ranges []sheetRange
 	for _, i := range which {
-		if !slices.ContainsFunc(r.tested, func(j int) bool { return r.ranges[j] == r.ranges[i] }) {
+		if !slices.Contains(r.tested, i) {
 			ranges = append(ranges, r.ranges[i])
 		}
 	}
 	return ranges
 }
 
+// passesBlank reports whether r may give an empty cell as it is.
+func (rc *recalc) passesBlank(r *formulaReads) bool {
+	for _, p := range r.passed {
+		if rc.readsKind([]sheetRange{p.sheetRange}, blankCell) && !rc.readsKind(p.filled, blankCell) && !rc.readsKind(p.filled, emptyText) {
+			return true
+		}
+	}
+	return false
+}
+
 // keyFails reports whether r looks for something excelize doesn't find as
 // Excel does.
 func (rc *recalc) keyFails(r *formulaReads) bool {
+	for _, i := range r.keys {
+		if rc.readsKind(r.ranges[i:i+1], booleanCell) {
+			return true
+		}
+	}
 	keys := untested(r, r.keys)
 	if rc.readsKind(keys, blankCell) || rc.readsKind(keys, emptyText) {
 		return true
@@ -811,6 +836,9 @@ func (rc *recalc) kindAt(place bookPlace) cellKind {
 	}
 	node := rc.formulaAt(place)
 	if v, ok := rc.results[node]; ok {
+		if v == "TRUE" || v == "FALSE" {
+			return booleanCell
+		}
 		n := &rc.nodes[node]
 		if kind := kindOfText(v); kind != numericText || n.reads.givesText || n.readsNumericText {
 			return kind

@@ -270,6 +270,12 @@ func TestPreviewer_CalculatesWhatEditsReach(t *testing.T) {
 			want:  map[string]string{"B1": "=ROUND(1/(SEARCH(\")\",\"COLUMN()\")-8),2)+A1"},
 		},
 		{
+			name:  "looking for TRUE or FALSE, which excelize takes for 1 and 0",
+			cells: []string{"A1: 1", "A2: 0", "B2: 9", "C1: =A1>0 -> TRUE", "D1: =VLOOKUP(C1,A2:B2,2,FALSE) -> #N/A", "E1: =MATCH(C1,A2:A2,0) -> #N/A"},
+			edits: map[string]string{"A1": "0"},
+			want:  map[string]string{"C1": "FALSE", "D1": "=VLOOKUP(C1,A2:B2,2,FALSE)", "E1": "=MATCH(C1,A2:A2,0)"},
+		},
+		{
 			name:  "looking along a row",
 			cells: []string{"A1: 1", "A2: 10", "B2: 20", "C1: 1", "D1: =HLOOKUP(C1,A1:B2,2,FALSE) -> 10", "E1: =HLOOKUP(C1,A2:B2,1,FALSE) -> #N/A"},
 			setup: func(t *testing.T, xf *excelize.File) { set(t, xf, "B1", "5") },
