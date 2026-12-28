@@ -67,9 +67,12 @@ func Fields(data []byte, row Row, delimiter rune) ([]string, error) {
 }
 
 // fieldsOf is Fields of a record's bytes, span: what encoding/csv decodes,
-// or for a record it refuses, shownFields and ErrMalformed.
+// or for a record it refuses, shownFields and ErrMalformed. encoding/csv
+// gets span with its last CR, which it drops itself: given
+// withoutLastCR(span), it would drop another one.
 func fieldsOf(span []byte, delimiter rune) ([]string, error) {
-	if len(span) == 0 {
+	shown := withoutLastCR(span)
+	if len(shown) == 0 {
 		return []string{}, nil
 	}
 
@@ -82,10 +85,21 @@ func fieldsOf(span []byte, delimiter rune) ([]string, error) {
 	record, err := r.Read()
 	fieldsReaderPool.Put(fr)
 	if parseErr := (*csv.ParseError)(nil); errors.As(err, &parseErr) {
-		fields, cols := shownFields(span, delimiter)
+		fields, cols := shownFields(shown, delimiter)
 		return fields, &MalformedError{Cols: cols, err: err}
 	}
 	return record, err
+}
+
+// withoutLastCR is span, a record's bytes, without the CR it ends in, if
+// any: the last row of a file with no final LF, or a row ending in CR CR
+// LF. encoding/csv drops that one CR, so the grid doesn't show it, and
+// everything else that reads a row's fields must not see it either.
+func withoutLastCR(span []byte) []byte {
+	if n := len(span); n > 0 && span[n-1] == '\r' {
+		return span[:n-1]
+	}
+	return span
 }
 
 // shownFields is the fields of span, a record that isn't valid CSV, as
@@ -181,6 +195,7 @@ func FieldBytes(data []byte, row Row, col int, delimiter rune) (value []byte, ok
 // fieldBytesOf is FieldBytes of a record's bytes, span, with delimiter
 // as its bytes in span's encoding (delimiterBytes).
 func fieldBytesOf(span []byte, col int, delimiter []byte) (value []byte, ok bool) {
+	span = withoutLastCR(span)
 	if col < 0 || len(span) == 0 {
 		return nil, false
 	}
@@ -223,6 +238,7 @@ func FieldsFunc(data []byte, row Row, delimiter rune, yield func(col int, value 
 // fieldsFuncOf is FieldsFunc of a record's bytes, span, with delimiter
 // as its bytes in span's encoding (delimiterBytes).
 func fieldsFuncOf(span []byte, delimiter []byte, yield func(col int, value []byte) bool) {
+	span = withoutLastCR(span)
 	if len(span) == 0 {
 		return
 	}

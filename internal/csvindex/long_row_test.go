@@ -18,24 +18,23 @@ func TestFile_RowsLongerThanThePackedLength(t *testing.T) {
 		name    string
 		content string
 		row     int
-		want    []string // the row's cells, as FieldAt and FieldsFunc give them
-		wantRow []string // the row's cells as Row gives them, if not want
+		want    []string // the row's cells
 		raw     string   // RawRow's raw bytes
 		term    string   // RawRow's terminator
 		rows    int
 	}{
-		{"one under the limit", "h\n" + cell(int(maxRowLength)-1) + "\nb\n", 1, []string{cell(int(maxRowLength) - 1)}, nil, cell(int(maxRowLength) - 1), "\n", 3},
-		{"at the limit", "h\n" + cell(int(maxRowLength)) + "\nb\n", 1, []string{cell(int(maxRowLength))}, nil, cell(int(maxRowLength)), "\n", 3},
-		{"one past the limit", "h\n" + cell(int(maxRowLength)+1) + "\nb\n", 1, []string{cell(int(maxRowLength) + 1)}, nil, cell(int(maxRowLength) + 1), "\n", 3},
-		{"CRLF", "h\r\n" + cell(1<<25) + "\r\nb\r\n", 1, []string{cell(1 << 25)}, nil, cell(1 << 25), "\r\n", 3},
-		{"two cells", "h,i\n7," + cell(1<<24) + "\nb,c\n", 1, []string{"7", cell(1 << 24)}, nil, "7," + cell(1<<24), "\n", 3},
-		{"last, with a line ending", "h\n" + cell(1<<24) + "\n", 1, []string{cell(1 << 24)}, nil, cell(1 << 24), "\n", 2},
-		{"last, with no line ending", "h\n" + cell(1<<24), 1, []string{cell(1 << 24)}, nil, cell(1 << 24), "", 2},
-		// A bare CR at the very end is the record's, not a line ending;
-		// Row (encoding/csv) drops it, as for a short row.
-		{"last, ending in a bare CR", "h\n" + cell(1<<24) + "\r", 1, []string{cell(1<<24) + "\r"}, []string{cell(1 << 24)}, cell(1<<24) + "\r", "", 2},
+		{"one under the limit", "h\n" + cell(int(maxRowLength)-1) + "\nb\n", 1, []string{cell(int(maxRowLength) - 1)}, cell(int(maxRowLength) - 1), "\n", 3},
+		{"at the limit", "h\n" + cell(int(maxRowLength)) + "\nb\n", 1, []string{cell(int(maxRowLength))}, cell(int(maxRowLength)), "\n", 3},
+		{"one past the limit", "h\n" + cell(int(maxRowLength)+1) + "\nb\n", 1, []string{cell(int(maxRowLength) + 1)}, cell(int(maxRowLength) + 1), "\n", 3},
+		{"CRLF", "h\r\n" + cell(1<<25) + "\r\nb\r\n", 1, []string{cell(1 << 25)}, cell(1 << 25), "\r\n", 3},
+		{"two cells", "h,i\n7," + cell(1<<24) + "\nb,c\n", 1, []string{"7", cell(1 << 24)}, "7," + cell(1<<24), "\n", 3},
+		{"last, with a line ending", "h\n" + cell(1<<24) + "\n", 1, []string{cell(1 << 24)}, cell(1 << 24), "\n", 2},
+		{"last, with no line ending", "h\n" + cell(1<<24), 1, []string{cell(1 << 24)}, cell(1 << 24), "", 2},
+		// A bare CR at the very end is the record's, not a line ending,
+		// but no cell shows it, as for a short row.
+		{"last, ending in a bare CR", "h\n" + cell(1<<24) + "\r", 1, []string{cell(1 << 24)}, cell(1<<24) + "\r", "", 2},
 		// The quoted CRLF reads as LF, as encoding/csv reads it.
-		{"quoted across lines", "h\n" + quoted + "\nb\n", 1, []string{strings.Repeat("x", 1<<24) + "\"\n\nEND"}, nil, quoted, "\n", 3},
+		{"quoted across lines", "h\n" + quoted + "\nb\n", 1, []string{strings.Repeat("x", 1<<24) + "\"\n\nEND"}, quoted, "\n", 3},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -48,17 +47,13 @@ func TestFile_RowsLongerThanThePackedLength(t *testing.T) {
 			if n := f.RowCount(); n != tc.rows {
 				t.Fatalf("%d rows, want %d", n, tc.rows)
 			}
-			wantRow := tc.wantRow
-			if wantRow == nil {
-				wantRow = tc.want
-			}
 			got, err := f.Row(tc.row)
-			if err != nil || len(got) != len(wantRow) {
-				t.Fatalf("Row = %d cells, %v; want %d", len(got), err, len(wantRow))
+			if err != nil || len(got) != len(tc.want) {
+				t.Fatalf("Row = %d cells, %v; want %d", len(got), err, len(tc.want))
 			}
 			for i := range got {
-				if got[i] != wantRow[i] {
-					t.Errorf("Row cell %d is %d bytes, want %d", i, len(got[i]), len(wantRow[i]))
+				if got[i] != tc.want[i] {
+					t.Errorf("Row cell %d is %d bytes, want %d", i, len(got[i]), len(tc.want[i]))
 				}
 				if v, ok := f.FieldAt(tc.row, i); !ok || v != tc.want[i] {
 					t.Errorf("FieldAt(%d) is %d bytes, %v; want %d", i, len(v), ok, len(tc.want[i]))
