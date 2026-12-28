@@ -186,10 +186,12 @@ func TestCancelKillsTheHelper(t *testing.T) {
 
 // TestAHelperLeftRunningKeepsTheCopy: a helper such as xclip or wl-copy
 // forks a child that holds the selection and returns; that child must
-// outlive the call, or the copy is lost.
+// outlive the call, or the copy is lost. The helper takes the text first,
+// as they do: one that returns without it can be gone before the text is
+// written, which is a copy that failed.
 func TestAHelperLeftRunningKeepsTheCopy(t *testing.T) {
 	dir := t.TempDir()
-	useHelper(t, "(sleep 2 < /dev/null > /dev/null 2>&1 & echo $! > "+dir+"/child)", "")
+	useHelper(t, "cat > /dev/null; (sleep 2 < /dev/null > /dev/null 2>&1 & echo $! > "+dir+"/child)", "")
 	if err := Write(context.Background(), "x"); err != nil {
 		t.Fatal(err)
 	}
