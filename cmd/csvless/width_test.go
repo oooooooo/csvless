@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"fmt"
+	"io"
 	"strings"
 	"sync"
 	"testing"
@@ -71,10 +73,21 @@ func screenRow(t *testing.T, out string, row int) string {
 	return screenRows(out, row+1, 20)[row]
 }
 
+// onTestTerminal has a program write to out for a terminal of width by
+// height cells that no key comes from. Its TERM has none of the shortcuts
+// the renderer takes on terminals it knows, such as repeating a character,
+// so what it writes is what screenRows can replay, wherever the tests run.
+func onTestTerminal(out io.Writer, width, height int) []tea.ProgramOption {
+	return []tea.ProgramOption{
+		tea.WithOutput(out), tea.WithInput(nil), tea.WithWindowSize(width, height),
+		tea.WithEnvironment([]string{"TERM=vt100"}),
+	}
+}
+
 // waitScreen waits until the screen of p, 80 cells by 10, shows all of
 // texts. The program redraws only what changed, down to a few cells of a
 // line, so its output is replayed onto a screen first: a text that is
-// partly there already is never in the output whole. out is where p
+// partly there already may not be in the output whole. out is where p
 // writes, and done gets what its Run returns.
 func waitScreen(t *testing.T, p *tea.Program, out *syncBuffer, done <-chan error, texts ...string) {
 	t.Helper()
@@ -152,6 +165,12 @@ func screenRows(out string, rows, cols int) []string {
 						delete(grid, k)
 					}
 				}
+			case 'm': // colors
+			default:
+				// A mode or a query ("\x1b[?25l") moves and draws nothing.
+				if ansi.Cmd(p.Command()).Prefix() == 0 {
+					panic(fmt.Sprintf("screenRows can't replay %q", seq))
+				}
 			}
 		case width > 0 || len(seq) > 0 && seq[0] >= 0x20 && seq[0] != 0x7f && !strings.HasPrefix(seq, "\x1b"):
 			w := displaywidth.Options{EastAsianWidth: layout.AmbiguousWide()}.String(seq)
@@ -204,7 +223,7 @@ func checkProbeRow(t *testing.T, prefix string) {
 	t.Helper()
 	var out syncBuffer
 	p := newProgram(&widthProbe{prefix: prefix},
-		tea.WithOutput(&out), tea.WithInput(nil), tea.WithWindowSize(20, 3))
+		onTestTerminal(&out, 20, 3)...)
 	go func() {
 		// A change made before the first frame is drawn is not a diff.
 		deadline := time.Now().Add(5 * time.Second)

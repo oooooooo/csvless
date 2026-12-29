@@ -48,7 +48,7 @@ func TestProgram_ShowsAFileOfBlankLines(t *testing.T) {
 
 			var out syncBuffer
 			p := newProgram(tui.New(path, path, file, true, false, noHeader, false),
-				tea.WithOutput(&out), tea.WithInput(nil), tea.WithWindowSize(80, 10))
+				onTestTerminal(&out, 80, 10)...)
 			done := make(chan error, 1)
 			go func() {
 				_, err := p.Run()
