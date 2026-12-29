@@ -115,7 +115,7 @@ csvless の画面最終行(フッター、`footerRows = 1`。保存の確認を�
 | 経路 | いつ | 実装 |
 | --- | --- | --- |
 | **通常フッター** | 下記以外すべて(起動時、ソート中、フィルタ確定後など) | `renderFooter` → `footerSegments()` でセグメント列を組み立て、`fitFooter` が幅に収まるよう優先度の低い順に間引く(ファイル名だけは消す前に縮める)。`parse error` と `statusMsg` の色付けは `fitFooter` の後に `strings.Replace` で後付けする |
-| **プロンプト乗っ取り** | `modeSearch`(`/`・`?`)・`modeFilter`(`&`)・`modeSavePrompt`(保存先入力) | `m.input.View()` を生のまま書き込むだけ。`fitFooter` の幅管理・優先度ドロップは一切通らない。`&` のときは `filterPromptHint`、`/`・`?` のときは `searchPromptHint` を書き足す |
+| **プロンプト乗っ取り** | `modeSearch`(`/`・`?`)・`modeFilter`(`&`)・`modeSavePrompt`(保存先入力) | `promptWindow` が幅に入る分だけを書く(長い入力は左へずらす)。貼り付けの失敗は `withPromptError` が横に出し、入らなければ行全体に出す。`fitFooter` の幅管理・優先度ドロップは一切通らない。`&` のときは `filterPromptHint`、`/`・`?` のときは `searchPromptHint` を書き足す |
 | **保存の確認(2 行)** | `modeConfirmConflict`(`w` で changed on disk / read-only / hard-linked)・`modeConfirmOverwrite`(保存プロンプトの上書き確認) | `questionFooter` が「理由: パス」の行とキーの行の 2 行を書く(`footerLines` が 2 になり、グリッドが 1 行減る)。パスは `questionShown`(シンボリックリンクならリンク先付き)で、長すぎれば先頭を「…」で省いてファイル名を残す。以前は 1 行で、キーの説明が先にあったため幅 80 でパスが見えなかった(#78)。カーソルの行は `View` が描画時にだけ 1 行ずらして画面に残す(`viewportTop` は 1 行のフッターの行数 `gridRows` で保つので、確認を閉じるとグリッドは元に戻る)。キーの行に長い言い方が入らない幅では、同じキーの短い言い方(`o: overwrite, c: copy, other: cancel` など)にする。グリッドが 1 行しか取れない低い画面では、従来どおり 1 行に「理由: パス — キー」を収める(キーは短い言い方で先に確保する)。どちらの形でも、パスは先頭から省き、理由はファイル名が欠ける前に省く(`reasonAndFile`) |
 | **終了確認** | `modeConfirmQuit` | `quitQuestion` が 1 行で書く。幅に入るいちばん長い言い方を選び、狭くなるにつれてキーの説明を短くし、件数、`quit?` の順に省く(5.5節)。以前は `fitFooter` が末尾で切っていて、幅 76 未満でキーの説明が消えた(#8) |
 | **`S` 集計結果の truncate + ヒント乗っ取り** | `m.sumCol >= 0` | `renderFooter` が `fitFooter`/`footerSegments` を一切呼ばず、`truncateWithHint(sumFooterLine(m.sumResult), helpMoreHint, width)` を返す(その後 `helpMoreHint` だけ `hintStyle` で faint にする)。`hint` 分の幅を確保してから残りで `content` を `layout.Truncate` するので、狭い端末でも `helpMoreHint`(`"H for more"`)は必ず残る |
@@ -315,7 +315,7 @@ drop ループに実際の候補として渡すことで、他のどのセグメ
    使わず、`quitQuestion` が幅に合わせて言い方を選ぶ(#8)
 4. **プロンプト乗っ取り経路は `fitFooter` の幅管理を一切受けない**: 通常フッターは
    `fitFooter` の優先度ドロップ・右寄せピンの恩恵を受けるが、プロンプト自体
-   (`m.input.View()`)は完全に別ロジック(`textinput` 任せ)。長大な入力に対する挙動が経路によって
+   (`promptWindow`)は完全に別ロジック。長大な入力に対する挙動が経路によって
    異なる、という非対称そのものは把握しておく価値がある(変更提案はしない)
 5. ~~**シート名(通常表示時)だけ幅の束縛が無い**~~ **実装済み**: シート名をファイル名に
    `file:Sheet` として統合し、`footerNameWidth` の前方省略でまとめて束縛するようにした
