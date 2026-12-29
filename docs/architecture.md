@@ -1216,8 +1216,12 @@
     閉じて一時ファイルを消すために待つ
   - コピーのヘルパーは別セッション(`setsid`)で動くので端末のハングアップは届かないが、`Close` が
     kill する(コピーが済んで残った wl-copy などの子は対象外)。以前の `clip.KillRunning` は不要になった
-  - 入力欄(`/`・`&`・保存先)の Ctrl+V は Bubbles の textinput が `atotto/clipboard` で読む。時間切れは
-    無いが、裏の Cmd で走るので画面は止まらない(#21)
+- 入力欄(`/`・`&`・保存先)の Ctrl+V も `p` と同じ `readClipboard` で読む(`internal/tui/prompt.go`、#21)。待つので、
+  続けて打ったキーは貼った文字の後に入る。失敗の理由は、次のキーまで入力欄の右に出す。以前は Bubbles の textinput が
+  `atotto/clipboard` で時間切れ無しに読み、結果の `pasteMsg` を `Model.Update` が捨てていたので、何も貼れなかった。
+  端末自身の貼り付け(`tea.PasteMsg`)も同じく捨てていたのを、入力欄が開いている間だけ通すようにした。
+  コピーした行の末尾の改行(端末は CR で送ることが多い)は取り除く(textinput が改行を空白にするので、残すと検索に
+  掛からない)。双方向制御文字などは textinput が取り除かないので、描くときだけ `layout.Inert` で見える形にする
 - 保存し忘れによる編集消失を防ぐため、`overlay.Set` されてから直近の保存成功でまだ回収されていない編集がある間は `dirty` フラグが立つ
   (`internal/tui`)。`q` はこのとき即座に終了せず確認プロンプトを挟む(`modeConfirmQuit`): `y`/`Y` は保存せず終
   了、`w`/`W` は `startSaveOrPrompt` と同じ保存(必要なら保存プロンプト経由)を実行しそれが成功して初めて終了

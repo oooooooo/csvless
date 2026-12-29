@@ -2003,6 +2003,12 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
+
+	case tea.PasteMsg: // the terminal's own paste, such as Ctrl+Shift+V
+		if m.promptOpen() {
+			m.input.Err = nil
+			return m, m.pasteIntoPrompt(msg.Content)
+		}
 	}
 	return m, nil
 }
@@ -2056,6 +2062,10 @@ func (m *Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case modeExpandedCell:
 		return m.handleExpandedCellKey(msg)
+	case modeSavePrompt, modeSearch, modeFilter:
+		m.input.Err = nil // a failed paste is told until the next key
+	}
+	switch m.mode {
 	case modeSavePrompt:
 		return m.handleSavePromptKey(msg)
 	case modeSearch:
@@ -2835,9 +2845,7 @@ func (m *Model) handleSavePromptKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.requestSave(path, m.questionPermit, m.takeQuitAfterSave())
 	}
-	var cmd tea.Cmd
-	m.input, cmd = m.input.Update(msg)
-	return m, cmd
+	return m, m.updatePrompt(msg)
 }
 
 // handleConfirmOverwriteKey answers modeConfirmOverwrite: "y" replaces
@@ -3540,9 +3548,7 @@ func (m *Model) handleSearchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.searchForward = forward
 		return m, m.startSearch(re, query, forward)
 	}
-	var cmd tea.Cmd
-	m.input, cmd = m.input.Update(msg)
-	return m, cmd
+	return m, m.updatePrompt(msg)
 }
 
 // searchAgain repeats the last confirmed query, matching less/vi's 'n'
@@ -3906,9 +3912,7 @@ func (m *Model) handleFilterKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.filtering = true
 		return m, m.startFilterScan(query, extended, re)
 	}
-	var cmd tea.Cmd
-	m.input, cmd = m.input.Update(msg)
-	return m, cmd
+	return m, m.updatePrompt(msg)
 }
 
 // filterResultMsg reports an async row-filter scan's outcome: rows is
@@ -4718,15 +4722,18 @@ func (m *Model) View() tea.View {
 	// for that many and no more. A prompt or the quit confirmation takes
 	// over the whole line, the same way less and vi surrender their one
 	// bottom line to whatever question is currently being asked.
-	promptOpen := m.mode == modeSavePrompt || m.mode == modeSearch || m.mode == modeFilter
+	promptOpen := m.promptOpen()
+	input := shownInput(m.input)
 	switch {
 	case promptOpen:
-		b.WriteString(m.input.View())
-		switch m.mode {
-		case modeFilter:
-			b.WriteString(filterPromptHint(m.input, m.filterPromptExtended, m.width))
-		case modeSearch:
-			b.WriteString(searchPromptHint(m.input, m.searchEntryForward, m.width))
+		b.WriteString(input.View())
+		switch {
+		case input.Err != nil:
+			b.WriteString(promptError(input, m.width))
+		case m.mode == modeFilter:
+			b.WriteString(filterPromptHint(input, m.filterPromptExtended, m.width))
+		case m.mode == modeSearch:
+			b.WriteString(searchPromptHint(input, m.searchEntryForward, m.width))
 		}
 	case m.mode == modeConfirmConflict:
 		reason, keys := "changed on disk", "o: overwrite with this session's version, c: save a copy, other: cancel"
@@ -4786,10 +4793,10 @@ func (m *Model) View() tea.View {
 		// needs, the same class of bug this real-cursor switch exists to
 		// fix in the first place. Recomputed here with layout.Width, the
 		// same rune-width math already relied on for the grid.
-		if c := m.input.Cursor(); c != nil {
-			value := []rune(m.input.Value())
-			pos := clamp(m.input.Position(), 0, len(value))
-			c.X = layout.Width(m.input.Prompt) + layout.Width(string(value[:pos]))
+		if c := input.Cursor(); c != nil {
+			value := []rune(input.Value())
+			pos := clamp(input.Position(), 0, len(value))
+			c.X = layout.Width(input.Prompt) + layout.Width(string(value[:pos]))
 			c.Y = 1 + m.borderLines() + visible
 			view.Cursor = c
 		}
