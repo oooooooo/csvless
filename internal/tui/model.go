@@ -499,9 +499,10 @@ type Model struct {
 	summing   bool
 	sumResult sumStats
 
-	input      textinput.Model // shared by modeSavePrompt, modeSearch, and modeFilter
-	statusMsg  string
-	statusKind statusKind // meaningful only alongside statusMsg; see setStatus
+	input       textinput.Model // shared by modeSavePrompt, modeSearch, and modeFilter
+	promptShift int             // runes of input's text left out at the left of the screen (see promptWindow)
+	statusMsg   string
+	statusKind  statusKind // meaningful only alongside statusMsg; see setStatus
 
 	// skippedRows counts the rows View just dropped because they couldn't
 	// be read: they were cut off the file (see cutNotice).
@@ -4775,9 +4776,15 @@ func (m *Model) View() tea.View {
 	// bottom line to whatever question is currently being asked.
 	promptOpen := m.promptOpen()
 	input := shownInput(m.input)
+	promptCursor := 0
+	if !promptOpen {
+		m.promptShift = 0
+	}
 	switch {
 	case promptOpen:
-		b.WriteString(input.View())
+		var line string
+		line, promptCursor, m.promptShift = promptWindow(input, m.width, m.promptShift)
+		b.WriteString(line)
 		switch {
 		case input.Err != nil:
 			b.WriteString(promptError(input, m.width))
@@ -4840,12 +4847,10 @@ func (m *Model) View() tea.View {
 		// from input.Position(), a rune *count*, not a display *width* —
 		// wrong by exactly the extra column each double-width CJK rune
 		// needs, the same class of bug this real-cursor switch exists to
-		// fix in the first place. Recomputed here with layout.Width, the
-		// same rune-width math already relied on for the grid.
+		// fix in the first place. promptWindow measures it with
+		// layout.Width, as the grid is.
 		if c := input.Cursor(); c != nil {
-			value := []rune(input.Value())
-			pos := clamp(input.Position(), 0, len(value))
-			c.X = layout.Width(input.Prompt) + layout.Width(string(value[:pos]))
+			c.X = promptCursor
 			c.Y = 1 + m.borderLines() + visible
 			view.Cursor = c
 		}
