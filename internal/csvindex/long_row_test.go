@@ -158,7 +158,7 @@ func TestFile_LongRowFoundByTheFullIndex(t *testing.T) {
 // NEC-selected codes (EE EF), which don't decode to what Windows writes
 // back, read back raw both from the recorded exceptions and from the copy
 // of the file Open keeps when there are too many. The codes decode to 12
-// MiB; the ASCII after them takes the row past the limit.
+// MiB, and ASCII follows them.
 func TestFile_LongShiftJISRowWithExceptions(t *testing.T) {
 	long := strings.Repeat("\xee\xef", 1<<22) + strings.Repeat("x", 1<<22) + "END"
 	content := "h,i\n" + long + ",2\nb,3\n"
@@ -187,5 +187,32 @@ func TestFile_LongShiftJISRowWithExceptions(t *testing.T) {
 				t.Errorf("FieldAt(1, 1) = %q, %v", v, ok)
 			}
 		})
+	}
+}
+
+// TestFile_LongRowsReadWhileIndexing reads the last row found so far, over
+// and over, in a file whose every other row is too long for a Row to hold
+// its length: its end is there as soon as the row is.
+func TestFile_LongRowsReadWhileIndexing(t *testing.T) {
+	long := strings.Repeat("x", int(maxRowLength))
+	data := []byte("h,i\n" + strings.Repeat("a,1\n"+long+",2\n", 1500))
+	f, err := OpenBytes(data, Options{Delimiter: ','})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	for done := false; !done; {
+		done = f.Indexed()
+		i := f.RowCount() - 1
+		want := [2]string{"a", "1"}
+		if i%2 == 0 {
+			want = [2]string{long, "2"}
+		}
+		if got, err := f.Row(i); err != nil || len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+			t.Fatalf("row %d: %d cells, %v", i, len(got), err)
+		}
+	}
+	if n := f.RowCount(); n != 3001 {
+		t.Errorf("%d rows, want 3001", n)
 	}
 }

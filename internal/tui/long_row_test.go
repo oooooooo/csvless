@@ -10,10 +10,8 @@ import (
 	"github.com/oooooooo/csvless/internal/csvindex"
 )
 
-// longCell is a cell that makes its row longer than 16 MiB, the most
-// bytes the row index packs into a row's length: the background indexer
-// panicked on it and left the terminal in raw mode. It ends in a token
-// past that limit, so a read of the cell cut at the limit misses it.
+// longCell is a cell that makes its row far longer than the most a
+// csvindex.Row packs (64 KiB; it was 16 MiB, and the indexer panicked).
 var longCell = strings.Repeat("x", 1<<24) + "END"
 
 // longRowFile is a file with the long row among ordinary ones: "text,id"
@@ -108,18 +106,23 @@ func TestLongRow_ReadsSearchesSortsAndSaves(t *testing.T) {
 // Shift_JIS bytes it was, after an edit to another row or to its short
 // cell.
 func TestLongRow_ShiftJIS(t *testing.T) {
+	// あ and う are 2 bytes in Shift_JIS, 3 in UTF-8.
+	t.Run("12 MiB", func(t *testing.T) { testLongRowShiftJIS(t, 1<<21) })
+	// 60 KB, 90 KB once decoded: over 64 KiB only as the index counts it.
+	t.Run("long only decoded", func(t *testing.T) { testLongRowShiftJIS(t, 10_000) })
+}
+
+func testLongRowShiftJIS(t *testing.T, n int) {
 	t.Chdir(t.TempDir())
-	// 12 MiB of Shift_JIS, 18 MiB once decoded (あ and う are 2 bytes in
-	// Shift_JIS, 3 in UTF-8): over the limit only as the index counts it.
-	sjisLong := strings.Repeat("\x82\xa0", 1<<22) + "END" + strings.Repeat("\x82\xa4", 1<<21)
+	sjisLong := strings.Repeat("\x82\xa0", 2*n) + "END" + strings.Repeat("\x82\xa4", n)
 	orig := "id,text\n3,\x82\xa0\n2," + sjisLong + "\n0,after\n"
 	writeSJIS(t, "t.csv", orig)
 	m := openWithOptions(t, "t.csv", csvindex.Options{Encoding: csvindex.EncodingShiftJIS}, false)
 	if n := m.dataRowCount(); n != 3 {
 		t.Fatalf("%d data rows, want 3", n)
 	}
-	if v, _ := m.cellValue(1, 1); !strings.HasSuffix(v, "う") || len(v) != (1<<22)*3+3+(1<<21)*3 {
-		t.Errorf("the long cell is %d bytes, want %d ending in う", len(v), (1<<22)*3+3+(1<<21)*3)
+	if v, _ := m.cellValue(1, 1); !strings.HasSuffix(v, "う") || len(v) != 9*n+3 {
+		t.Errorf("the long cell is %d bytes, want %d ending in う", len(v), 9*n+3)
 	}
 	if v, _ := m.cellValue(2, 1); v != "after" {
 		t.Errorf("the row after the long one reads %q, want \"after\"", v)
