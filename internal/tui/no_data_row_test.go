@@ -29,6 +29,7 @@ var noDataRowCases = []struct {
 	status  string
 }{
 	{name: "header alone", content: "a\n", status: noDataRowStatus},
+	{name: "empty file", content: "", status: noDataRowStatus},
 	{name: "one blank line", content: "\n", status: noDataRowStatus},
 	{name: "filter matching nothing", content: "a,b\n1,2\n", filter: "zzz", status: noMatchRowStatus},
 }

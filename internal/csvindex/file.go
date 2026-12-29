@@ -170,7 +170,7 @@ func Open(path string, opts Options) (*File, error) {
 		return nil, err
 	}
 
-	f := &File{osFile: osFile, opened: info, path: path, opts: opts, cut: make(chan struct{})}
+	f := &File{osFile: osFile, opened: info, path: path, opts: opts, delimiter: opts.Delimiter, cut: make(chan struct{})}
 
 	if info.Size() == 0 {
 		f.indexed = true
@@ -731,6 +731,9 @@ func delimiterBytes(delimiter rune) []byte {
 func (f *File) Delimiter() rune {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
+	if f.delimiter == 0 {
+		return ',' // no row yet to detect it from: as DetectDelimiter answers for no data
+	}
 	return f.delimiter
 }
 
