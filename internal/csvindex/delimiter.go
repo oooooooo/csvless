@@ -16,6 +16,10 @@ var candidateDelimiters = []byte{',', '\t', ';', '|'}
 // coincidence, without scanning anywhere near a whole large file.
 const sniffLines = 10
 
+// sniffBytes is how much of data those lines are taken from at most: as
+// much as Open reads before the first screen, which waits for both.
+const sniffBytes = initialPieces * scanPiece
+
 // DetectDelimiter sniffs which of candidateDelimiters most consistently
 // separates fields across data's leading lines. It's a lightweight
 // heuristic, not a full quote-aware parse: it just counts each candidate's
@@ -29,7 +33,7 @@ const sniffLines = 10
 // Returns ',' if data is empty or no candidate outscores comma (comma is
 // also first in candidateDelimiters, so it wins any tie).
 func DetectDelimiter(data []byte) byte {
-	lines := sniffLineSlices(data, sniffLines)
+	lines := sniffLineSlices(data[:min(len(data), sniffBytes)], sniffLines)
 	if len(lines) == 0 {
 		return ','
 	}

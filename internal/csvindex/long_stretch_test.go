@@ -1,7 +1,7 @@
 package csvindex
 
 import (
-	"runtime"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -56,24 +56,52 @@ func TestClose_StopsTheIndexInsideALongStretch(t *testing.T) {
 	}
 }
 
-// TestFile_ALongStretchLetsTheWorldStop stops every goroutine, as a
-// garbage collection does, over and over while a long stretch is indexed.
-// Each stop waited for the indexer's whole search, so there were a few at
-// most, and the screen stood still meanwhile (#62).
-func TestFile_ALongStretchLetsTheWorldStop(t *testing.T) {
-	for name, content := range longStretches(128 << 20) {
+// TestScan_StopsBetweenPieces counts how often the search of a long
+// stretch can be stopped. Between two of these the Go runtime can't stop
+// it, and a garbage collection waits with the whole program (#62).
+func TestScan_StopsBetweenPieces(t *testing.T) {
+	for name, content := range longStretches(8 << 20) {
+		asked := 0
+		scan([]byte(content), []byte{','}, func(Row) bool { return true }, nil, func() bool {
+			asked++
+			return true
+		})
+		if asked < 8 {
+			t.Errorf("%s: asked %d times in 8 MiB whether to go on, want 8 or more", name, asked)
+		}
+	}
+}
+
+// TestGrowAndIndex_StopsInsideALongStretch is Close during piped input.
+func TestGrowAndIndex_StopsInsideALongStretch(t *testing.T) {
+	for name, content := range longStretches(8 << 20) {
 		t.Run(name, func(t *testing.T) {
-			f, index := openHeld(t, content)
-			index()
-			stops := 0
-			for ; !f.Indexed(); stops++ {
-				var m runtime.MemStats
-				runtime.ReadMemStats(&m)
+			osFile, err := os.Open(writeTemp(t, content))
+			if err != nil {
+				t.Fatal(err)
 			}
-			if stops < 20 {
-				t.Errorf("stopped only %d times while 128 MiB were searched", stops)
+			f := &File{osFile: osFile, stop: make(chan struct{})}
+			defer func() { _ = f.Close() }()
+			old := detectDelimiter
+			defer func() { detectDelimiter = old }()
+			detectDelimiter = func(data []byte) byte { // just before the search
+				f.stopOnce.Do(func() { close(f.stop) })
+				return old(data)
+			}
+			f.growAndIndex(nil)
+			if n := f.RowCount(); n != 0 {
+				t.Errorf("%d rows found after the stop", n)
 			}
 		})
+	}
+}
+
+// TestDetectDelimiter_ReadsOnlySoFar: the first 10 lines can be gigabytes
+// long, and Open waits for the guess before the first screen.
+func TestDetectDelimiter_ReadsOnlySoFar(t *testing.T) {
+	data := []byte("id,text\n1," + strings.Repeat("x", 32<<20) + strings.Repeat(";", 1000) + "\n2,b\n")
+	if d := DetectDelimiter(data); d != ',' {
+		t.Errorf("DetectDelimiter = %q, from bytes far into a long line; want ','", d)
 	}
 }
 
