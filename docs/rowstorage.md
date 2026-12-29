@@ -12,8 +12,8 @@ adopted. `File` still keeps a single `[]Row`, but `Row` is no longer the
 (`internal/csvindex/scan.go`), with the record's offset in the upper
 48 bits and its length in the lower 16 bits (`rowLengthBits`), accessed
 through `Row.Offset()`/`Row.Length()`. A row of 64 KiB − 1 bytes or
-more stores that largest length as a marker, and `File` keeps its exact end in
-`longEnds` (issue #60). That packing gets 8 bytes/row —
+more stores that largest length as a marker, and `rowIndex` keeps its exact end in
+`ends`. That packing gets 8 bytes/row —
 denser than either layout measured here — without the second slice.
 Everything below describes the code as it was at the time of the
 experiment.

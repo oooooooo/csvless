@@ -49,7 +49,7 @@ const (
 // newRow packs offset and length into a Row. A length at or past
 // maxRowLength is stored as maxRowLength, a marker meaning "at least this
 // long" (see long). Whoever indexes the row keeps its exact end
-// (File.longEnds), or rowSpan finds it again. An offset past maxRowOffset,
+// (rowIndex.ends), or rowSpan finds it again. An offset past maxRowOffset,
 // which no mapping can reach, panics rather than wrapping silently: a wrapped Offset would misdirect every read of
 // that row and, since rows are stored in increasing offset order, of
 // every row after it.

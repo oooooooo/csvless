@@ -189,3 +189,30 @@ func TestFile_LongShiftJISRowWithExceptions(t *testing.T) {
 		})
 	}
 }
+
+// TestFile_LongRowsReadWhileIndexing reads the last row found so far, over
+// and over, in a file whose every other row is too long for a Row to hold
+// its length: its end is there as soon as the row is.
+func TestFile_LongRowsReadWhileIndexing(t *testing.T) {
+	long := strings.Repeat("x", int(maxRowLength))
+	data := []byte("h,i\n" + strings.Repeat("a,1\n"+long+",2\n", 1500))
+	f, err := OpenBytes(data, Options{Delimiter: ','})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	for done := false; !done; {
+		done = f.Indexed()
+		i := f.RowCount() - 1
+		want := [2]string{"a", "1"}
+		if i%2 == 0 {
+			want = [2]string{long, "2"}
+		}
+		if got, err := f.Row(i); err != nil || len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+			t.Fatalf("row %d: %d cells, %v", i, len(got), err)
+		}
+	}
+	if n := f.RowCount(); n != 3001 {
+		t.Errorf("%d rows, want 3001", n)
+	}
+}

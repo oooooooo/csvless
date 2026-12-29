@@ -117,12 +117,8 @@ type File struct {
 	sjisRaw         []byte
 	sjisCheckpoints []sjisCheckpoint
 
-	mu   sync.RWMutex
-	rows rowIndex
-	// longEnds is the end of each long row (see Row.long), by its offset:
-	// the exact end its Row can't hold. Set by the indexer before the row
-	// is published in rows.
-	longEnds map[int64]int64
+	mu       sync.RWMutex
+	rows     rowIndex
 	indexed  bool
 	closed   bool  // guards against Row reading data after Close has unmapped it
 	indexErr error // first fatal background-indexing failure; see IndexErr
@@ -295,7 +291,7 @@ func (f *File) startIndexing(delimiter rune) {
 	scan(f.content, delimiterBytes(f.delimiter), func(r Row) bool {
 		quick.add(r)
 		return quick.len() < initialRowTarget
-	}, f.noteEnd)
+	}, quick.noteEnd)
 	f.rows = quick
 
 	f.stop = make(chan struct{})
@@ -457,7 +453,7 @@ func (f *File) growAndIndex(writerDone <-chan struct{}) {
 				}
 			}
 			return true
-		}, f.noteEnd)
+		}, rows.noteEnd)
 
 		f.mu.Lock()
 		old := f.data
@@ -515,7 +511,7 @@ func (f *File) growAndIndex(writerDone <-chan struct{}) {
 			flushTail(f.content, st, func(r Row) bool {
 				f.rows.add(r)
 				return true
-			}, f.noteEndLocked)
+			}, f.rows.noteEnd)
 			f.rows.trim()
 			f.indexed = true
 			return
@@ -615,7 +611,7 @@ func (f *File) indexFully() {
 			}
 		}
 		return true
-	}, f.noteEnd)
+	}, full.noteEnd)
 	if cancelled {
 		return
 	}
@@ -627,37 +623,11 @@ func (f *File) indexFully() {
 	f.mu.Unlock()
 }
 
-// noteEnd records end as long row r's end (see longEnds), taking f.mu:
-// the indexers' noteLong, which scan calls only for a long row.
-func (f *File) noteEnd(r Row, end int) {
-	f.mu.Lock()
-	f.noteEndLocked(r, end)
-	f.mu.Unlock()
-}
-
-// noteEndLocked is noteEnd with f.mu already held.
-func (f *File) noteEndLocked(r Row, end int) {
-	if f.longEnds == nil {
-		f.longEnds = make(map[int64]int64)
-	}
-	f.longEnds[r.Offset()] = int64(end)
-}
-
-// rowEnd is the end of row i within f.content. Callers hold f.mu, or are
-// the indexer, the only goroutine that writes longEnds.
-func (f *File) rowEnd(i int) int64 {
-	r := f.rows.at(i)
-	if r.long() {
-		return f.longEnds[r.Offset()]
-	}
-	return r.Offset() + r.Length()
-}
-
 // span is row i's bytes within f.content, and false if the file was cut
 // short before its end (see readable and findCut). Callers hold f.mu, and
 // call it and read the bytes under guard.
 func (f *File) span(i int) ([]byte, bool) {
-	end := f.rowEnd(i)
+	end := f.rows.end(i)
 	if f.readable(end) {
 		f.findCut(end)
 	}
@@ -774,7 +744,7 @@ func (f *File) rawRow(i int, last *sjisCheckpoint) (raw, terminator []byte, ok b
 	if f.closed || i < 0 || i >= f.rows.len() {
 		return nil, nil, false
 	}
-	start, end := f.rows.at(i).Offset(), f.rowEnd(i)
+	start, end := f.rows.at(i).Offset(), f.rows.end(i)
 	// The byte after the row, read for its terminator, must be there too.
 	if !f.readable(min(end+1, int64(len(f.content)))) {
 		return nil, nil, false
