@@ -149,6 +149,7 @@ func TestNewFiles_SaysFileNotSheet(t *testing.T) {
 	m.pendingSheet = -1
 
 	m.mode = modeHelp
+	m.height = 100 // the whole help on one screen
 	view := stripANSI(m.View().Content)
 	if !strings.Contains(view, "Files") || strings.Contains(view, "Sheets") {
 		t.Errorf("help lists the open files under the wrong heading:\n%s", view)

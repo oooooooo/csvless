@@ -1817,7 +1817,7 @@ func TestRenderHelp_IncludesSumDetailWhenActive(t *testing.T) {
 }
 
 // TestRenderHelp_OmitsSumDetailWhenNoSum covers renderHelpSumDetail's
-// m.sumCol < 0 guard, mirroring renderHelpSheetList's own "nothing to add"
+// m.sumCol < 0 guard, mirroring helpSheetList's own "nothing to add"
 // convention for a plain CSV/single-sheet workbook.
 func TestRenderHelp_OmitsSumDetailWhenNoSum(t *testing.T) {
 	m := newTestModel(t, "name,n\na,1\n")
@@ -1836,6 +1836,7 @@ func TestRenderHelp_OmitsSumDetailWhenNoSum(t *testing.T) {
 // "<file>*" after the footer itself switched to vim's " [+]".
 func TestRenderHelp_FooterLegendMatchesUnsavedMarker(t *testing.T) {
 	m := newTestModel(t, "a,b\n1,2\n")
+	m.height = 100 // the whole help on one screen
 	m.overlay.Set(0, 0, "edited")
 	m.dirty = true
 
@@ -1861,6 +1862,7 @@ func TestRenderHelp_FooterLegendFitsWidth(t *testing.T) {
 	for _, width := range []int{80, 30} {
 		m := newTestModel(t, "a,b\n1,2\n")
 		m.width = width
+		m.height = 100 // the whole help on one screen
 		help := strings.Split(stripANSI(m.renderHelp()), "\n")
 		start := slices.IndexFunc(help, func(l string) bool { return strings.HasPrefix(l, "footer:") })
 		if start < 0 {
@@ -4383,6 +4385,7 @@ func TestFooter_HelpHintTrailsThePosition(t *testing.T) {
 func TestHelp_ShowsFullPath(t *testing.T) {
 	m := newTestModelNamed(t, longTestPath, "a,b\n1,2\n")
 	m.mode = modeHelp
+	m.height = 100 // the whole help on one screen
 	if view := m.View().Content; !strings.Contains(view, longTestPath) {
 		t.Errorf("help = %q, want the full path the footer had to shorten", view)
 	}
@@ -4394,6 +4397,7 @@ func TestHelp_ShowsFullPath(t *testing.T) {
 func TestHelp_WrapsFullPathOnNarrowTerminal(t *testing.T) {
 	m := newTestModelNamed(t, longTestPath, "a,b\n1,2\n")
 	m.mode = modeHelp
+	m.height = 100 // the whole help on one screen
 	m.width = 40
 	view := m.View().Content
 	for line := range strings.SplitSeq(view, "\n") {
@@ -4411,6 +4415,7 @@ func TestHelp_WrapsFullPathOnNarrowTerminal(t *testing.T) {
 func TestHelp_TitleIsBold(t *testing.T) {
 	m := newTestModel(t, "a,b\n1,2\n")
 	m.mode = modeHelp
+	m.height = 100 // the whole help on one screen
 	view := m.View().Content
 	want := helpTitleStyle.Render("csvless keybindings (vi/less-style)")
 	if !strings.Contains(view, want) {
@@ -4421,6 +4426,7 @@ func TestHelp_TitleIsBold(t *testing.T) {
 func TestHelp_SectionHeadersAreBold(t *testing.T) {
 	m := newTestModel(t, "a,b\n1,2\n")
 	m.mode = modeHelp
+	m.height = 100 // the whole help on one screen
 	view := m.View().Content
 	for _, title := range []string{"Movement", "Cells", "Search & Filter", "Sort & Sum", "Other"} {
 		want := helpSectionStyle.Render(title)
@@ -4433,6 +4439,7 @@ func TestHelp_SectionHeadersAreBold(t *testing.T) {
 func TestHelp_KeysAreBold(t *testing.T) {
 	m := newTestModel(t, "a,b\n1,2\n")
 	m.mode = modeHelp
+	m.height = 100 // the whole help on one screen
 	view := m.View().Content
 	if !strings.Contains(view, helpKeyStyle.Render("?")) {
 		t.Errorf("help = %q, want the %q key styled with helpKeyStyle", view, "?")
@@ -4456,7 +4463,7 @@ func TestRenderHelpEntries_AlignsDescriptionsDespiteArrowKeySymbols(t *testing.T
 	for _, e := range entries {
 		keyWidth = max(keyWidth, layout.Width(e.Keys))
 	}
-	lines := renderHelpEntries(entries, keyWidth)
+	lines := renderHelpEntries(entries, keyWidth, 80)
 
 	var col int
 	for i, line := range lines {
@@ -4488,6 +4495,7 @@ func TestRenderHelpEntries_AlignsDescriptionsDespiteArrowKeySymbols(t *testing.T
 func TestHelp_ListsEveryDocumentedKeybinding(t *testing.T) {
 	m := newTestModel(t, "a,b\n1,2\n")
 	m.mode = modeHelp
+	m.height = 100 // the whole help on one screen
 	view := m.View().Content
 	for _, key := range []string{
 		"h / ←", "l / →", "j / ↓ / CR", "k / ↑", "f / C-f / SPACE", "b / C-b",
@@ -4507,9 +4515,8 @@ func TestHelp_ListsEveryDocumentedKeybinding(t *testing.T) {
 // creeping in, not "must fit one screen."
 func TestHelp_StaysWithinReasonableLineCount(t *testing.T) {
 	m := newTestModel(t, "a,b\n1,2\n")
-	m.mode = modeHelp
 	m.width = 80
-	if n, limit := len(strings.Split(m.View().Content, "\n")), 46; n > limit {
+	if n, limit := len(m.helpLines()), 46; n > limit {
 		t.Errorf("help is %d lines, want <= %d", n, limit)
 	}
 }
