@@ -36,9 +36,10 @@ const (
 	// leaving the rest for its starting offset. 16 bits (64 KiB) covers
 	// almost every real CSV row; a longer one stores a marker instead (see
 	// newRow) and its exact end is kept apart. The remaining 48 bits
-	// (256 TiB) cover every offset there can be: no system csvless is
-	// built for gives a process more than 48 bits of address, to map a
-	// file in or to hold decoded content.
+	// (256 TiB) cover every offset there can be: the systems csvless is
+	// built for map a file within 48 bits of address unless asked for a
+	// higher one, which mmap-go doesn't, and refuse one that doesn't fit;
+	// Go's heap, which holds decoded content, is within them too.
 	rowLengthBits = 16
 	rowLengthMask = uint64(1)<<rowLengthBits - 1
 

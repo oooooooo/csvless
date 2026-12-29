@@ -34,6 +34,7 @@ func TestFile_RowsPastOneTiB(t *testing.T) {
 	flushTail(data, st, add, f.rows.noteEnd)
 
 	want := [][2]string{{"a", "1"}, {"b", "2\n3"}, {long, "4"}, {"c", "5"}}
+	wantRaw := [][2]string{{"a,1", "\n"}, {"b,\"2\n3\"", "\r\n"}, {long + ",4", "\n"}, {"c,5", ""}}
 	if n := f.RowCount(); n != len(want) {
 		t.Fatalf("%d rows, want %d", n, len(want))
 	}
@@ -42,8 +43,8 @@ func TestFile_RowsPastOneTiB(t *testing.T) {
 		if err != nil || len(got) != 2 || got[0] != w[0] || got[1] != w[1] {
 			t.Errorf("row %d: %d cells, %v", i, len(got), err)
 		}
-		if raw, _, ok := f.RawRow(i); !ok || !strings.HasPrefix(string(raw), w[0]) {
-			t.Errorf("RawRow(%d) is %d bytes, %v", i, len(raw), ok)
+		if raw, end, ok := f.RawRow(i); !ok || string(raw) != wantRaw[i][0] || string(end) != wantRaw[i][1] {
+			t.Errorf("RawRow(%d) is %d bytes, line ending %q, %v", i, len(raw), end, ok)
 		}
 		if v, ok := f.FieldAt(i, 1); !ok || v != w[1] {
 			t.Errorf("FieldAt(%d, 1) = %q, %v; want %q", i, v, ok, w[1])
