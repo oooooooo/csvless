@@ -115,7 +115,7 @@ func Scan(data []byte) []Row {
 	scan(data, []byte{','}, func(r Row) bool {
 		rows = append(rows, r)
 		return true
-	}, nil)
+	}, nil, nil)
 	return rows
 }
 
@@ -235,6 +235,25 @@ func scanFrom(data []byte, delimiter []byte, state scanState, visit func(Row) bo
 	return scanState{pos: i, recordStart: recordStart, inQuote: inQuote}
 }
 
+// scanPiece is how much of the data scanPieces searches at a time.
+const scanPiece = 1 << 20
+
+// scanPieces is scanFrom, resumed every scanPiece bytes. bytes.IndexByte
+// is assembly, in which the Go runtime can't stop a goroutine, and a
+// garbage collection stops them all and waits for the last: gigabytes
+// without a line break, or after a quote never closed, searched at once
+// froze the whole program (#62).
+//
+// more is asked before each piece whether to go on, since visit isn't
+// called inside a long record. It must say no once visit has.
+func scanPieces(data []byte, delimiter []byte, st scanState, visit func(Row) bool, noteLong func(r Row, end int), more func() bool) scanState {
+	for end := st.pos; end < len(data) && more(); {
+		end = min(end+scanPiece, len(data))
+		st = scanFrom(data[:end], delimiter, st, visit, noteLong)
+	}
+	return st
+}
+
 // fieldStartsAt reports whether data[i], in the record starting at
 // recordStart, is the first byte of a field: the record's first, or the
 // first after delimiter.
@@ -251,8 +270,9 @@ func fieldStartsAt(data []byte, recordStart, i int, delimiter []byte) bool {
 // store or publish rows as they're discovered. visit returns false to stop
 // scanning early; because visit is only ever called once a full record
 // boundary has been found (i.e. not while inside a quoted field), stopping
-// early never leaves the scan mid-record.
-func scan(data []byte, delimiter []byte, visit func(Row) bool, noteLong func(r Row, end int)) {
+// early never leaves the scan mid-record. more, if not nil, can stop it
+// inside one as well (see scanPieces), which is then not visited.
+func scan(data []byte, delimiter []byte, visit func(Row) bool, noteLong func(r Row, end int), more func() bool) {
 	if len(data) == 0 {
 		return
 	}
@@ -264,13 +284,16 @@ func scan(data []byte, delimiter []byte, visit func(Row) bool, noteLong func(r R
 	// data has genuinely been exhausted, so early stops need to suppress
 	// it explicitly rather than relying on scanState's position alone.
 	stopped := false
-	st := scanFrom(data, delimiter, scanState{}, func(r Row) bool {
+	st := scanPieces(data, delimiter, scanState{}, func(r Row) bool {
 		ok := visit(r)
 		if !ok {
 			stopped = true
 		}
 		return ok
-	}, noteLong)
+	}, noteLong, func() bool {
+		stopped = stopped || more != nil && !more()
+		return !stopped
+	})
 	if !stopped {
 		flushTail(data, st, visit, noteLong)
 	}
