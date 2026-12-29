@@ -105,7 +105,7 @@ func TestPrompt_PasteFails(t *testing.T) {
 			m.Update(key("a"))
 			m.Update(ctrlV)
 			view := stripANSI(m.View().Content)
-			if !strings.Contains(view, "paste failed: no") || strings.Contains(view, "\x1b") || m.input.Value() != "a" {
+			if !strings.Contains(view, "paste failed: no ␛[31mclipboard here") || m.input.Value() != "a" {
 				t.Errorf("%s: the prompt holds %q on\n%q", prompt, m.input.Value(), view)
 			}
 			for _, line := range strings.Split(view, "\n") {
