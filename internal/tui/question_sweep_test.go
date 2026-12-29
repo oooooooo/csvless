@@ -290,18 +290,10 @@ func checkQuestionScreen(m *Model, v questionVariant, path string, width, height
 	// Two lines whenever the grid keeps a row: below the header, the
 	// footer's own line and -border's three lines.
 	gridRows := height - 2
-	if m.border {
-		gridRows -= 3
-	}
-	footer := lines[len(lines)-1:]
-	if gridRows > 1 {
-		footer = lines[len(lines)-2:]
-	}
-	// Only the question's lines: below 6 columns the grid itself is wider
-	// than the terminal, with or without a question.
-	for _, l := range footer {
+	gridRows -= m.borderLines()
+	for i, l := range lines {
 		if w := ansi.StringWidth(l); w > width {
-			return fmt.Sprintf("a question line is %d wide: %q", w, stripANSI(l))
+			return fmt.Sprintf("line %d is %d wide: %q", i, w, stripANSI(l))
 		}
 	}
 	if gridRows > 1 {

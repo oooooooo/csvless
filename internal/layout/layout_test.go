@@ -1,6 +1,9 @@
 package layout
 
-import "testing"
+import (
+	"math/rand/v2"
+	"testing"
+)
 
 func TestAllocate_FitsAlready_NoTruncation(t *testing.T) {
 	got := Allocate([]int{3, 4, 5}, 20)
@@ -43,20 +46,40 @@ func TestAllocate_GreedyEqualizesUnevenColumns(t *testing.T) {
 	}
 }
 
-func TestAllocate_SmallCutIsAvoidedAndPushedElsewhere(t *testing.T) {
-	// col0=10 would naturally take almost the whole 9-char excess if left
-	// alone, landing some column with only a 1-2 char cut somewhere in a
-	// naive proportional scheme. Engineer a case where the greedy pass
-	// would leave a col with a 1-2 char cut, and check it gets restored to
-	// full width instead, with the deficit pushed onto a heavily-truncated
-	// column.
-	got := Allocate([]int{10, 10, 3}, 21)
-	// available=21, ideal sum=23, excess=2 overall -> this is the
-	// "total excess trivially small" case: expect no truncation at all
-	// (2-char overflow accepted) rather than shaving 1 char off two
-	// columns.
-	want := []int{10, 10, 3}
-	assertEqual(t, got, want)
+// TestAllocate_ASmallCutNothingElseCanTake: a column 1 or 2 cells too wide
+// was left so, and the end of its value fell off the screen with no "…"
+// to say so (#7). Only another column that is cut anyway can spare it.
+func TestAllocate_ASmallCutNothingElseCanTake(t *testing.T) {
+	assertEqual(t, Allocate([]int{40}, 39), []int{39})
+	assertEqual(t, Allocate([]int{40}, 38), []int{38})
+	assertEqual(t, Allocate([]int{10, 10, 3}, 21), []int{9, 9, 3})
+}
+
+// TestAllocate_NeverMoreThanAvailable tries every width for all kinds of
+// rows: the columns fit in it, unless each is down to MinWidth.
+func TestAllocate_NeverMoreThanAvailable(t *testing.T) {
+	rnd := rand.New(rand.NewPCG(7, 7))
+	for range 3000 {
+		ideal := make([]int, 1+rnd.IntN(6))
+		total := 0
+		for i := range ideal {
+			ideal[i] = 1 + rnd.IntN(12)
+			total += ideal[i]
+		}
+		for available := range total + 2 {
+			got := Allocate(ideal, available)
+			sum := 0
+			for i, w := range got {
+				sum += w
+				if w < MinWidth || w > ideal[i] {
+					t.Fatalf("Allocate(%v, %d) = %v", ideal, available, got)
+				}
+			}
+			if want := min(total, max(available, len(ideal)*MinWidth)); sum != want {
+				t.Fatalf("Allocate(%v, %d) = %v, %d cells, want %d", ideal, available, got, sum, want)
+			}
+		}
+	}
 }
 
 func TestAllocate_SmallPerColumnCutRedistributed(t *testing.T) {

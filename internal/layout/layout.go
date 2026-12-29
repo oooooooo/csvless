@@ -3,7 +3,9 @@
 // implements the "don't clip a column by just 1-2 characters" rule from
 // AGENTS.md: a column that would only be shaved by 1 or 2 characters is
 // left at full width instead, and that couple of characters is taken from
-// columns that are already being truncated more substantially.
+// columns that are already being truncated more substantially. With no such
+// column it is cut all the same: a row never gets wider than the screen,
+// whose edge would take the end of a value without a "…" to say so.
 package layout
 
 // MinWidth is the narrowest a column is ever allocated, however severe the
@@ -18,9 +20,8 @@ const smallCut = 2
 // Allocate returns, for each ideal column width, how much width it should
 // actually get so the row fits within available display cells (already net
 // of separators — the caller subtracts those). If the total ideal width
-// already fits, or overflows by no more than smallCut cells altogether, no
-// column is truncated and the (slight) overflow is accepted rather than
-// clipping a column by an unreadable sliver.
+// already fits, no column is truncated. The row is wider than available
+// only when every column is down to MinWidth.
 func Allocate(ideal []int, available int) []int {
 	if len(ideal) == 0 {
 		return []int{}
@@ -35,7 +36,7 @@ func Allocate(ideal []int, available int) []int {
 	copy(allocated, ideal)
 
 	excess := total - available
-	if excess <= smallCut {
+	if excess <= 0 {
 		return allocated
 	}
 
@@ -77,9 +78,8 @@ func shrinkWidest(allocated []int, excess int, eligible func(i int) bool) {
 
 // avoidSmallCuts restores any column cut by only 1 or 2 cells to full
 // width, pushing that deficit onto columns already cut by more than
-// smallCut. If no such column exists to absorb the deficit, the small cut
-// is left in place (a few cells of overflow beats an unsatisfiable
-// constraint).
+// smallCut. If those can't give up that many cells, the small cut is left
+// in place.
 func avoidSmallCuts(allocated, ideal []int) {
 	for i := range allocated {
 		cut := ideal[i] - allocated[i]
@@ -87,12 +87,19 @@ func avoidSmallCuts(allocated, ideal []int) {
 			continue
 		}
 
-		deficit := cut
-		allocated[i] = ideal[i]
-
 		eligible := func(j int) bool {
 			return j != i && ideal[j]-allocated[j] > smallCut
 		}
-		shrinkWidest(allocated, deficit, eligible)
+		spare := 0
+		for j, w := range allocated {
+			if eligible(j) {
+				spare += w - MinWidth
+			}
+		}
+		if spare < cut {
+			continue
+		}
+		allocated[i] = ideal[i]
+		shrinkWidest(allocated, cut, eligible)
 	}
 }
