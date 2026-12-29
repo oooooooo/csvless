@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/oooooooo/csvless/internal/layout"
+	"github.com/oooooooo/csvless/internal/sortview"
 	"github.com/oooooooo/csvless/internal/testenv"
 )
 
@@ -50,8 +51,13 @@ func sweepGridWidths(t *testing.T) {
 // column and the last, and sorted up and down, and checks every line.
 func checkGridWidths(t *testing.T, m *Model) {
 	t.Helper()
-	for _, keys := range []string{"0", "$", "s", "s"} {
-		m.handleKey(key(keys))
+	for i, keys := range []string{"0", "$", "s", "s"} {
+		if _, cmd := m.handleKey(key(keys)); cmd != nil {
+			runCmd(t, m, cmd)
+		}
+		if want := [...]sortview.Order{sortview.None, sortview.None, sortview.Asc, sortview.Desc}[i]; m.sortDir != want {
+			t.Fatalf("after %q (key %d): sorted %v, want %v", keys, i, m.sortDir, want)
+		}
 		for width := 1; width <= 160; width++ {
 			resize(m, width, 9)
 			lines := strings.Split(m.View().Content, "\n")
