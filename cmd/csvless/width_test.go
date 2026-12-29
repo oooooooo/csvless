@@ -18,10 +18,11 @@ import (
 )
 
 // widthProbe draws text and "b" over "zz" and then, once told to, text and
-// "X".
+// "X". switched gets a value once the renderer has been told how to measure.
 type widthProbe struct {
-	text    string
-	changed bool
+	text     string
+	changed  bool
+	switched chan struct{}
 }
 
 type changeMsg struct{}
@@ -29,9 +30,15 @@ type changeMsg struct{}
 func (p *widthProbe) Init() tea.Cmd { return nil }
 
 func (p *widthProbe) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if _, ok := msg.(changeMsg); ok {
+	switch msg.(type) {
+	case changeMsg:
 		p.changed = true
 		return p, tea.Quit
+	case tea.ModeReportMsg: // Bubble Tea has acted on it by now
+		select {
+		case p.switched <- struct{}{}:
+		default:
+		}
 	}
 	return p, nil
 }
@@ -228,7 +235,8 @@ func checkProbeRow(t *testing.T, prefix string) {
 	t.Helper()
 	var out syncBuffer
 	text := prefix + strings.Repeat("a", 19-layout.Width(prefix))
-	p := newProgram(&widthProbe{text: text},
+	switched := make(chan struct{}, 1)
+	p := newProgram(&widthProbe{text: text, switched: switched},
 		onTestTerminal(&out, 20, 3)...)
 	go func() {
 		// A change made before the first frame is drawn is not a diff.
@@ -239,6 +247,12 @@ func checkProbeRow(t *testing.T, prefix string) {
 				return
 			}
 			time.Sleep(time.Millisecond)
+		}
+		// newProgram's switch comes from a goroutine of its own. If it
+		// never comes, the row shows what is lost without it.
+		select {
+		case <-switched:
+		case <-time.After(5 * time.Second):
 		}
 		p.Send(changeMsg{})
 	}()
