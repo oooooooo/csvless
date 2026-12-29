@@ -238,6 +238,21 @@ func TestPrompt_PasteFailsBesideTheText(t *testing.T) {
 	}
 }
 
+// TestPrompt_PasteFailsBesideAShiftedText: a text shifted left can leave
+// room for the failure, however long the whole of it is.
+func TestPrompt_PasteFailsBesideAShiftedText(t *testing.T) {
+	setClipboard(t, "", errors.New("no clipboard here"))
+	m := promptModel(t, "/")
+	resize(m, 100, 10)
+	typeKeys(m, strings.Repeat("0123456789", 11))
+	before, cursor := promptLine(t, m)
+	m.handleKey(ctrlV)
+	line, at := promptLine(t, m)
+	if want := strings.TrimRight(before, " ") + "   paste failed: no clipboard here"; line != want || at != cursor {
+		t.Errorf("%q, cursor at %d; want %q, %d", line, at, want, cursor)
+	}
+}
+
 // TestPrompt_PasteFailsAtEveryWidth: the failure fits the screen, with the
 // cursor on it, beside a text or in its place; so it does low down.
 func TestPrompt_PasteFailsAtEveryWidth(t *testing.T) {

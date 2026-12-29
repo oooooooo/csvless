@@ -7,6 +7,7 @@ import (
 	bubbleskey "charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/oooooooo/csvless/internal/layout"
 )
@@ -135,9 +136,10 @@ func promptWindow(input textinput.Model, width, shift int) (line string, cursor,
 func withPromptError(input textinput.Model, width int, line string, cursor int) (string, int) {
 	const gap = 2
 	msg := footerText(input.Err.Error(), width)
-	used := layout.Width(input.Prompt) + layout.Width(input.Value()) + 1 + gap
-	if used+layout.Width(msg) <= width {
-		return line + strings.Repeat(" ", gap) + footerErrorStyle.Render(msg), cursor
+	used := max(lipgloss.Width(line), cursor+1) // the cursor can be after the text
+	if used+gap+layout.Width(msg) <= width {
+		pad := strings.Repeat(" ", used-lipgloss.Width(line)+gap)
+		return line + pad + footerErrorStyle.Render(msg), cursor
 	}
 	return footerErrorStyle.Render(msg), min(layout.Width(msg), max(width-1, 0))
 }

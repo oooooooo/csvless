@@ -2,9 +2,14 @@ package tui
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/oooooooo/csvless/internal/csvindex"
+	"github.com/oooooooo/csvless/internal/layout"
 )
 
 // TestLowScreen_PromptIsTheLastLine: a screen too low for the grid and the
@@ -171,6 +176,34 @@ func TestLowScreen_ShowsTheCursorsRow(t *testing.T) {
 			}
 			if above := screenLines(m)[:height-1]; !slices.Contains(above, want) {
 				t.Errorf("height %d, after %s: %q, want %s", height, step.key, above, want)
+			}
+		}
+	}
+}
+
+// TestHeaderError_FitsEveryScreen: the notice in place of a grid whose
+// header can't be read was cut at the right.
+func TestHeaderError_FitsEveryScreen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "t.csv")
+	if err := os.WriteFile(path, []byte("a,b\n1,2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m := openWithOptions(t, path, csvindex.Options{Delimiter: '"'}, false)
+	resize(m, 30, 10)
+	if got, want := strings.Join(screenLines(m), " "), "error reading header: csv: invalid field or comment delimiter"; got != want {
+		t.Errorf("30 columns: %q, want %q", got, want)
+	}
+	for height := 1; height <= 5; height++ {
+		for width := 1; width <= 70; width++ {
+			resize(m, width, height)
+			lines := screenLines(m)
+			if len(lines) > height {
+				t.Errorf("%dx%d: %d lines drawn", width, height, len(lines))
+			}
+			for _, l := range lines {
+				if w := layout.Width(l); w > width {
+					t.Errorf("%dx%d: %q is %d cells", width, height, l, w)
+				}
 			}
 		}
 	}

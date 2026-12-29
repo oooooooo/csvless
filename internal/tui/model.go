@@ -4694,7 +4694,8 @@ func (m *Model) View() tea.View {
 
 	header, headerMalformed, err := m.headerFields()
 	if err != nil {
-		return m.newView(fmt.Sprintf("error reading header: %v", err))
+		lines := wrapWords(layout.Inert(fmt.Sprintf("error reading header: %v", err)), max(m.width, 1))
+		return m.newView(strings.Join(lines[:clamp(m.height, 1, len(lines))], "\n"))
 	}
 	if headerMalformed {
 		m.malformedRows++
