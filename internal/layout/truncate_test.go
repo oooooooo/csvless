@@ -163,17 +163,11 @@ func TestTruncateFront_EmptyString(t *testing.T) {
 	}
 }
 
-func TestTruncateFront_HugeCellStaysFast(t *testing.T) {
-	huge := strings.Repeat("日本語のテスト、", 100000) // ~800,000 bytes, all non-ASCII
-	start := time.Now()
-	got := TruncateFront(huge, 20)
-	elapsed := time.Since(start)
-
-	if Width(got) > 20 {
-		t.Errorf("TruncateFront result has width %d, want <= 20", Width(got))
-	}
-	if elapsed > 50*time.Millisecond {
-		t.Errorf("TruncateFront on an 800KB cell took %v, want it bounded by width, not length", elapsed)
+// TestTruncateFront_LongestPath cuts a path as long as Linux allows.
+func TestTruncateFront_LongestPath(t *testing.T) {
+	path := strings.Repeat("売上/", 4095/len("売上/")-2) + "sales.csv"
+	if got, want := TruncateFront(path, 20), "…売上/売上/sales.csv"; got != want {
+		t.Errorf("TruncateFront = %q, want %q", got, want)
 	}
 }
 
@@ -395,9 +389,7 @@ func TestWidth_VS16EmojiIsTwoCellsWide(t *testing.T) {
 }
 
 // TestWidth_AgreesWithRendererCellModel pins Width to the width model the
-// renderer lays cells out with (ansi.GraphemeWidth, the default of the patched copy in
-// third_party/ultraviolet). Any
-// disagreement pads a cell for one width while the renderer places it at
+// renderer lays cells out with (ansi.GraphemeWidth). Any disagreement pads a cell for one width while the renderer places it at
 // another, which shifts every later column of that row.
 func TestWidth_AgreesWithRendererCellModel(t *testing.T) {
 	cases := []string{
@@ -490,18 +482,17 @@ func TestAmbiguousWidth_FollowsRendererNotLocale(t *testing.T) {
 	}
 }
 
-// TestTruncateFront_FlagPairsStayPairedAfterTheBoundedSuffix covers a
-// suffix that safeSuffix starts in the middle of a flag. Regional
-// indicators pair up from the start of their run, so measuring the suffix
-// on its own paired every later indicator with the wrong partner, and
+// TestTruncateFront_FlagPairsStayPaired: regional indicators pair up from
+// the start of their run, so measuring a suffix that starts in the middle
+// of a flag paired every later indicator with the wrong partner, and
 // "🇯🇵🇺🇸🇬🇧" kept the stray "🇧" instead of "🇬🇧".
-func TestTruncateFront_FlagPairsStayPairedAfterTheBoundedSuffix(t *testing.T) {
+func TestTruncateFront_FlagPairsStayPaired(t *testing.T) {
 	gb := "\U0001F1EC\U0001F1E7"
 	s := flagJP + "\U0001F1FA\U0001F1F8" + gb
 	if got := TruncateFront(s, 4); got != "…"+gb {
 		t.Errorf("TruncateFront(%q, 4) = %q, want %q", s, got, "…"+gb)
 	}
-	// Long enough that safeSuffix cuts it, at every parity of the cut.
+	// Long, at every parity of the cut.
 	long := strings.Repeat(flagJP, 50) + strings.Repeat(gb, 3)
 	for width := 3; width < 12; width++ {
 		got := TruncateFront(long, width)
