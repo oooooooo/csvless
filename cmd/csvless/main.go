@@ -538,8 +538,8 @@ func resolveSheet(wb *xlsxindex.Workbook, spec string) (int, error) {
 // headerDetectSampleRows caps how many rows resolveHeader samples: row 0
 // (the header candidate) plus up to this many data rows to compare it
 // against. Kept small since these rows are read individually via
-// file.Row, and the file's own synchronous quick scan (see AGENTS.md) only
-// guarantees a few hundred rows are decoded yet regardless of file size.
+// file.Row, and the file's own synchronous quick scan may not have found
+// more yet: a few hundred, or as few as 2 if they are megabytes long.
 const headerDetectSampleRows = 21
 
 // resolveHeader decides whether file's row 0 should be treated as a

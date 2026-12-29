@@ -64,6 +64,16 @@ func NotRegular(mode fs.FileMode) error {
 // waiting for the rest of a large file to be scanned.
 const initialRowTarget = 500
 
+// initialPieces is after how many pieces (see scanPieces) Open returns
+// with fewer rows, once it has initialRowsAtLeast: gigabytes without a line
+// break among the first rows kept the first screen blank (#62). It is far
+// more than the first rows of an ordinary file take, 16 MiB.
+const initialPieces = 16
+
+// initialRowsAtLeast is the fewest rows DetectHeader can tell a header
+// from.
+const initialRowsAtLeast = 2
+
 // Options configures how Open/OpenGrowing parse a file, beyond csvless's
 // defaults (comma-delimited, UTF-8). The zero value auto-detects both.
 type Options struct {
@@ -288,10 +298,14 @@ func (f *File) startIndexing(delimiter rune) {
 	}
 
 	var quick rowIndex
+	pieces := 0
 	scan(f.content, delimiterBytes(f.delimiter), func(r Row) bool {
 		quick.add(r)
 		return quick.len() < initialRowTarget
-	}, quick.noteEnd)
+	}, quick.noteEnd, func() bool {
+		pieces++
+		return pieces <= initialPieces || quick.len() < initialRowsAtLeast
+	})
 	f.rows = quick
 
 	f.stop = make(chan struct{})
@@ -442,18 +456,14 @@ func (f *File) growAndIndex(writerDone <-chan struct{}) {
 			delimiter = rune(detectDelimiter(newContent))
 		}
 
-		st = scanFrom(newContent, delimiterBytes(delimiter), st, func(r Row) bool {
+		more := func() bool {
+			cancelled = f.stopping()
+			return !cancelled
+		}
+		st = scanPieces(newContent, delimiterBytes(delimiter), st, func(r Row) bool {
 			rows.add(r)
-			if rows.len()%stopCheckInterval == 0 {
-				select {
-				case <-f.stop:
-					cancelled = true
-					return false
-				default:
-				}
-			}
-			return true
-		}, rows.noteEnd)
+			return rows.len()%stopCheckInterval != 0 || more()
+		}, rows.noteEnd, more)
 
 		f.mu.Lock()
 		old := f.data
@@ -597,21 +607,20 @@ func (f *File) indexFully() {
 		}
 	}()
 	defer endGuard(f, guard(), &cut, true)
+	more := func() bool {
+		cancelled = f.stopping()
+		return !cancelled
+	}
 	scan(f.content, delimiterBytes(f.delimiter), func(r Row) bool {
 		full.add(r)
 		if full.len()%stopCheckInterval == 0 {
 			f.mu.Lock()
 			f.rows = full
 			f.mu.Unlock()
-			select {
-			case <-f.stop:
-				cancelled = true
-				return false
-			default:
-			}
+			return more()
 		}
 		return true
-	}, full.noteEnd)
+	}, full.noteEnd, more)
 	if cancelled {
 		return
 	}
@@ -621,6 +630,16 @@ func (f *File) indexFully() {
 	f.rows = full
 	f.indexed = true
 	f.mu.Unlock()
+}
+
+// stopping reports whether Close has asked the indexer to stop.
+func (f *File) stopping() bool {
+	select {
+	case <-f.stop:
+		return true
+	default:
+		return false
+	}
 }
 
 // span is row i's bytes within f.content, and false if the file was cut
