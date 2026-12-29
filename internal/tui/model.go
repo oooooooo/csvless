@@ -1335,13 +1335,19 @@ func (m *Model) footerLines() int {
 	return footerRows
 }
 
+// bordered reports whether the grid has -border's lines: they are left out
+// of a screen with no room between its two sides for even one cell.
+func (m *Model) bordered() bool {
+	return m.border && m.width > 2
+}
+
 // borderLines is how many extra screen lines -border spends on box-drawing
 // lines that aren't the header or a data row: the top border, the
 // header/data divider, and the bottom border. 0 when -border is off, so
 // visibleDataRows and the rest of View() don't need their own on/off
 // branch just to skip this budget.
 func (m *Model) borderLines() int {
-	if !m.border {
+	if !m.bordered() {
 		return 0
 	}
 	return 3
@@ -1355,10 +1361,10 @@ func (m *Model) borderLines() int {
 // instead of m.width directly so a border never gets pushed off the right
 // edge of the terminal.
 func (m *Model) gridWidth() int {
-	if !m.border {
+	if !m.bordered() {
 		return m.width
 	}
-	return max(m.width-2, 0)
+	return m.width - 2
 }
 
 // dataRow maps a display position (what the cursor and viewport track) to
@@ -4707,13 +4713,13 @@ func (m *Model) View() tea.View {
 	sortCol, sortLabel, sortMarker := m.markSortedColumn(header, allocated)
 
 	var b strings.Builder
-	if m.border {
+	if m.bordered() {
 		b.WriteString(borderRule(allocated, borderSet.topLeft, borderSet.topMid, borderSet.topRight))
 		b.WriteByte('\n')
 	}
-	renderRow(&b, header, allocated, m.viewportLeft, -1, true, m.colorColumns, m.border, sortCol, sortLabel, sortMarker, nil, nil, nil, editMarks{})
+	renderRow(&b, header, allocated, m.viewportLeft, -1, true, m.colorColumns, m.bordered(), sortCol, sortLabel, sortMarker, nil, nil, nil, editMarks{})
 	b.WriteByte('\n')
-	if m.border {
+	if m.bordered() {
 		b.WriteString(borderRule(allocated, borderSet.midLeft, borderSet.midMid, borderSet.midRight))
 		b.WriteByte('\n')
 	}
@@ -4730,17 +4736,17 @@ func (m *Model) View() tea.View {
 		if hasEdits {
 			marks = editMarks{overlay: m.overlay, dataRow: m.dataRow(shownAt[i])}
 		}
-		renderRow(&b, fields, allocated, m.viewportLeft, cursorCol, false, m.colorColumns, m.border, -1, "", "", numericCols, decimalIntWidths, decimalWidths, marks)
+		renderRow(&b, fields, allocated, m.viewportLeft, cursorCol, false, m.colorColumns, m.bordered(), -1, "", "", numericCols, decimalIntWidths, decimalWidths, marks)
 		b.WriteByte('\n')
 	}
 
 	for range visible - len(dataRows) {
-		if m.border {
+		if m.bordered() {
 			renderRow(&b, nil, allocated, m.viewportLeft, -1, false, false, true, -1, "", "", nil, nil, nil, editMarks{})
 		}
 		b.WriteByte('\n')
 	}
-	if m.border {
+	if m.bordered() {
 		b.WriteString(borderRule(allocated, borderSet.bottomLeft, borderSet.bottomMid, borderSet.bottomRight))
 		b.WriteByte('\n')
 	}
