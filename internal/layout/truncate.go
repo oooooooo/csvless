@@ -2,7 +2,6 @@ package layout
 
 import (
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -135,7 +134,7 @@ func clusterWidth(g string, w int) int {
 
 // graphemeWidth measures the strings hasClusterRune flags, one grapheme
 // cluster at a time. It is the same measurement as ansi.GraphemeWidth, the
-// cell model the renderer lays a frame out with (third_party/ultraviolet),
+// cell model the renderer (ultraviolet) lays a frame out with,
 // so a cell padded to a column width here occupies exactly that many cells
 // there. go-runewidth's own StringWidth is not: it measures a flag or a
 // VS16 emoji as 1 cell where terminals draw 2. Its ambiguous-width setting
@@ -389,48 +388,6 @@ func safePrefix(s string, width int) string {
 	return s[:maxBytes]
 }
 
-// safeSuffix is safePrefix's mirror: a suffix of s guaranteed to contain at
-// least `width` display cells' worth of content if s has that much, cut
-// from the start rather than the end, without decoding the whole string.
-func safeSuffix(s string, width int) string {
-	maxBytes := width * 4
-	if maxBytes <= 0 || len(s) <= maxBytes {
-		return s
-	}
-	start := len(s) - maxBytes
-	for start < len(s) && !utf8.RuneStart(s[start]) {
-		start++
-	}
-	return s[start:]
-}
-
-// strayIndicatorLen returns how many bytes at s[start:] belong to a flag
-// whose first half lies before start: 4 (one regional indicator) or 0.
-// Regional indicators pair up from the start of their run, so a suffix that
-// begins with the second indicator of a flag would, measured on its own,
-// pair every later indicator with the wrong partner. It looks back only
-// over the run of indicators just before start, which a cell of real text
-// keeps short.
-func strayIndicatorLen(s string, start int) int {
-	isRI := func(r rune) bool { return r >= 0x1F1E6 && r <= 0x1F1FF }
-	if r, _ := utf8.DecodeRuneInString(s[start:]); !isRI(r) {
-		return 0
-	}
-	before := 0
-	for i := start; i > 0; {
-		r, size := utf8.DecodeLastRuneInString(s[:i])
-		if !isRI(r) {
-			break
-		}
-		before++
-		i -= size
-	}
-	if before%2 == 0 {
-		return 0
-	}
-	return utf8.RuneLen(0x1F1E6)
-}
-
 // TruncateFront is Truncate's mirror: it shortens s to fit within width
 // display cells by cutting from the front and keeping the tail, prefixing
 // an ellipsis when anything had to be dropped. For a value whose
@@ -439,31 +396,30 @@ func strayIndicatorLen(s string, start int) int {
 // least useful part ("/very/deep/…") and drop the most useful one; this is
 // for exactly that case. Same degrade-gracefully conventions as Truncate:
 // "" for width<=0, no ellipsis when s already fits, possibly just the
-// ellipsis (or frontCutMark) when width is too small for any real content, and it never
-// splits a double-width rune. Bounded by safeSuffix the same way Truncate
-// is bounded by safePrefix, so it stays proportional to width rather than
-// len(s) for the same huge-cell reason (see Truncate's doc).
+// ellipsis (or frontCutMark) when width is too small for any real content.
+//
+// It cuts only between grapheme clusters, found from the front of the
+// whole s: a suffix taken by bytes first, as Truncate takes a prefix,
+// could begin inside a cluster, or hold less than width cells where the
+// clusters are long. So it takes time in proportion to len(s), unlike
+// Truncate, and is for names and paths, not for cells.
 func TruncateFront(s string, width int) string {
 	if width <= 0 {
 		return ""
 	}
-	whole := s
-	s = safeSuffix(s, width+1)
-	if len(s) == len(whole) && Width(s) <= width {
+	if Width(s) <= width {
 		return s
 	}
-	// A cut s is at least width+1 cells wide, so it never fits; dropping a
-	// stray half flag from its front can bring it down to width, and must
-	// not be mistaken for it fitting.
-	s = s[strayIndicatorLen(whole, len(whole)-len(s)):]
 	if width < ellipsisWidth {
 		return frontCutMark
 	}
 
 	budget := width - ellipsisWidth
-	if strings.ContainsFunc(s, hasClusterRune) {
+	if strings.ContainsFunc(s, hasClusterRune) || strings.ContainsAny(s, "\uFF9E\uFF9F") {
 		// Keep whole clusters from the end, measured as Width measures
-		// them, so a VS16 emoji is never kept without its base.
+		// them, so a VS16 emoji is never kept without its base. The
+		// halfwidth voiced marks, which Width needs no clusters for, are
+		// not cut off their kana either.
 		var pieces []string
 		var widths []int
 		for g := graphemeWidth.StringGraphemes(s); g.Next(); {
@@ -479,20 +435,29 @@ func TruncateFront(s string, width int) string {
 			w += widths[i]
 			start = i
 		}
+		for start < len(pieces) && joinsEllipsis(pieces[start]) {
+			start++
+		}
 		return ellipsis + strings.Join(pieces[start:], "")
 	}
-	runes := []rune(s)
 	w := 0
-	start := len(runes)
-	for i, r := range slices.Backward(runes) {
-		rw := runeWidth(r)
-		if w+rw > budget {
+	start := len(s)
+	for start > 0 {
+		r, size := utf8.DecodeLastRuneInString(s[:start])
+		if w += runeWidth(r); w > budget {
 			break
 		}
-		w += rw
-		start = i
+		start -= size
 	}
-	return ellipsis + string(runes[start:])
+	return ellipsis + s[start:]
+}
+
+// joinsEllipsis reports whether the cluster g, put after the ellipsis,
+// would be one cluster with it: a mark that was a cluster of its own after
+// a character marks don't join, such as a control.
+func joinsEllipsis(g string) bool {
+	first := graphemeWidth.StringGraphemes(ellipsis + g)
+	return first.Next() && first.Value() != ellipsis
 }
 
 // configureAmbiguousWidth sets how wide East Asian Ambiguous characters
