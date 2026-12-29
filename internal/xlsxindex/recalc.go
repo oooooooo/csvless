@@ -41,6 +41,9 @@ type recalc struct {
 	lastColumns []int             // by sheet
 	edited      map[bookPlace]int // the nodes of the edits that are formulas
 	kindsOf     map[sheetRange]*[criterionText + 1]bool
+	// filled is Workbook.filledMerges; nil while the sheets are loading,
+	// when they are filled afterwards.
+	filled func(sheet int) map[gridCell]cellRange
 }
 
 // recalcFormula is a formula of the workbook or, where one was edited, the
@@ -905,18 +908,19 @@ func isErrorValue(v string, err error, functions bool) bool {
 }
 
 // publish puts what the formulas' cells show into values, by data row and
-// column: those the edits reach, the edited ones, and the cells merged with
-// either.
+// column: those the edits reach, the edited ones, and the cells that show
+// the value of either because they are merged with it (see rc.filled).
 func (rc *recalc) publish(snap PreviewSnapshot, values map[PreviewCell]PreviewValue) {
 	show := func(sheet int, at gridCell, v PreviewValue) {
 		put := func(at gridCell) {
 			values[PreviewCell{sheet, at.row - snap.HeaderRows - 1, at.col - 1}] = v
 		}
 		put(at)
-		sh := rc.book.sheets[sheet]
-		if m, merged := sh.merges[at]; merged && len(sh.cells) > 0 {
-			// As at opening, no row is added below the last.
-			for row := m.r1; row <= min(m.r2, sh.cells[len(sh.cells)-1].at.row); row++ {
+		if rc.filled == nil || len(rc.book.sheets[sheet].anchors) == 0 {
+			return
+		}
+		if m, ok := rc.filled(sheet)[at]; ok {
+			for row := m.r1; row <= m.r2; row++ {
 				for col := m.c1; col <= m.c2; col++ {
 					put(gridCell{col, row})
 				}

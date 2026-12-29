@@ -67,7 +67,7 @@ func TestSave_FormulaOverAValueDropsTheOldValue(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = again.Close() })
-			csv, err := again.sheetToCSV(0)
+			csv, _, err := again.sheetToCSV(0)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -46,6 +46,13 @@ type Workbook struct {
 	sheets []*csvindex.File
 	ready  []bool
 	errs   []error
+	filled []map[gridCell]cellRange // by sheet, see filledMerges
+
+	// loaded, by sheet, is closed once that one has been, or has failed to.
+	loaded []chan struct{}
+	// mergeSpare is what is left of mergeFillSpare. Sheets load one at a
+	// time.
+	mergeSpare int
 
 	sharedMu sync.Mutex
 	shared   map[int]*sharedFormulas // see sharedFormulaAt
@@ -111,9 +118,16 @@ func Open(path string) (*Workbook, error) {
 		sheets:  make([]*csvindex.File, len(names)),
 		ready:   make([]bool, len(names)),
 		errs:    make([]error, len(names)),
+		filled:  make([]map[gridCell]cellRange, len(names)),
 		stop:    make(chan struct{}),
+		loaded:  make([]chan struct{}, len(names)),
+
+		mergeSpare: mergeFillSpare,
 	}
 
+	for i := range wb.loaded {
+		wb.loaded[i] = make(chan struct{})
+	}
 	wb.calcMissing = sync.OnceValues(wb.calculateMissing)
 
 	first, err := wb.loadSheet(0)
@@ -124,6 +138,8 @@ func Open(path string) (*Workbook, error) {
 	}
 	wb.sheets[0] = first
 	wb.ready[0] = true
+
+	close(wb.loaded[0])
 
 	if len(names) > 1 {
 		wb.wg.Go(wb.loadRest)
@@ -140,10 +156,13 @@ func Open(path string) (*Workbook, error) {
 // csvindex.DetectDelimiter avoids it ever second-guessing a sheet whose
 // data happens to be dense with some other punctuation.
 func (wb *Workbook) loadSheet(i int) (*csvindex.File, error) {
-	content, err := wb.sheetToCSV(i)
+	content, filled, err := wb.sheetToCSV(i)
 	if err != nil {
 		return nil, err
 	}
+	wb.mu.Lock()
+	wb.filled[i] = filled
+	wb.mu.Unlock()
 	return csvindex.OpenBytes(content, csvindex.Options{Delimiter: ','})
 }
 
@@ -168,7 +187,22 @@ func (wb *Workbook) loadRest() {
 		}
 		wb.ready[i] = true
 		wb.mu.Unlock()
+		close(wb.loaded[i])
 	}
+}
+
+// filledMerges is the merged ranges whose value the sheet's other cells were
+// given too, by their first cell and only as far as they were. It waits for
+// the sheet to load, until stop or Close.
+func (wb *Workbook) filledMerges(sheet int, stop <-chan struct{}) map[gridCell]cellRange {
+	select {
+	case <-wb.loaded[sheet]:
+	case <-stop:
+	case <-wb.stop:
+	}
+	wb.mu.RLock()
+	defer wb.mu.RUnlock()
+	return wb.filled[sheet]
 }
 
 // sheetToCSV reads sheet index i's rows via excelize's streaming iterator and
@@ -188,23 +222,16 @@ func (wb *Workbook) loadRest() {
 //     which come back the same.
 //  2. Every cell in a merged range except its top-left anchor comes back as
 //     "" too (Excel only ever stores the anchor's value; merging discards
-//     the rest, per MergeCell's own doc). fillMergedCells copies the
-//     anchor's value across the rest of the range so every row remains
-//     meaningful on its own once scrolled to, rather than looking like data
-//     silently went missing.
-func (wb *Workbook) sheetToCSV(i int) ([]byte, error) {
+//     the rest, per MergeCell's own doc). fillMerges copies the anchor's
+//     value across the rest of the range, within limits, and sheetToCSV
+//     returns the ranges it did so for.
+func (wb *Workbook) sheetToCSV(i int) ([]byte, map[gridCell]cellRange, error) {
 	xf, sheet := wb.xf, wb.names[i]
 	rows, err := xf.Rows(sheet)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() { _ = rows.Close() }()
-
-	merges, err := sheetMerges(xf, sheet)
-	if err != nil {
-		return nil, err
-	}
-	var activeMerges []activeMerge
 
 	// Most sheets have no formula that reads as empty, and are read once.
 	missing := sync.OnceValues(func() (map[int][]rowResult, error) {
@@ -218,6 +245,7 @@ func (wb *Workbook) sheetToCSV(i int) ([]byte, error) {
 		return all[i], nil
 	})
 	seen := false // a formula that reads as empty
+	width := 0
 	var buf bytes.Buffer
 	w := csv.NewWriter(&buf)
 	cur := 0
@@ -225,131 +253,33 @@ func (wb *Workbook) sheetToCSV(i int) ([]byte, error) {
 		cur++
 		record, err := rows.Columns()
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if seen = seen || holdsEmptyFormula(xf, sheet, cur, record); seen {
 			results, err := missing()
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			record = fillResults(record, results[cur])
 		}
-		record, activeMerges = fillMergedCells(record, cur, merges, activeMerges)
+		width = max(width, len(record))
 		if err := w.Write(record); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	if err := rows.Error(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	w.Flush()
 	if err := w.Error(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return buf.Bytes(), nil
-}
-
-// sheetMerge is one merged range, in 1-based worksheet coordinates
-// (matching excelize's own CoordinatesToCellName/CellNameToCoordinates),
-// normalized so col0/row0 is always the top-left corner. Excel itself
-// always writes ranges this way, but nothing guarantees a workbook authored
-// by some other tool does.
-type sheetMerge struct {
-	col0, row0, col1, row1 int
-}
-
-// activeMerge is a sheetMerge currently being applied to the rows between
-// its anchor and its last row (see fillMergedCells), carrying the value
-// that'll be copied across the rest of its range — the anchor cell's own
-// value, captured once when the loop first reaches row0, after
-// fillResults has already resolved it in case the anchor is
-// itself a cache-less formula cell.
-type activeMerge struct {
-	sheetMerge
-	value string
-}
-
-// sheetMerges reads sheet's merged ranges once, up front, and converts each
-// into 1-based coordinates. withoutValues=true skips excelize's own
-// GetCellValue lookup per range (GetMergeCells' normal behavior): the value
-// this package actually wants is read off record after fillResults
-// has run, not the raw cached value, so fetching it here would be wasted
-// work.
-func sheetMerges(xf *excelize.File, sheet string) ([]sheetMerge, error) {
-	cells, err := xf.GetMergeCells(sheet, true)
+	merges, err := sheetMerges(xf, sheet)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if len(cells) == 0 {
-		return nil, nil
-	}
-	merges := make([]sheetMerge, 0, len(cells))
-	for i := range cells {
-		c0, r0, err := excelize.CellNameToCoordinates(cells[i].GetStartAxis())
-		if err != nil {
-			return nil, err
-		}
-		c1, r1, err := excelize.CellNameToCoordinates(cells[i].GetEndAxis())
-		if err != nil {
-			return nil, err
-		}
-		merges = append(merges, sheetMerge{
-			col0: min(c0, c1), row0: min(r0, r1),
-			col1: max(c0, c1), row1: max(r0, r1),
-		})
-	}
-	return merges, nil
-}
-
-// fillMergedCells applies every merge that spans worksheet row wsRow to
-// record — extending it if the merge reaches columns past what
-// Rows/Columns returned for this row (a merge's non-anchor cells are simply
-// absent from the underlying XML, same as any other trailing blank cell;
-// see sheetToCSV's doc) — and returns the (possibly grown) record along
-// with the still-open subset of active for the caller to carry into the
-// next row.
-//
-// active is threaded through the row loop rather than recomputed from
-// merges each time: merges is sorted by nothing in particular (workbook
-// declaration order), so re-scanning all of it every row to ask "is my
-// anchor row here" would cost more than tracking which ranges are
-// currently open.
-func fillMergedCells(record []string, wsRow int, merges []sheetMerge, active []activeMerge) ([]string, []activeMerge) {
-	for _, m := range merges {
-		if m.row0 != wsRow {
-			continue
-		}
-		value := ""
-		if m.col0-1 < len(record) {
-			value = record[m.col0-1]
-		}
-		active = append(active, activeMerge{sheetMerge: m, value: value})
-	}
-	if len(active) == 0 {
-		return record, active
-	}
-
-	for _, am := range active {
-		if am.col1 > len(record) {
-			grown := make([]string, am.col1)
-			copy(grown, record)
-			record = grown
-		}
-		for c := am.col0; c <= am.col1; c++ {
-			if wsRow == am.row0 && c == am.col0 {
-				continue // the anchor cell already holds its own value
-			}
-			record[c-1] = am.value
-		}
-	}
-
-	kept := active[:0]
-	for _, am := range active {
-		if am.row1 > wsRow {
-			kept = append(kept, am)
-		}
-	}
-	return record, kept
+	content, filled := fillMerges(buf.Bytes(), width, merges, &wb.mergeSpare)
+	return content, filled, nil
 }
 
 // Save applies overlays — sheet index to its edits.Overlay, one entry per
