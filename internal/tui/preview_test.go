@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -56,7 +55,10 @@ func TestPreview_EditDoesNotWaitForTheCalculation(t *testing.T) {
 	if got, _ := m.cellValue(1, 1); got != "1099" {
 		t.Errorf("cellValue once calculated = %q, want 1099", got)
 	}
-	if view := stripANSI(m.View().Content); !strings.Contains(view, "1099") {
+	// Without the footer: the random number in the path it shows could hold
+	// the same digits.
+	lines := strings.Split(stripANSI(m.View().Content), "\n")
+	if view := strings.Join(lines[:len(lines)-m.footerLines()], "\n"); !strings.Contains(view, "1099") {
 		t.Errorf("the grid does not show the result once calculated:\n%s", view)
 	}
 }
@@ -367,7 +369,10 @@ func recalcModel(t *testing.T) *Model {
 		}
 		check(sw.Flush())
 	}
-	path := filepath.Join(t.TempDir(), "recalc.xlsx")
+	// The footer shows the path: a temp directory's random number in it
+	// could hold the digits a test looks for on the screen.
+	t.Chdir(t.TempDir())
+	path := "recalc.xlsx"
 	check(xf.SaveAs(path))
 	wb, err := xlsxindex.Open(path)
 	check(err)
