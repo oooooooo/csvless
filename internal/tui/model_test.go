@@ -2243,8 +2243,11 @@ func TestCellValue_PrefersOverlayOverFile(t *testing.T) {
 	if got, ok := m.cellValue(0, 1); !ok || got != "edited" {
 		t.Errorf("cellValue(0,1) = %q, %v, want %q, true (from overlay)", got, ok, "edited")
 	}
-	if _, ok := m.cellValue(0, 99); ok {
-		t.Error("cellValue(0,99) reported ok for a column that doesn't exist")
+	if got, ok := m.cellValue(0, 99); !ok || got != "" {
+		t.Errorf("cellValue(0,99) = %q, %v, want an empty value for a field the row doesn't have", got, ok)
+	}
+	if _, ok := m.cellValue(99, 0); ok {
+		t.Error("cellValue(99,0) reported ok for a row that doesn't exist")
 	}
 }
 

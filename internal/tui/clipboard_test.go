@@ -429,12 +429,12 @@ func TestClipboard_ACopyRunAfterCloseDoesNothing(t *testing.T) {
 // once that copy returned, and said "copied" over the refusal.
 func TestClipboard_ARefusedCopyCancelsTheOneWaiting(t *testing.T) {
 	board := boardClipboard(t, 0)
-	m := newTestModel(t, "a,b\n1,2\n3\n")
+	m := newTestModel(t, "a,b\n1,2\n")
 	_, first := m.Update(key("y")) // A2
 	m.Update(key("l"))
 	m.Update(key("y")) // B2, waits behind A2's copy
-	m.Update(key("j"))
-	m.Update(key("y")) // B3, not there
+	_ = m.file.Close()
+	m.Update(key("y")) // B2 again, which can't be read any more
 	refusal := m.statusMsg
 	if !strings.HasPrefix(refusal, "copy failed") {
 		t.Fatalf("status %q, want the refusal", refusal)

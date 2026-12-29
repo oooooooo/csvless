@@ -2398,9 +2398,10 @@ func (m *Model) handleExpandedCellKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) 
 }
 
 // cellValue resolves what a cell currently reads as, preferring an unsaved
-// Overlay edit over the file's raw field. ok is false when the row can't be
-// decoded or has no column col, letting callers that care (renderExpandedCell)
-// tell that apart from a legitimately empty cell.
+// Overlay edit over the file's raw field. A field its row doesn't have is
+// empty, as the grid draws it. ok is false when the row can't be read,
+// letting callers that care (renderExpandedCell) tell that apart from an
+// empty cell.
 func (m *Model) cellValue(dr, col int) (value string, ok bool) {
 	if v, ok := m.overlay.Get(dr, col); ok {
 		return m.previewOverlayValue(dr, col, v), true
@@ -2408,10 +2409,14 @@ func (m *Model) cellValue(dr, col int) (value string, ok bool) {
 	if v, ok := m.computedValue(dr, col); ok {
 		return v, true
 	}
-	if fields, err := m.file.Row(dr + m.headerRows); shown(err) && col < len(fields) {
-		return fields[col], true
+	fields, err := m.file.Row(dr + m.headerRows)
+	if !shown(err) {
+		return "", false
 	}
-	return "", false
+	if col >= len(fields) {
+		return "", true
+	}
+	return fields[col], true
 }
 
 // autosave saves the sheet on screen after an edit (v, p, U), as every
@@ -3377,7 +3382,8 @@ func (m *Model) runSave(req saveRequest) tea.Cmd {
 	path := req.path
 	// Every data row in the file, not dataRowCount: that is how many rows
 	// the current filter shows, and a save covers the whole file.
-	n := max(file.RowCount()-headerRows, 0)
+	headerRows = min(headerRows, file.RowCount()) // an empty file has no header either
+	n := file.RowCount() - headerRows
 	return func() tea.Msg {
 		if !saves.begin() {
 			return saveResultMsg{path: path, req: req, saved: saved, err: errSessionEnding}
@@ -4456,9 +4462,12 @@ func (m *Model) maxRow() int {
 // malformed reports whether the labels come from a header row that isn't
 // valid CSV (see csvindex.ErrMalformed).
 func (m *Model) headerFields() (labels []string, malformed bool, err error) {
-	fields, err := m.file.Row(0)
-	// A header cut off the file has no labels: the columns are numbered,
-	// and the grid and its footer are still drawn.
+	var fields []string
+	if m.file.RowCount() > 0 {
+		fields, err = m.file.Row(0)
+	}
+	// An empty file, or a header cut off the file, has no labels: the
+	// columns are numbered, and the grid and its footer are still drawn.
 	if errors.Is(err, csvindex.ErrCutShort) {
 		fields, err = nil, nil
 	}
