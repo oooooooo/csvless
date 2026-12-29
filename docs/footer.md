@@ -117,7 +117,7 @@ csvless の画面最終行(フッター、`footerRows = 1`。保存の確認を�
 | **通常フッター** | 下記以外すべて(起動時、ソート中、フィルタ確定後など) | `renderFooter` → `footerSegments()` でセグメント列を組み立て、`fitFooter` が幅に収まるよう優先度の低い順に間引く(ファイル名だけは消す前に縮める)。`parse error` と `statusMsg` の色付けは `fitFooter` の後に `strings.Replace` で後付けする |
 | **プロンプト乗っ取り** | `modeSearch`(`/`・`?`)・`modeFilter`(`&`)・`modeSavePrompt`(保存先入力) | `m.input.View()` を生のまま書き込むだけ。`fitFooter` の幅管理・優先度ドロップは一切通らない。`&` のときは `filterPromptHint`、`/`・`?` のときは `searchPromptHint` を書き足す |
 | **保存の確認(2 行)** | `modeConfirmConflict`(`w` で changed on disk / read-only / hard-linked)・`modeConfirmOverwrite`(保存プロンプトの上書き確認) | `questionFooter` が「理由: パス」の行とキーの行の 2 行を書く(`footerLines` が 2 になり、グリッドが 1 行減る)。パスは `questionShown`(シンボリックリンクならリンク先付き)で、長すぎれば先頭を「…」で省いてファイル名を残す。以前は 1 行で、キーの説明が先にあったため幅 80 でパスが見えなかった(#78)。カーソルの行は `View` が描画時にだけ 1 行ずらして画面に残す(`viewportTop` は 1 行のフッターの行数 `gridRows` で保つので、確認を閉じるとグリッドは元に戻る)。キーの行に長い言い方が入らない幅では、同じキーの短い言い方(`o: overwrite, c: copy, other: cancel` など)にする。グリッドが 1 行しか取れない低い画面では、従来どおり 1 行に「理由: パス — キー」を収める(キーは短い言い方で先に確保する)。どちらの形でも、パスは先頭から省き、理由はファイル名が欠ける前に省く(`reasonAndFile`) |
-| **終了確認** | `modeConfirmQuit` | `fitFooter` を1セグメントだけの即席呼び出しで使う(`fitFooter([]footerSegment{{text: "...", prio: prioPin}}, "", "", "", prioPin, prioPinSuffix, prioHelp, m.width)`) |
+| **終了確認** | `modeConfirmQuit` | `quitQuestion` が 1 行で書く。幅に入るいちばん長い言い方を選び、狭くなるにつれてキーの説明を短くし、件数、`quit?` の順に省く(5.5節)。以前は `fitFooter` が末尾で切っていて、幅 76 未満でキーの説明が消えた(#8) |
 | **`S` 集計結果の truncate + ヒント乗っ取り** | `m.sumCol >= 0` | `renderFooter` が `fitFooter`/`footerSegments` を一切呼ばず、`truncateWithHint(sumFooterLine(m.sumResult), helpMoreHint, width)` を返す(その後 `helpMoreHint` だけ `hintStyle` で faint にする)。`hint` 分の幅を確保してから残りで `content` を `layout.Truncate` するので、狭い端末でも `helpMoreHint`(`"H for more"`)は必ず残る |
 | **`g` 保留中のタブ帯乗っ取り** | `m.pending == "g"` かつ複数シート | `visibleSheetsForTabs` で可視シートだけを集め、`footerSheetTabs(visNames, visCurrent, m.width)` を直書き(その戻り値に対し `helpMoreHint` だけ後から faint スタイルを当てる)。`renderFooter`/`footerSegments`/`fitFooter` を一切通らない — プロンプト乗っ取りと同様、行全体をこのタブ帯専用に使う。内部の幅調整は `S` と同じ `truncateWithHint` |
 
@@ -168,7 +168,7 @@ prioPinSuffix(0) < prioHelp(1) < prioDelim(2) < prioName(3) < prioState(4)
 | `prioName` | ファイル名(`footerName` と同じ前方省略。xlsx の複数シート時は `file:Sheet`。未保存編集があれば末尾に vim 風の `" [+]"`)。`prioDelim` より高く、幅が厳しい場面では区切り文字の方が先に落ちる。落とされる番が来ると、まず残り幅に合わせて縮み(`shrink`)、それでも1文字も入らないときだけ丸ごと消える |
 | `prioState` | `"loading sheet..."`・`"sorting..."`・`"searching..."`・`"filtering..."`・`"summing..."`・アクティブなフィルタクエリのエコー(この順に積まれる。同優先度では後ろのものから落ちる) |
 | `prioAlarm` | `m.statusMsg`(エラー/成功/中立を問わず)・`"misplaced quotes: N rows on screen"`(ファイルが切り詰められたときはその知らせ) |
-| `prioPin` | 位置ピンの**コア** `<row>/<rows>:<col> <セル参照>` と、終了確認の1行メッセージのみ。`S` 集計結果表示中(`m.sumCol >= 0`)は `renderFooter` が `fitFooter` 自体を経由せず、ピンも丸ごと出さない。**集計中(`summing...`、結果が届く前)はまだ `sumCol` が更新されていないため対象外** — `sumResultMsg` ハンドラが `m.summing = false` と `m.sumCol = msg.col` を同時にセットするので、両者が同時に真になる描画フレームは無い |
+| `prioPin` | 位置ピンの**コア** `<row>/<rows>:<col> <セル参照>` のみ。`S` 集計結果表示中(`m.sumCol >= 0`)は `renderFooter` が `fitFooter` 自体を経由せず、ピンも丸ごと出さない。**集計中(`summing...`、結果が届く前)はまだ `sumCol` が更新されていないため対象外** — `sumResultMsg` ハンドラが `m.summing = false` と `m.sumCol = msg.col` を同時にセットするので、両者が同時に真になる描画フレームは無い |
 
 `S` 集計結果の `helpMoreHint`(`"H for more"`)もこの階層に属さない — `fitFooter` を経由しない
 `truncateWithHint` 方式なので、`prioHelp` のように低優先度で落ちるのではなく、常に残る。
@@ -286,7 +286,7 @@ drop ループに実際の候補として渡すことで、他のどのセグメ
 | `&` フィルタプロンプト・拡張モード | プロンプト中に `Tab` | ヒントが `tab for plain filter` に変化、プロンプト先頭が `&/` に | プロンプト乗っ取り | 同上 | |
 | `&` フィルタ確定後 | フィルタ確定(非空クエリ) | ファイル名、区切り文字、アクティブクエリのエコー(`prioState`)、位置ピン + `[H]` | 通常 | 約40〜70 | クエリは `footerQueryWidth`=24 で切り詰め |
 | 保存先入力プロンプト | `w`(stdin経由でデフォルト保存先が無いとき) | (フッター丸ごとプロンプト、ヒント無し) | プロンプト乗っ取り | 入力幅次第 | プロンプト文言は `"save to: "` |
-| 終了確認 | `q`(未保存編集あり) | 1メッセージのみ(`prioPin`) | 終了確認専用 | メッセージ長次第 | `"N unsaved edit(s) — y: quit without saving, w: save and quit, other: cancel"`(N は `totalUnsavedEdits()`、全シート合計) |
+| 終了確認 | `q`(未保存編集あり) | 1メッセージのみ | 終了確認専用 | メッセージ長次第 | `"N unsaved edit(s) — y: quit without saving, w: save and quit, other: cancel"`(N は `totalUnsavedEdits()`、全シート合計)。狭い幅では短い言い方(5.5節) |
 | `S` 集計中 | `S`(結果が届く前) | ファイル名、区切り文字、`summing...`(`prioState`)、位置ピン + `[H]` | 通常 | 約45〜70 | **`S` 専用経路にはまだ入らない** — `m.sumCol` は結果到着時(`sumResultMsg`)まで更新されないため、この時点では通常時と同じ全セグメントが対象 |
 | `S` 集計結果・数値/混在列 | `S` 完了(数値が1件でもある列) | `sum`/`avg`/`min`/`max`/`n` を2スペース区切りの1本の文字列にした `sumFooterLine` + `helpMoreHint`(優先度は無い、`truncateWithHint` が幅に応じて truncate するだけ)。ファイル名・区切り文字・`[H]`・位置ピンは一切出ない | `S` 集計結果の truncate+ヒント乗っ取り(1節) | 値の桁数次第(上限なし) | 混在列も数値部分だけ集計(`sumColMixed`)。数値は全精度の10進表記(`sumFooterNumber`)。狭い端末では値が途中で切れうる(`H` で完全版が見られる) |
 | `S` 集計結果・テキスト列 | `S` 完了(数値0件) | `top:<最頻値> ×<件数>`(2回以上出現する値が無ければ省略)+ `unique:<unique>/<nonNull>` を1本にした `sumFooterLine` + `helpMoreHint` | `S` 集計結果の truncate+ヒント乗っ取り(1節) | 約30〜60 | 最頻値は `footerSampleWidth`=10 文字で切り詰め。旧「先頭から最大3件のサンプル値」は廃止(ユーザーからの「情報として意味がない」という指摘) |
@@ -311,12 +311,10 @@ drop ループに実際の候補として渡すことで、他のどのセグメ
 2. ~~**プロンプトのヒント表示が `&` にしか無い**~~ **実装済み**: `searchPromptHint` を新設し、
    `/` プロンプトに `"& to filter"`、`?` プロンプトに `"H for help"` という薄字ヒントを
    追加した(`filterPromptHint` と同じ右寄せ・`hintStyle`・幅不足なら丸ごと省略の作法)
-3. **終了確認だけ `fitFooter` の呼び出しが特別扱い**: 通常フッターは `footerSegments()` が組み立てた
-   スライスを渡すのに対し、終了確認は呼び出し側でその場限りの1要素スライスを組み立てている。
-   汎用的な「1セグメントだけの `fitFooter` 呼び出し」ヘルパーを切り出せば、`View()` 側の記述が
-   短くなる
-4. **プロンプト乗っ取り経路は `fitFooter` の幅管理を一切受けない**: 通常フッターと
-   終了確認は `fitFooter` の優先度ドロップ・右寄せピンの恩恵を受けるが、プロンプト自体
+3. ~~**終了確認だけ `fitFooter` の呼び出しが特別扱い**~~ **解消済み**: 終了確認は `fitFooter` を
+   使わず、`quitQuestion` が幅に合わせて言い方を選ぶ(#8)
+4. **プロンプト乗っ取り経路は `fitFooter` の幅管理を一切受けない**: 通常フッターは
+   `fitFooter` の優先度ドロップ・右寄せピンの恩恵を受けるが、プロンプト自体
    (`m.input.View()`)は完全に別ロジック(`textinput` 任せ)。長大な入力に対する挙動が経路によって
    異なる、という非対称そのものは把握しておく価値がある(変更提案はしない)
 5. ~~**シート名(通常表示時)だけ幅の束縛が無い**~~ **実装済み**: シート名をファイル名に
@@ -394,6 +392,14 @@ save to:
 
 ```text
 1 unsaved edit(s) — y: quit without saving, w: save and quit, other: cancel
+```
+
+入らない幅では、次のうち入る最初のもの。どれも入らなければ、最後のものを末尾で切る。
+
+```text
+1 unsaved edit(s) — quit? y: discard, w: save, other: cancel
+quit? y: discard, w: save, other: cancel
+y: discard, w: save, other: cancel
 ```
 
 ### 5.6 `S` 集計結果

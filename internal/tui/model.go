@@ -2312,6 +2312,25 @@ func (m *Model) dispatchAction(action keymap.Action, count string) tea.Cmd {
 	return cmd
 }
 
+// quitQuestion is the question "q" asks about edits unsaved edits, in the
+// longest wording that fits width: what the keys do matters more than the
+// count, so the count goes first (see questionFooter, whose keys get
+// shorter the same way).
+func quitQuestion(edits, width int) string {
+	count := fmt.Sprintf("%d unsaved edit(s) — ", edits)
+	const keys = "y: discard, w: save, other: cancel"
+	for _, question := range []string{
+		count + "y: quit without saving, w: save and quit, other: cancel",
+		count + "quit? " + keys,
+		"quit? " + keys,
+	} {
+		if layout.Width(question) <= width {
+			return question
+		}
+	}
+	return layout.Truncate(keys, width)
+}
+
 // handleConfirmQuitKey guards "q" against silently discarding overlay
 // edits that no save has captured yet (see the dirty field's doc) — most
 // importantly piped stdin input, which never autosaves. "y"/"Y" quits
@@ -4753,9 +4772,7 @@ func (m *Model) View() tea.View {
 	case m.mode == modeConfirmReopen:
 		b.WriteString(m.reopenQuestion())
 	case m.mode == modeConfirmQuit:
-		b.WriteString(fitFooter([]footerSegment{{text: fmt.Sprintf(
-			"%d unsaved edit(s) — y: quit without saving, w: save and quit, other: cancel",
-			m.totalUnsavedEdits()), prio: prioPin}}, "", "", "", prioPin, prioPinSuffix, prioHelp, m.width))
+		b.WriteString(quitQuestion(m.totalUnsavedEdits(), m.width))
 	case m.pending == "g" && len(m.sheetNames) > 1:
 		// The same whole-line takeover a prompt gets, on request: the tab
 		// strip used to be just one more footerSegment, bounded to
@@ -5510,7 +5527,7 @@ const (
 	prioState
 	prioAlarm // things whose absence loses data or misleads: errors, statuses
 
-	prioPin // never dropped; only the quit confirmation's whole-line message and the position pin's own core ("<row>/<rows>:<col>") use it
+	prioPin // never dropped; only the position pin's own core ("<row>/<rows>:<col>") uses it
 )
 
 // footerSegment is one " | "-separated run of the footer, tagged with how
@@ -5537,7 +5554,7 @@ const footerGap = 2
 // must always answer — at the line's right edge. Whole segments are
 // dropped — lowest priority first — until what remains fits within width.
 // Ties are broken by position, so later segments go first. pinCore may be
-// "" (the quit confirmation owns the whole line).
+// "" (no pin).
 //
 // The pin itself is two independently-droppable pieces, not one atomic
 // string: pinCore ("<row>/<rows>:<col>") and pinSuffix (the "NN%"/"Top"/
@@ -5567,10 +5584,9 @@ const footerGap = 2
 // accepts exactly this kind of mid-word cut for those two now that both
 // have a complete version one "H" press away.)
 //
-// The Truncate calls are backstops for a terminal narrower than pinCore (or
-// than the quit confirmation's pinned message) itself; they should be
-// unreachable in practice, since every unbounded input is bounded on the
-// way in.
+// The Truncate calls are backstops for a terminal narrower than pinCore
+// itself; they should be unreachable in practice, since every unbounded
+// input is bounded on the way in.
 // fitFooter's pin is a three-part cluster — core, then an optional
 // suffix, then an optional trailing hint — all right-aligned together as
 // one unit, in that fixed reading order. pinHelp exists for "[H]"
