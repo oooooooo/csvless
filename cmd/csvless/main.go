@@ -592,9 +592,9 @@ func runProgram(ctx context.Context, model *tui.Model) error {
 // newProgram builds the program and switches its renderer to lay cells out
 // at grapheme width (ansi.GraphemeWidth), the width layout.Width pads cells
 // to and the width terminals draw a VS16 emoji such as "☘️" at (2 cells).
-// Bubble Tea otherwise uses ansi.WcWidth, which counts that emoji as 1, so
-// the renderer's model of the screen drifts a cell from what was drawn and
-// later updates land a cell off. Bubble Tea has no option for the width
+// Bubble Tea otherwise uses ansi.WcWidth, which counts that emoji as 1 and a
+// family emoji, of 2 cells, as 6, so the renderer takes a full row with the
+// family for one too long and leaves its end out. Bubble Tea has no option for the width
 // method; it switches only when the terminal reports Unicode core mode
 // (2027), so that report is sent as if the terminal had made it. The switch
 // also turns mode 2027 on, which tells a terminal that supports it to

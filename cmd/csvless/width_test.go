@@ -17,13 +17,12 @@ import (
 	"github.com/oooooooo/csvless/internal/testenv"
 )
 
-// widthProbe draws prefix+"ab" over "zz" and then, once told to,
-// prefix+"aX": the renderer rewrites only the changed cell, moving the
-// cursor there from the end of "zz", so the column X lands in is where the
-// renderer's own cell model puts it.
+// widthProbe draws text and "b" over "zz" and then, once told to, text and
+// "X". switched gets a value once the renderer has been told how to measure.
 type widthProbe struct {
-	prefix  string
-	changed bool
+	text     string
+	changed  bool
+	switched chan struct{}
 }
 
 type changeMsg struct{}
@@ -31,18 +30,24 @@ type changeMsg struct{}
 func (p *widthProbe) Init() tea.Cmd { return nil }
 
 func (p *widthProbe) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if _, ok := msg.(changeMsg); ok {
+	switch msg.(type) {
+	case changeMsg:
 		p.changed = true
 		return p, tea.Quit
+	case tea.ModeReportMsg: // Bubble Tea has acted on it by now
+		select {
+		case p.switched <- struct{}{}:
+		default:
+		}
 	}
 	return p, nil
 }
 
 func (p *widthProbe) View() tea.View {
 	if p.changed {
-		return tea.NewView(p.prefix + "aX\nzz")
+		return tea.NewView(p.text + "X\nzz")
 	}
-	return tea.NewView(p.prefix + "ab\nzz")
+	return tea.NewView(p.text + "b\nzz")
 }
 
 // syncBuffer lets the test read what the program goroutine writes.
@@ -197,19 +202,26 @@ func screenRows(out string, rows, cols int) []string {
 }
 
 // TestNewProgram_LaysOutCellsAtGraphemeWidth checks that the renderer's
-// cell model counts a VS16 emoji such as "☘️" as the 2 cells that
-// layout.Width pads it to and that terminals draw it at. Bubble Tea's own
-// default (ansi.WcWidth) counts it as 1, so an update the renderer
-// positioned by its model wrote "X" over the "a" next to the emoji and left
-// "☘️Xb" on screen.
+// cell model counts characters of several runes as layout.Width does and as
+// terminals draw them. Bubble Tea's own default (ansi.WcWidth) counts the
+// family as 6 cells, not 2, so it takes a row that fills the screen for one
+// too long and leaves its end out: the footer of a file so named lost the
+// cell name at its right end.
 func TestNewProgram_LaysOutCellsAtGraphemeWidth(t *testing.T) {
-	checkProbeRow(t, "\u2618\uFE0F")
+	for _, prefix := range []string{
+		"\u2618\uFE0F",
+		"\U0001F468\u200D\U0001F469\u200D\U0001F467",
+		"\U0001F44D\U0001F3FD",
+		"किताब",
+	} {
+		checkProbeRow(t, prefix)
+	}
 }
 
 // TestNewProgram_LaysOutAmbiguousCellsAsWideWhenAmbiguousIsWide checks the
 // renderer's cell model against layout.Width under RUNEWIDTH_EASTASIAN=1,
-// where both count "…" as 2 cells: a disagreement would put the X of a
-// later update one cell off.
+// where both count "…" as 2 cells: a model that counted more would leave
+// the end of a full row out.
 func TestNewProgram_LaysOutAmbiguousCellsAsWideWhenAmbiguousIsWide(t *testing.T) {
 	if !testenv.Wide(t) {
 		return
@@ -217,12 +229,14 @@ func TestNewProgram_LaysOutAmbiguousCellsAsWideWhenAmbiguousIsWide(t *testing.T)
 	checkProbeRow(t, "\u2026")
 }
 
-// checkProbeRow runs widthProbe with prefix and checks that its update
-// lands right after prefix+"a".
+// checkProbeRow runs widthProbe with prefix and as many letters as fill the
+// row, and checks that its update shows to the last cell.
 func checkProbeRow(t *testing.T, prefix string) {
 	t.Helper()
 	var out syncBuffer
-	p := newProgram(&widthProbe{prefix: prefix},
+	text := prefix + strings.Repeat("a", 19-layout.Width(prefix))
+	switched := make(chan struct{}, 1)
+	p := newProgram(&widthProbe{text: text, switched: switched},
 		onTestTerminal(&out, 20, 3)...)
 	go func() {
 		// A change made before the first frame is drawn is not a diff.
@@ -234,12 +248,18 @@ func checkProbeRow(t *testing.T, prefix string) {
 			}
 			time.Sleep(time.Millisecond)
 		}
+		// newProgram's switch comes from a goroutine of its own. If it
+		// never comes, the row shows what is lost without it.
+		select {
+		case <-switched:
+		case <-time.After(5 * time.Second):
+		}
 		p.Send(changeMsg{})
 	}()
 	if _, err := p.Run(); err != nil {
 		t.Fatalf("%v: %q", err, out.String())
 	}
-	if got, want := screenRow(t, out.String(), 0), prefix+"aX"; got != want {
+	if got, want := screenRow(t, out.String(), 0), text+"X"; got != want {
 		t.Errorf("row 0 = %q, want %q; output %q", got, want, out.String())
 	}
 }
