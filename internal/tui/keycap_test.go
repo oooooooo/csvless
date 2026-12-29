@@ -18,10 +18,7 @@ import (
 // the version Bubble Tea v2.4.1 brought.
 func TestView_ClusterOnAnASCIILetterKeepsTheColumns(t *testing.T) {
 	clusters := []string{"1\uFE0F\u20E3", "#\uFE0F\u20E3", "1\u20E3", "a\u0301", "x\u0323\u0301", "1\uFE0F\u20E32\uFE0F\u20E3", "a1\uFE0F\u20E3b"}
-	content := "name,id\n"
-	for _, c := range clusters {
-		content += c + ",7\n"
-	}
+	content := "name,id\n" + strings.Join(clusters, ",7\n") + ",7\n"
 	for _, border := range []bool{false, true} {
 		for _, color := range []bool{false, true} {
 			t.Run(fmt.Sprintf("border=%v/color=%v", border, color), func(t *testing.T) {
@@ -31,16 +28,17 @@ func TestView_ClusterOnAnASCIILetterKeepsTheColumns(t *testing.T) {
 				canvas := lipgloss.NewCanvas(40, len(clusters)+8).Compose(lipgloss.NewLayer(m.View().Content))
 				// row is what the renderer has at line y: its text, and the
 				// column id's value or label starts at.
-				row := func(y int, id string) (text string, at int) {
-					at = -1
+				row := func(y int, id string) (string, int) {
+					var text strings.Builder
+					at := -1
 					for x := range 40 {
 						c := canvas.CellAt(x, y)
 						if c.Content == id && x > 0 && (canvas.CellAt(x-1, y).Content == " " || canvas.CellAt(x-1, y).Content == "│") {
 							at = x
 						}
-						text += c.Content
+						text.WriteString(c.Content)
 					}
-					return text, at
+					return text.String(), at
 				}
 				header, first := 0, 1
 				if border {
