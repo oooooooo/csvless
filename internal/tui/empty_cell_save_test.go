@@ -79,7 +79,7 @@ func TestSave_RowOfOneEmptyCellIsKept(t *testing.T) {
 	}
 }
 
-// TestSave_RowOfOneEmptyCellWithAQuoteDelimiter is `-d '"'`, a delimiter
+// TestSave_RowOfOneEmptyCellWithAQuoteDelimiter is a quote, a delimiter
 // encoding/csv refuses, on an empty line of a file without a header. The
 // line reads as a row with no cells, so filling it is the first edit
 // to reach the writer, which refuses the delimiter; emptying it again

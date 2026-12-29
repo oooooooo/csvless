@@ -303,6 +303,11 @@ func parseOptions(delimiter, encoding string) (csvindex.Options, error) {
 		if len(runes) != 1 {
 			return opts, fmt.Errorf("-d must be a single character (or \"tab\"), got %q", delimiter)
 		}
+		// What encoding/csv can't split at: a file opened with it could
+		// show nothing. An invalid byte comes out of []rune as U+FFFD.
+		if strings.ContainsRune("\"\r\n\x00\ufffd", runes[0]) {
+			return opts, fmt.Errorf("-d can't be a quote, a line break, NUL or an invalid character, got %q", delimiter)
+		}
 		opts.Delimiter = runes[0]
 	}
 

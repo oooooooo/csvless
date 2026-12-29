@@ -129,13 +129,15 @@ func promptWindow(input textinput.Model, width, shift int) (line string, cursor,
 	return input.Styles().Focused.Prompt.Render(prompt) + text, layout.Width(prompt) + cursor, next
 }
 
-// promptError is input's error after its text, cut to what is left of
-// width, and "" when that is too little to say anything.
-func promptError(input textinput.Model, width int) string {
-	const gap, least = 2, 12
-	room := width - layout.Width(input.Prompt) - layout.Width(input.Value()) - 1 - gap
-	if room < least {
-		return ""
+// withPromptError is line, input's as promptWindow draws it, with input's
+// error after it. An error with no room there takes the line, so that it
+// can be read: the text is back with the next key, which ends the error.
+func withPromptError(input textinput.Model, width int, line string, cursor int) (string, int) {
+	const gap = 2
+	msg := footerText(input.Err.Error(), width)
+	used := layout.Width(input.Prompt) + layout.Width(input.Value()) + 1 + gap
+	if used+layout.Width(msg) <= width {
+		return line + strings.Repeat(" ", gap) + footerErrorStyle.Render(msg), cursor
 	}
-	return strings.Repeat(" ", gap) + footerErrorStyle.Render(footerText(input.Err.Error(), room))
+	return footerErrorStyle.Render(msg), min(layout.Width(msg), max(width-1, 0))
 }

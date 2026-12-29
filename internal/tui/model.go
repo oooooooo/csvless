@@ -68,6 +68,9 @@ const (
 	// height must never depend on them). A save question, opened and
 	// closed only by keys, adds a line of its own (see footerLines).
 	footerRows = 1
+	// borderRows is the lines -border adds: above the header, below it,
+	// and below the rows.
+	borderRows = 3
 )
 
 // borderGlyphs is the set of glyphs -border draws with. Every glyph must
@@ -1338,9 +1341,10 @@ func (m *Model) footerLines() int {
 }
 
 // bordered reports whether the grid has -border's lines: they are left out
-// of a screen with no room between its two sides for even one cell.
+// of a screen with no room between its two sides for even one cell, or
+// for its own three beside the header, a row and the footer.
 func (m *Model) bordered() bool {
-	return m.border && m.width > 2
+	return m.border && m.width > 2 && m.height >= borderRows+headerLine+1+footerRows
 }
 
 // borderLines is how many extra screen lines -border spends on box-drawing
@@ -1352,7 +1356,7 @@ func (m *Model) borderLines() int {
 	if !m.bordered() {
 		return 0
 	}
-	return 3
+	return borderRows
 }
 
 // gridWidth is the display-cell budget left for column content plus
@@ -2216,9 +2220,9 @@ func (m *Model) dispatchAction(action keymap.Action, count string) tea.Cmd {
 	case keymap.PageUp:
 		m.row = clamp(m.row-m.visibleDataRows(), 0, m.maxRow())
 	case keymap.HalfPageDown:
-		m.row = clamp(m.row+m.visibleDataRows()/2, 0, m.maxRow())
+		m.row = clamp(m.row+halfPage(m.visibleDataRows()), 0, m.maxRow())
 	case keymap.HalfPageUp:
-		m.row = clamp(m.row-m.visibleDataRows()/2, 0, m.maxRow())
+		m.row = clamp(m.row-halfPage(m.visibleDataRows()), 0, m.maxRow())
 	case keymap.GoToTop:
 		m.row = 0
 	case keymap.GoToBottom:
@@ -2408,9 +2412,9 @@ func scrolled(key string, top, height int) (int, bool) {
 	case "ctrl+b", "b", "pgup":
 		top -= height
 	case "d", "ctrl+d":
-		top += height / 2
+		top += halfPage(height)
 	case "u", "ctrl+u":
-		top -= height / 2
+		top -= halfPage(height)
 	case "g", "<":
 		top = 0
 	case "G", ">":
@@ -2420,6 +2424,10 @@ func scrolled(key string, top, height int) (int, bool) {
 	}
 	return max(top, 0), true
 }
+
+// halfPage is how far d and u move on a screen of height lines: at least
+// one, as in less, so that they work on the lowest.
+func halfPage(height int) int { return max(height/2, 1) }
 
 // cellValue resolves what a cell currently reads as, preferring an unsaved
 // Overlay edit over the file's raw field. A field its row doesn't have is
@@ -4784,15 +4792,15 @@ func (m *Model) View() tea.View {
 	case promptOpen:
 		var line string
 		line, promptCursor, m.promptShift = promptWindow(input, m.width, m.promptShift)
-		b.WriteString(line)
 		switch {
 		case input.Err != nil:
-			b.WriteString(promptError(input, m.width))
+			line, promptCursor = withPromptError(input, m.width, line, promptCursor)
 		case m.mode == modeFilter:
-			b.WriteString(filterPromptHint(input, m.filterPromptExtended, m.width))
+			line += filterPromptHint(input, m.filterPromptExtended, m.width)
 		case m.mode == modeSearch:
-			b.WriteString(searchPromptHint(input, m.searchEntryForward, m.width))
+			line += searchPromptHint(input, m.searchEntryForward, m.width)
 		}
+		b.WriteString(line)
 	case m.mode == modeConfirmConflict:
 		reason, keys := "changed on disk", "o: overwrite with this session's version, c: save a copy, other: cancel"
 		short := "o: overwrite, c: copy, other: cancel"
@@ -4834,11 +4842,14 @@ func (m *Model) View() tea.View {
 		b.WriteString(m.renderFooter(m.width))
 	}
 
-	view := m.newView(b.String())
+	// A header, a row and a footer are drawn on any screen. A lower one
+	// shows the last of them, as less's always does: the footer is where a
+	// prompt or a question is, and the row above it has the cursor.
+	lines := strings.Split(b.String(), "\n")
+	above := max(len(lines)-max(m.height, 1), 0)
+	view := m.newView(strings.Join(lines[above:], "\n"))
 	if promptOpen {
-		// The input line is always the last one written above: one header
-		// line, -border's own box-drawing lines (borderLines), then visible
-		// data/padding lines, then this one — see
+		// The input line is always the last one written above — see
 		// input.Cursor's doc on why a real cursor (rather than the
 		// library's inline "virtual" one, which newInput turns off) is
 		// what an IME's composition overlay actually anchors to.
@@ -4851,7 +4862,7 @@ func (m *Model) View() tea.View {
 		// layout.Width, as the grid is.
 		if c := input.Cursor(); c != nil {
 			c.X = promptCursor
-			c.Y = 1 + m.borderLines() + visible
+			c.Y = len(lines) - 1 - above
 			view.Cursor = c
 		}
 	}

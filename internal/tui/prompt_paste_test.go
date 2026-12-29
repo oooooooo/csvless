@@ -12,6 +12,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/oooooooo/csvless/internal/csvindex"
+	"github.com/oooooooo/csvless/internal/layout"
+	"github.com/oooooooo/csvless/internal/testenv"
 )
 
 var ctrlV = tea.KeyPressMsg{Code: 'v', Mod: tea.ModCtrl}
@@ -191,5 +193,84 @@ func TestPaste_OutsideAPromptIsIgnored(t *testing.T) {
 	_, cmd := m.Update(tea.PasteMsg{Content: "jjq"})
 	if cmd != nil || m.row != 0 || m.View().Content != before {
 		t.Error("the text did something")
+	}
+}
+
+// TestPrompt_PasteFailsBesideALongText: with no room beside the text the
+// failure was not told at all. It takes the line until the next key.
+func TestPrompt_PasteFailsBesideALongText(t *testing.T) {
+	for _, prompt := range []string{"/", "&", "w"} {
+		setClipboard(t, "", errors.New("no clipboard here"))
+		m := promptModel(t, prompt)
+		resize(m, 40, 10)
+		typeKeys(m, "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMN")
+		before, cursor := promptLine(t, m)
+		m.handleKey(ctrlV)
+		if line, at := promptLine(t, m); line != "paste failed: no clipboard here" || at != 31 {
+			t.Errorf("%s: %q, cursor at %d; want the failure, the cursor at its end", prompt, line, at)
+		}
+		m.handleKey(tea.KeyPressMsg{Code: tea.KeyEnd})
+		if line, at := promptLine(t, m); line != before || at != cursor {
+			t.Errorf("%s: after the next key %q, cursor at %d; want %q, %d", prompt, line, at, before, cursor)
+		}
+	}
+}
+
+// TestPrompt_PasteFailsBesideTheText: where the whole failure has room, the
+// text stays, and the cursor on it.
+func TestPrompt_PasteFailsBesideTheText(t *testing.T) {
+	setClipboard(t, "", errors.New("no clipboard here"))
+	m := promptModel(t, "/")
+	typeKeys(m, "abc")
+	for _, tc := range []struct {
+		width  int
+		line   string
+		cursor int
+	}{
+		{38, "/abc   paste failed: no clipboard here", 4},
+		{37, "paste failed: no clipboard here", 31},
+	} {
+		resize(m, tc.width, 10)
+		m.handleKey(ctrlV)
+		if line, at := promptLine(t, m); line != tc.line || at != tc.cursor {
+			t.Errorf("width %d: %q, cursor at %d; want %q, %d", tc.width, line, at, tc.line, tc.cursor)
+		}
+	}
+}
+
+// TestPrompt_PasteFailsAtEveryWidth: the failure fits the screen, with the
+// cursor on it, beside a text or in its place; so it does low down.
+func TestPrompt_PasteFailsAtEveryWidth(t *testing.T) {
+	setClipboard(t, "", errors.New("クリップボード \x1b[31mhelper isn't there…"))
+	for _, p := range promptsToOpen {
+		for _, text := range []string{"", "abc", "売上の集計ファイル2026年度その2とその3の続き"} {
+			m := p.open(t)
+			m.input.SetValue("")
+			typeKeys(m, text)
+			for width := 1; width <= 100; width++ {
+				resize(m, width, 1+width%4)
+				m.View()
+				m.handleKey(ctrlV)
+				v := m.View()
+				lines := strings.Split(stripANSI(v.Content), "\n")
+				line := lines[len(lines)-1]
+				if w := layout.Width(strings.TrimRight(line, " ")); w > width {
+					t.Errorf("%s, %q, width %d: %d cells: %q", p.name, text, width, w, line)
+				}
+				if v.Cursor.X < 0 || v.Cursor.X >= width || v.Cursor.Y != len(lines)-1 {
+					t.Errorf("%s, %q, width %d: cursor at %d,%d", p.name, text, width, v.Cursor.X, v.Cursor.Y)
+				}
+				if width >= layout.Width("paste failed…") && !strings.Contains(line, "paste failed") {
+					t.Errorf("%s, %q, width %d: %q doesn't say that the paste failed", p.name, text, width, line)
+				}
+			}
+		}
+	}
+}
+
+// TestPrompt_PasteFailsAmbiguousIsWide: the same where "…" takes 2 cells.
+func TestPrompt_PasteFailsAmbiguousIsWide(t *testing.T) {
+	if testenv.Wide(t) {
+		TestPrompt_PasteFailsAtEveryWidth(t)
 	}
 }

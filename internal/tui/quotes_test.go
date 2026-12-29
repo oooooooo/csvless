@@ -100,7 +100,8 @@ func TestQuotes_RowsWithAQuoteInsideAFieldAreShown(t *testing.T) {
 	}
 }
 
-// TestQuotes_QuoteAsDelimiterIsStillRefused is `-d '"'`: encoding/csv
+// TestQuotes_QuoteAsDelimiterIsStillRefused is a quote as csvindex's
+// delimiter, which -d itself refuses (parseOptions): encoding/csv
 // can't split on a quote, and the screen says so as before, rather than
 // taking every row for one with quotes out of place.
 func TestQuotes_QuoteAsDelimiterIsStillRefused(t *testing.T) {

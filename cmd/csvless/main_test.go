@@ -103,6 +103,21 @@ func TestParseOptions_UnknownEncodingIsError(t *testing.T) {
 	}
 }
 
+// TestParseOptions_DelimiterCSVCantHave: the file opened with these, and
+// every screen of it was "error reading header" (#58).
+func TestParseOptions_DelimiterCSVCantHave(t *testing.T) {
+	for _, d := range []string{"\"", "\n", "\r", "\x00", "\xff", "\ufffd"} {
+		if _, err := parseOptions(d, "auto"); err == nil || !strings.Contains(err.Error(), "-d") {
+			t.Errorf("parseOptions(%q) = %v, want an error about -d", d, err)
+		}
+	}
+	for _, d := range []string{";", "|", " ", "a", "é", "、", "\x1f"} {
+		if _, err := parseOptions(d, "auto"); err != nil {
+			t.Errorf("parseOptions(%q) = %v, want it accepted", d, err)
+		}
+	}
+}
+
 // TestCheckStdinOptions_RejectsShiftJIS covers -encoding=sjis on piped
 // input. Piped input is always read as UTF-8 (see csvindex.OpenGrowing), so
 // the flag was silently ignored and Shift_JIS text showed up garbled with
