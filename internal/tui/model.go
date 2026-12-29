@@ -529,10 +529,10 @@ type Model struct {
 	malformedRows int
 
 	// rowCache holds already-decoded-and-prepared rows, keyed by data row
-	// index. Decoding a row means fully CSV-parsing it via encoding/csv,
-	// which is proportional to that row's raw content — and a real CSV in
-	// the wild (this project's own sample data) can have a single row
-	// hundreds of KB long. Without this cache, every render (i.e. every
+	// index. Decoding a row, even only the start of each cell
+	// (csvindex.File.RowStart), goes through all of its raw content — and
+	// a real CSV in the wild (this project's own sample data) can have a
+	// single row hundreds of KB long. Without this cache, every render (i.e. every
 	// keystroke) would re-decode every visible row from scratch even
 	// though a single cursor move typically changes only one row at the
 	// edge of the viewport, which measured at ~60ms per render on the
@@ -1698,6 +1698,7 @@ func (m *Model) resetView() {
 	m.widthCacheRows = nil
 	m.widthCacheWidths = nil
 	m.rowCache = make(map[int]shownRow)
+	m.row0.file, m.row0.fields, m.row0.err = nil, nil, nil
 	m.skippedRows = 0
 	m.malformedRows = 0
 	m.indexingDone = m.file.Indexed()
@@ -2456,10 +2457,8 @@ func (m *Model) cellValue(dr, col int) (value string, ok bool) {
 	if v, ok := m.computedValue(dr, col); ok {
 		return v, true
 	}
-	if v, ok := m.file.FieldAt(dr+m.headerRows, col); ok {
-		return v, true
-	}
-	return "", m.file.HasRow(dr + m.headerRows)
+	value, err := m.file.Cell(dr+m.headerRows, col)
+	return value, err == nil
 }
 
 // autosave saves the sheet on screen after an edit (v, p, U), as every
@@ -4533,9 +4532,10 @@ func (m *Model) headerFields() (labels []string, malformed bool, err error) {
 
 // readRow0 returns the start of each cell of file row 0, in a slice of the
 // caller's own. Whether the file still has the row is asked each time:
-// where no other row is read, that is what finds a file cut short.
+// where no other row is read, that is what finds a file cut short. A read
+// that failed is tried again: the next one may not.
 func (m *Model) readRow0() ([]string, error) {
-	if m.row0.file != m.file || !m.file.HasRow(0) {
+	if m.row0.file != m.file || !shown(m.row0.err) || !m.file.HasRow(0) {
 		m.row0.fields, m.row0.err = m.file.RowStart(0, cellStart)
 		m.row0.file = m.file
 	}
@@ -4576,10 +4576,9 @@ func (m *Model) columnName(col int) string {
 	if err != nil || col < 0 || col >= len(header) {
 		return fmt.Sprintf("column %d", col+1)
 	}
-	// Bounded and sanitized, not raw: headerFields returns a fresh slice
-	// straight from the file, so View's own prepareRow never touches this
-	// one, and a header cell is as free as any other to be enormous or to
-	// hold an embedded newline. maxColWidth because that's already the cap
+	// Sanitized, not raw: headerFields returns a fresh slice of the cells'
+	// starts, so View's own prepareRow never touches this one, and a
+	// header cell is as free as any other to hold an embedded newline. maxColWidth because that's already the cap
 	// the grid shows this same string under.
 	return footerText(header[col], maxColWidth)
 }

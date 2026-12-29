@@ -3465,7 +3465,7 @@ func footerOf(t *testing.T, m *Model) string {
 }
 
 // multiLineHeaderCSV has an RFC 4180 embedded newline inside a quoted
-// header cell. encoding/csv passes it through verbatim, so anything that
+// header cell. Decoding passes it through verbatim, so anything that
 // renders a header field without sanitizing it injects a real line break
 // into a fixed-height screen.
 const multiLineHeaderCSV = "\"a\nb\",c\n1,2\n3,4\n"

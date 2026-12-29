@@ -10,7 +10,8 @@ import (
 
 // TestRowStart_IsRowCut covers RowStart against Row, which reads valid
 // rows with encoding/csv: each field is Row's, cut to its first limit
-// bytes, and a row that isn't valid CSV has the same malformed cells. The
+// bytes, and a row that isn't valid CSV has the same malformed cells. Cell
+// is each of Row's fields, whole. The
 // rows are random, made of what a cut can fall inside of: a doubled
 // quote, a CRLF, a character, a delimiter of several bytes.
 func TestRowStart_IsRowCut(t *testing.T) {
@@ -34,6 +35,12 @@ func TestRowStart_IsRowCut(t *testing.T) {
 			waitIndexed(t, f)
 			for i := range f.RowCount() {
 				raw, _, _ := f.RawRow(i)
+				whole, _ := f.Row(i)
+				for c, want := range append(whole, "") { // and one past the last
+					if v, err := f.Cell(i, c); err != nil || v != want {
+						t.Fatalf("cell %d of row %d of %q is %q, %v; want %q", c, i, raw, v, err, want)
+					}
+				}
 				for _, limit := range []int{1, 2, 3, 5, 1000} {
 					want, wantErr := f.Row(i)
 					for c, v := range want {
