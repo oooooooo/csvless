@@ -671,9 +671,33 @@ func (f *File) Indexed() bool {
 	return f.indexed
 }
 
+// HasRow reports whether row i can be read: it was found, and the file
+// wasn't cut short before its end. It reads the row's last byte at most.
+func (f *File) HasRow(i int) (ok bool) {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	if f.closed || i < 0 || i >= f.rows.len() {
+		return false
+	}
+	defer endGuard(f, guard(), &ok, false)
+	_, ok = f.span(i)
+	return ok
+}
+
 // Row decodes and returns the fields of row i. Only that row's bytes are
 // re-parsed, so this stays cheap regardless of file size.
 func (f *File) Row(i int) (fields []string, err error) {
+	return f.decodeRow(i, func(span []byte) ([]string, error) { return fieldsOf(span, f.delimiter) })
+}
+
+// RowStart is Row with each field cut to its first limit bytes: what the
+// grid draws of a row, without copying a cell of hundreds of MB to draw
+// its first few characters. The cut may fall inside a character.
+func (f *File) RowStart(i, limit int) (fields []string, err error) {
+	return f.decodeRow(i, func(span []byte) ([]string, error) { return fieldStartsOf(span, f.delimiter, limit) })
+}
+
+func (f *File) decodeRow(i int, decode func(span []byte) ([]string, error)) (fields []string, err error) {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 	if f.closed {
@@ -687,7 +711,7 @@ func (f *File) Row(i int) (fields []string, err error) {
 	if !ok {
 		return nil, ErrCutShort
 	}
-	return fieldsOf(span, f.delimiter)
+	return decode(span)
 }
 
 // FieldAt decodes only column col of row i, without decoding the row's

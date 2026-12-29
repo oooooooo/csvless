@@ -538,9 +538,14 @@ func resolveSheet(wb *xlsxindex.Workbook, spec string) (int, error) {
 // headerDetectSampleRows caps how many rows resolveHeader samples: row 0
 // (the header candidate) plus up to this many data rows to compare it
 // against. Kept small since these rows are read individually via
-// file.Row, and the file's own synchronous quick scan may not have found
+// file.RowStart, and the file's own synchronous quick scan may not have found
 // more yet: a few hundred, or as few as 2 if they are megabytes long.
 const headerDetectSampleRows = 21
+
+// headerDetectCellBytes caps how much of each cell sampleRows reads. The
+// guess compares the cells' lengths, so it is far more than any cell but
+// one that would hold up the first screen.
+const headerDetectCellBytes = 1 << 20
 
 // resolveHeader decides whether file's row 0 should be treated as a
 // header. headerSet is true when the user passed -header explicitly (with
@@ -562,7 +567,7 @@ func sampleRows(file *csvindex.File, n int) [][]string {
 	}
 	rows := make([][]string, 0, n)
 	for i := 0; i < n; i++ {
-		row, err := file.Row(i)
+		row, err := file.RowStart(i, headerDetectCellBytes)
 		if err != nil {
 			continue
 		}

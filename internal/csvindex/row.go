@@ -91,6 +91,56 @@ func fieldsOf(span []byte, delimiter rune) ([]string, error) {
 	return record, err
 }
 
+// fieldStartsOf is fieldsOf with each field cut to its first limit bytes,
+// for the grid, which draws only the start of a cell. As less reads a
+// chopped line, it copies only what is drawn; the rest of a field is
+// walked over to find where the next one starts, and to tell whether it
+// is valid CSV.
+func fieldStartsOf(span []byte, delimiter rune, limit int) ([]string, error) {
+	span = withoutLastCR(span)
+	if len(span) == 0 {
+		return []string{}, nil
+	}
+	// A delimiter encoding/csv refuses ('"') is refused here as well.
+	if _, err := fieldsOf([]byte("a"), delimiter); err != nil {
+		return nil, err
+	}
+
+	d := delimiterBytes(delimiter)
+	var buf []byte
+	var ends, malformed []int
+	for i := 0; ; {
+		end, quoted := fieldEnd(span, i, d)
+		field := span[i:end]
+		if quoted {
+			buf = append(buf, quotedFieldStart(field, limit)...)
+		} else {
+			if bytes.IndexByte(field, '"') >= 0 {
+				malformed = append(malformed, len(ends))
+			}
+			buf = append(buf, field[:min(limit, len(field))]...)
+		}
+		ends = append(ends, len(buf))
+		if end >= len(span) {
+			break
+		}
+		i = end + len(d)
+	}
+
+	// One string shared by the fields, as encoding/csv makes them.
+	all := string(buf)
+	fields := make([]string, len(ends))
+	start := 0
+	for i, end := range ends {
+		fields[i] = all[start:end]
+		start = end
+	}
+	if malformed != nil {
+		return fields, &MalformedError{Cols: malformed, err: csv.ErrQuote}
+	}
+	return fields, nil
+}
+
 // withoutLastCR is span, a record's bytes, without the CR it ends in, if
 // any: the last row of a file with no final LF, or a row ending in CR CR
 // LF. encoding/csv drops that one CR, so the grid doesn't show it, and
@@ -335,7 +385,11 @@ func closingQuote(span []byte, i int) int {
 // The common case (no escaped quote or CR inside) returns a sub-slice of
 // raw itself rather than a copy: only those force an allocation.
 func decodeQuotedFieldBytes(raw []byte) []byte {
-	inner := raw[1 : len(raw)-1]
+	return unescape(raw[1 : len(raw)-1])
+}
+
+// unescape is decodeQuotedFieldBytes of what is between the quotes.
+func unescape(inner []byte) []byte {
 	if bytes.IndexByte(inner, '"') >= 0 {
 		inner = bytes.ReplaceAll(inner, []byte(`""`), []byte(`"`))
 	}
@@ -343,4 +397,14 @@ func decodeQuotedFieldBytes(raw []byte) []byte {
 		inner = bytes.ReplaceAll(inner, []byte("\r\n"), []byte("\n"))
 	}
 	return inner
+}
+
+// quotedFieldStart is the first limit bytes of decodeQuotedFieldBytes(raw).
+// Decoding turns two bytes into one at most (a doubled quote, a CRLF), so
+// twice limit bytes are enough; one of a pair cut in two there is past the
+// limit.
+func quotedFieldStart(raw []byte, limit int) []byte {
+	inner := raw[1 : len(raw)-1]
+	start := unescape(inner[:min(2*limit, len(inner))])
+	return start[:min(limit, len(start))]
 }

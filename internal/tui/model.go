@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -43,6 +44,11 @@ const indexPollInterval = 100 * time.Millisecond
 // hundreds of KB long) can't blow up the whole row layout. Full content is
 // still reachable via the ExpandCell action.
 const maxColWidth = 40
+
+// cellStart is how many bytes of a cell the grid reads: twice what
+// layout.PrepareCell looks at for maxColWidth cells (4 bytes each and one
+// more cell), so what it draws is what it would draw of the whole cell.
+const cellStart = 2 * 4 * (maxColWidth + 1)
 
 const (
 	separator = " "
@@ -536,6 +542,15 @@ type Model struct {
 	// maxRowCacheEntries, as a simple bound against unbounded memory use
 	// while scrolling through a huge file.
 	rowCache map[int]shownRow
+
+	// row0 is file row 0 as headerFields last read it, from row0.file.
+	// The header is asked for on every draw and by the keys that move
+	// between columns, and reading it walks over all of its bytes.
+	row0 struct {
+		file   *csvindex.File
+		fields []string
+		err    error
+	}
 
 	// widthCacheRows/widthCacheWidths memoize columnWidths' data-row
 	// contribution (the header's own contribution is cheap enough to
@@ -1145,14 +1160,14 @@ type shownRow struct {
 
 // preparedRow returns data row dr's fields, ready to display: overlay edits
 // applied and bounded/sanitized via prepareRow. Results are cached per data
-// row index since decoding is proportional to that row's raw content,
-// which can be huge; see the rowCache field doc for why this matters.
+// row index since decoding walks over that row's raw content, which can be
+// huge; see the rowCache field doc for why this matters.
 func (m *Model) preparedRow(dr int) (shownRow, error) {
 	m.syncRowCache()
 	if cached, ok := m.rowCache[dr]; ok {
 		return cached, nil
 	}
-	fields, err := m.file.Row(dr + m.headerRows)
+	fields, err := m.file.RowStart(dr+m.headerRows, cellStart)
 	if !shown(err) {
 		return shownRow{}, err
 	}
@@ -2441,14 +2456,10 @@ func (m *Model) cellValue(dr, col int) (value string, ok bool) {
 	if v, ok := m.computedValue(dr, col); ok {
 		return v, true
 	}
-	fields, err := m.file.Row(dr + m.headerRows)
-	if !shown(err) {
-		return "", false
+	if v, ok := m.file.FieldAt(dr+m.headerRows, col); ok {
+		return v, true
 	}
-	if col >= len(fields) {
-		return "", true
-	}
-	return fields[col], true
+	return "", m.file.HasRow(dr + m.headerRows)
 }
 
 // autosave saves the sheet on screen after an edit (v, p, U), as every
@@ -4496,7 +4507,7 @@ func (m *Model) maxRow() int {
 func (m *Model) headerFields() (labels []string, malformed bool, err error) {
 	var fields []string
 	if m.file.RowCount() > 0 {
-		fields, err = m.file.Row(0)
+		fields, err = m.readRow0()
 	}
 	// An empty file, or a header cut off the file, has no labels: the
 	// columns are numbered, and the grid and its footer are still drawn.
@@ -4518,6 +4529,17 @@ func (m *Model) headerFields() (labels []string, malformed bool, err error) {
 		fields = append(fields, fmt.Sprintf("col %d", i+1))
 	}
 	return fields, malformed, nil
+}
+
+// readRow0 returns the start of each cell of file row 0, in a slice of the
+// caller's own. Whether the file still has the row is asked each time:
+// where no other row is read, that is what finds a file cut short.
+func (m *Model) readRow0() ([]string, error) {
+	if m.row0.file != m.file || !m.file.HasRow(0) {
+		m.row0.fields, m.row0.err = m.file.RowStart(0, cellStart)
+		m.row0.file = m.file
+	}
+	return slices.Clone(m.row0.fields), m.row0.err
 }
 
 // columnCount reports how many columns the grid spans, given row 0's own

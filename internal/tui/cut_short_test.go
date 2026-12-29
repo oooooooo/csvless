@@ -728,3 +728,14 @@ func TestCutShort_CursorStaysOnItsRowAmongRowsNotShown(t *testing.T) {
 	}
 	t.Fatal("no cursor on screen")
 }
+
+// TestCutShort_DrawingAgainFindsTheCut is a file emptied while every row on
+// the screen is one already read: drawing the screen again still finds the
+// cut, by the header, and asks.
+func TestCutShort_DrawingAgainFindsTheCut(t *testing.T) {
+	m := openCutShort(t)
+	m.View()
+	cutTo(t, "t.csv", "")
+	m.View()
+	awaitReopenQuestion(t, m, "t.csv", 0)
+}
