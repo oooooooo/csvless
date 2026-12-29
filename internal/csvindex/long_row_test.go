@@ -158,7 +158,7 @@ func TestFile_LongRowFoundByTheFullIndex(t *testing.T) {
 // NEC-selected codes (EE EF), which don't decode to what Windows writes
 // back, read back raw both from the recorded exceptions and from the copy
 // of the file Open keeps when there are too many. The codes decode to 12
-// MiB; the ASCII after them takes the row past the limit.
+// MiB, and ASCII follows them.
 func TestFile_LongShiftJISRowWithExceptions(t *testing.T) {
 	long := strings.Repeat("\xee\xef", 1<<22) + strings.Repeat("x", 1<<22) + "END"
 	content := "h,i\n" + long + ",2\nb,3\n"

@@ -19,13 +19,14 @@
 1. 起動時、mmap したファイル先頭から同期的に数百行だけパースして即表示(冒頭だけ読んで表示、の実装)
 2. バックグラウンド goroutine でファイル全体を走査し、行インデックス `[]Row` を構築。`Row` は
    `{offset int64, length int32}` 構造体だと64bit環境でアラインメントパディングにより16byteになるため、
-   `uint64` 1個に offset(上位40bit、~1TiB)と length(下位24bit、~16MiB/行。既存の最大セルベンチが500KBな
-   ので十分な余裕)をビットパックし、8byte/行に圧縮している(`newRow`/`Row.Offset`/`Row.Length`)。scan 時点で毎
+   `uint64` 1個に offset(上位48bit、256TiB)と length(下位16bit、64KiB/行)をビットパックし、8byte/行に圧縮している(`newRow`/`Row.Offset`/`Row.Length`)。scan 時点で毎
    回計算済みの値をそのまま詰めるだけで、他行の offset から遅延計算する方式ではない — `indexFully`/`growAndIndex` は
    `f.rows` を全走査完了前から `stopCheckInterval` 行おきに部分的に公開するため(直後の段落参照)、「まだ配列内で最後の行」の終
    端をその時点の `len(f.content)`(未走査分含む全ファイル長)から逆算する方式は、その行の表示に未走査の残りバイトが丸ごと混入する実害あるバ
-   グになる(検証済み、不採用)。offset/length とも桁あふれ時は `newRow` が黙って切り詰めず panic する(桁あふれを見逃すと以降
-   の全行の位置がズレるため、無視するより早期に落とす方が安全)。**実測**(`internal/csvindex` の
+   グになる(検証済み、不採用)。length に入らない行は印だけを入れ、正確な終わりは `File.longEnds` に持つ。以前は offset 40bit・length 24bit で、1 TiB から後ろの行で
+   panic した(issue #5)。csvlens・rust-csv・less は位置を 64bit で持ち、この上限が無い。48bit は、配布先の OS(Linux・macOS・Windows の
+   amd64・arm64)が 1 つのプロセスに使わせるアドレスの広さ以上なので、mmap したファイルの offset があふれることは無い。`newRow` の panic は
+   その前提が崩れたときの見張りとして残す。**実測**(`internal/csvindex` の
    `BenchmarkScan_ManyShortRows`、20万行): 構築コスト -27%、確保メモリ -53%(17.1MiB→8.0MiB、
    16→8byte/行にほぼ対応)。クォート内改行を含む複数行フィールドを壊さないよう、クォート状態を追跡するスキャナで区切りを検出する
    (`encoding/csv` を土台にする)。この全件走査(`csvindex.File` の `indexFully`)は

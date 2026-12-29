@@ -10,8 +10,8 @@ hot paths.
 adopted. `File` still keeps a single `[]Row`, but `Row` is no longer the
 16-byte struct described below: it is now `type Row uint64`
 (`internal/csvindex/scan.go`), with the record's offset in the upper
-40 bits and its length in the lower 24 bits (`rowLengthBits`), accessed
-through `Row.Offset()`/`Row.Length()`. A row of 16 MiB − 1 bytes or
+48 bits and its length in the lower 16 bits (`rowLengthBits`), accessed
+through `Row.Offset()`/`Row.Length()`. A row of 64 KiB − 1 bytes or
 more stores that largest length as a marker, and `File` keeps its exact end in
 `longEnds` (issue #60). That packing gets 8 bytes/row —
 denser than either layout measured here — without the second slice.

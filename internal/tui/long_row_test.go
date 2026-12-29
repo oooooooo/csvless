@@ -10,10 +10,8 @@ import (
 	"github.com/oooooooo/csvless/internal/csvindex"
 )
 
-// longCell is a cell that makes its row longer than 16 MiB, the most
-// bytes the row index packs into a row's length: the background indexer
-// panicked on it and left the terminal in raw mode. It ends in a token
-// past that limit, so a read of the cell cut at the limit misses it.
+// longCell is a cell that makes its row far longer than the most a
+// csvindex.Row packs (64 KiB; it was 16 MiB, and the indexer panicked).
 var longCell = strings.Repeat("x", 1<<24) + "END"
 
 // longRowFile is a file with the long row among ordinary ones: "text,id"

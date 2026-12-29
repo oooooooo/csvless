@@ -33,11 +33,13 @@ type Row uint64
 
 const (
 	// rowLengthBits is how many of Row's 64 bits hold the record's length,
-	// leaving the rest for its starting offset. 24 bits (16 MiB) covers
+	// leaving the rest for its starting offset. 16 bits (64 KiB) covers
 	// almost every real CSV row; a longer one stores a marker instead (see
-	// newRow) and its exact end is kept apart. The remaining 40 bits
-	// (~1 TiB of offset) covers any file actually practical to mmap today.
-	rowLengthBits = 24
+	// newRow) and its exact end is kept apart. The remaining 48 bits
+	// (256 TiB) cover every offset there can be: no system csvless is
+	// built for gives a process more than 48 bits of address, to map a
+	// file in or to hold decoded content.
+	rowLengthBits = 16
 	rowLengthMask = uint64(1)<<rowLengthBits - 1
 
 	maxRowLength = int64(rowLengthMask)
@@ -46,10 +48,9 @@ const (
 
 // newRow packs offset and length into a Row. A length at or past
 // maxRowLength is stored as maxRowLength, a marker meaning "at least this
-// long" (see long): a 16 MiB cell is valid CSV, and the indexer panicked
-// on it. Whoever indexes the row keeps its exact end (File.longEnds), or
-// rowSpan finds it again. An offset past maxRowOffset still panics rather
-// than wrapping silently: a wrapped Offset would misdirect every read of
+// long" (see long). Whoever indexes the row keeps its exact end
+// (File.longEnds), or rowSpan finds it again. An offset past maxRowOffset,
+// which no mapping can reach, panics rather than wrapping silently: a wrapped Offset would misdirect every read of
 // that row and, since rows are stored in increasing offset order, of
 // every row after it.
 func newRow(offset, length int64) Row {

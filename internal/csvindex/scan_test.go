@@ -161,6 +161,7 @@ func TestNewRow_RoundTripsAtPackedLimits(t *testing.T) {
 	}{
 		{"zero", 0, 0},
 		{"maxLength", 0, maxRowLength},
+		{"1 TiB", 1 << 40, 5}, // panicked (#5)
 		{"maxOffset", maxRowOffset, 0},
 		{"both maxed", maxRowOffset, maxRowLength},
 	} {
