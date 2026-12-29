@@ -382,7 +382,7 @@ func TestPreviewer_CalculatesWhatEditsReach(t *testing.T) {
 		},
 		{
 			name:  "merged cells",
-			cells: []string{"A1: 7", "C1: =A1+1 -> 777", "C2: =B1+1 -> 1", "D1: =A1*2 -> 777"},
+			cells: []string{"A1: 7", "C1: =A1+1 -> 777", "C2: =B1+1 -> 1", "D1: =A1*2 -> 777", "E3: 1"},
 			setup: func(t *testing.T, xf *excelize.File) {
 				merge("A1", "B1")(t, xf)
 				merge("D1", "E2")(t, xf)

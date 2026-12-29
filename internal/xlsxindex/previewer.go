@@ -225,6 +225,7 @@ func (p *Previewer) calculate(req *previewRequest) (res PreviewResult, ok bool) 
 		p.book, p.seenSource = book, fp
 	}
 	rc := p.book.plan(p.book.placeEdits(req.snap))
+	rc.filled = func(sheet int) map[gridCell]cellRange { return p.wb.filledMerges(sheet, p.stop) }
 	p.planned = rc
 
 	finished, err := p.wb.run(rc, p.replaced, p.beforeBuild, p.afterCalc)

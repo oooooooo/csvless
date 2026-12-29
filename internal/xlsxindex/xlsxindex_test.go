@@ -405,7 +405,7 @@ func TestSheetToCSV_ShowsAFormulaThatCannotBeCalculated(t *testing.T) {
 // hand to come back blank from Rows/Columns: a vertical merge (B2:B4) and
 // a horizontal one (D2:E2) on the same sheet, plus a merge (F2:G2) whose
 // right edge extends past what the row would otherwise report, requiring
-// fillMergedCells to grow the record.
+// fillMerges to grow the record.
 func TestSheetToCSV_MergedCellsFillValue(t *testing.T) {
 	xf := excelize.NewFile()
 	t.Cleanup(func() { _ = xf.Close() })

@@ -37,8 +37,7 @@ type bookSheet struct {
 	data       []byte // its XML, in UTF-8
 	root       xml.StartElement
 	cells      []bookCell // by row, then column
-	merges     map[gridCell]cellRange
-	// anchors are the merged ranges again, to find the one a cell is in.
+	// anchors are the merged ranges, to find the one a cell is in.
 	anchors []mergedRange
 	// rowStyles and colStyles are for cells without a style of their own.
 	rowStyles map[int]string
@@ -195,11 +194,8 @@ func (b *formulaBook) readSheet(wb *Workbook, zr *zip.Reader, i int, stop func()
 	}
 	sf.sheets = wb.names
 	b.readTables(zr, i, part)
-	sh := &bookSheet{part: part, data: data, anchors: sf.merges, merges: map[gridCell]cellRange{}, rowStyles: map[int]string{}}
+	sh := &bookSheet{part: part, data: data, anchors: sf.merges, rowStyles: map[int]string{}}
 	b.sheets[i] = sh
-	for _, m := range sf.merges {
-		sh.merges[m.anchor] = m.cellRange
-	}
 
 	var filling []int32 // the formulas that fill cells in this row or below
 	s := newSheetScanner(data)
