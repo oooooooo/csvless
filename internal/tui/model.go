@@ -370,6 +370,7 @@ type Model struct {
 	mode  mode
 
 	expandedScroll int // first visible line within modeExpandedCell's wrapped content
+	helpScroll     int // first visible line of the help
 
 	indexingDone bool
 
@@ -2043,16 +2044,14 @@ func (m *Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case modeHelp:
 		// A digit jumps straight to that sheet (see sheetJumpDigit) when
 		// there's more than one to jump between — on request, since "H"
-		// already lists every sheet with its number (renderHelpSheetList)
+		// already lists every sheet with its number (helpSheetList)
 		// but previously had no way to act on one directly. fired means
 		// the jump actually happened this keystroke, so the help overlay
 		// closes back to the grid on the new sheet; still buffering (more
 		// digits could still extend to a longer valid number) leaves "H"
-		// open so the next digit can be read the same way. Any other key
-		// (or a digit when there's nothing to jump between) falls through
-		// to the plain "any key dismisses" convention — esc/q/? are the
-		// intuitive choices but we don't require a specific one since it
-		// has no other purpose to consume keys for. m.count is cleared
+		// open so the next digit can be read the same way. V's scroll
+		// keys scroll the help, and any other key (or a digit when there's
+		// nothing to jump between) goes back. m.count is cleared
 		// either way: a digit typed but never completed into a jump (the
 		// reader changed their mind and pressed something else) shouldn't
 		// leak into whatever unrelated action that other key performs.
@@ -2063,8 +2062,11 @@ func (m *Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.count = ""
+		if scroll, ok := scrolled(key, m.helpScroll, m.helpViewportHeight()); ok {
+			m.helpScroll = scroll
+			return m, nil
+		}
 		m.mode = modeNormal
-		m.count = ""
 		return m, nil
 	case modeExpandedCell:
 		return m.handleExpandedCellKey(msg)
@@ -2237,6 +2239,7 @@ func (m *Model) dispatchAction(action keymap.Action, count string) tea.Cmd {
 		m.expandedScroll = 0
 	case keymap.Help:
 		m.mode = modeHelp
+		m.helpScroll = 0
 	case keymap.EditCell:
 		cmd = m.startExternalEdit()
 	case keymap.UndoCell:
@@ -2377,30 +2380,44 @@ func (m *Model) handleConfirmQuitKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // specific one is required since the overlay has no other purpose to
 // consume keys for.
 func (m *Model) handleExpandedCellKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	height := m.expandedViewportHeight()
-	switch msg.String() {
-	case "j", "down", "enter":
-		m.expandedScroll++
-	case "k", "up":
-		m.expandedScroll = max(m.expandedScroll-1, 0)
-	case "space", "ctrl+f", "f", "pgdown": // bubbletea v2 reports the space bar as "space", not " " — see keymap.go's own note
-		m.expandedScroll += height
-	case "ctrl+b", "b", "pgup":
-		m.expandedScroll = max(m.expandedScroll-height, 0)
-	case "d":
-		m.expandedScroll += height / 2
-	case "u":
-		m.expandedScroll = max(m.expandedScroll-height/2, 0)
-	case "g", "<":
-		m.expandedScroll = 0
-	case "G", ">":
-		m.expandedScroll = math.MaxInt
-	case "v":
-		return m, m.startExternalEdit()
-	default:
-		m.mode = modeNormal
+	key := msg.String()
+	if scroll, ok := scrolled(key, m.expandedScroll, m.expandedViewportHeight()); ok {
+		m.expandedScroll = scroll
+		return m, nil
 	}
+	if key == "v" {
+		return m, m.startExternalEdit()
+	}
+	m.mode = modeNormal
 	return m, nil
+}
+
+// scrolled is where key leaves the top line of a screen of text (V, the
+// help) that shows height lines from line top on, and whether key scrolls
+// at all. A top line past the end is for the drawing to limit, which knows
+// how many lines there are.
+func scrolled(key string, top, height int) (int, bool) {
+	switch key {
+	case "j", "down", "enter":
+		top++
+	case "k", "up":
+		top--
+	case "space", "ctrl+f", "f", "pgdown": // bubbletea v2 reports the space bar as "space", not " " — see keymap.go's own note
+		top += height
+	case "ctrl+b", "b", "pgup":
+		top -= height
+	case "d", "ctrl+d":
+		top += height / 2
+	case "u", "ctrl+u":
+		top -= height / 2
+	case "g", "<":
+		top = 0
+	case "G", ">":
+		top = math.MaxInt
+	default:
+		return top, false
+	}
+	return max(top, 0), true
 }
 
 // cellValue resolves what a cell currently reads as, preferring an unsaved
@@ -5404,7 +5421,7 @@ func visibleSheetsForTabs(wb sheetSource, names []string, current int) (visNames
 // that guarantee cost the one thing that actually matters on a narrow
 // terminal: helpMoreHint itself could still be the first thing dropped.
 // Now that "H" always shows every sheet name whole, one per line
-// (renderHelpSheetList), a truncated name here costs a curious reader
+// (helpSheetList), a truncated name here costs a curious reader
 // nothing they can't get immediately via H — see truncateWithHint's own
 // doc for the full reasoning, shared with the SUM footer line.
 func footerSheetTabs(names []string, current, maxWidth int) string {
@@ -5746,7 +5763,7 @@ func joinFooter(segs []footerSegment) string {
 // doc). That reasoning no longer holds unconditionally: a sum profile now
 // has a complete, unambiguous version one "H" press away
 // (renderHelpSumDetail), and so does the full sheet list
-// (renderHelpSheetList), so a narrow terminal cutting either off mid-word
+// (helpSheetList), so a narrow terminal cutting either off mid-word
 // here costs a curious reader nothing they can't get immediately via H —
 // and always keeping the hint itself visible (so that reader knows H is
 // the way to see the rest) matters more than gracefully degrading the
@@ -6014,7 +6031,7 @@ func (m *Model) footerPositionSuffix() string {
 // helpMoreHint is the shared nudge toward a complete, unbounded version
 // that's one "H" press away — the SUM footer line's profile
 // (renderHelpSumDetail) and the "g"-pending sheet tab strip's full sheet
-// list (renderHelpSheetList) both use it, via truncateWithHint. Carried
+// list (helpSheetList) both use it, via truncateWithHint. Carried
 // plain, unstyled, since truncateWithHint's own width accounting isn't
 // ANSI-aware; both callers restyle it faint afterward, once their line's
 // width is locked in and ANSI escapes added at that point no longer affect
@@ -6111,13 +6128,18 @@ func (m *Model) expandedViewportHeight() int {
 // content: formulas are normally short, and keeping this a single line
 // visually separates "the formula" from "the value" instead of letting a
 // rare long one blend into the wrapped content below it.
+//
+// A screen of less than 3 lines has no room for it beside the value.
 func (m *Model) expandedFormulaLine() string {
+	if m.height < 3 {
+		return ""
+	}
 	dr := m.dataRow(m.row)
 	formula, ok := m.cellFormula(dr, m.col)
 	if !ok {
 		return ""
 	}
-	return "formula: " + layout.Truncate(layout.Inert(formula), max(m.width-len("formula: "), 0))
+	return layout.Truncate("formula: "+layout.Inert(formula), m.width)
 }
 
 // cellFormula returns the formula effectively behind data row dr, column
@@ -6175,7 +6197,10 @@ func (m *Model) renderExpandedCell() string {
 
 	content, ok := m.cellValue(dr, m.col)
 	if !ok {
-		return "(cell unavailable)\n\npress any other key to go back"
+		width := max(m.width, 1)
+		lines := append(wrapWords("(cell unavailable)", width), "")
+		lines = append(lines, wrapWords("press any other key to go back", width)...)
+		return strings.Join(lines[:clamp(m.height, 1, len(lines))], "\n")
 	}
 
 	// ComposeVoicedKana here, not in cellValue: this is a display surface
@@ -6196,9 +6221,16 @@ func (m *Model) renderExpandedCell() string {
 		view = formulaLine + "\n" + view
 	}
 
-	hint := fmt.Sprintf("line %d-%d/%d | j/k/space/ctrl-b/g/G scroll | v edit | any other key: back",
-		m.expandedScroll+1, end, len(lines))
-	return view + "\n" + hint
+	if m.height == 1 {
+		return view
+	}
+	position := fmt.Sprintf("line %d-%d/%d | ", m.expandedScroll+1, end, len(lines))
+	return view + "\n" + firstFitting(m.width,
+		position+"j/k/space/ctrl-b/g/G scroll | v edit | any other key: back",
+		position+"j/k scroll | v edit | q: back",
+		"j/k scroll | v edit | q: back",
+		"v edit | q: back",
+		"q: back")
 }
 
 // renderHelpSumDetail appends the current column's full profile (toggleSum)
@@ -6209,8 +6241,8 @@ func (m *Model) renderExpandedCell() string {
 // enough to need the scroll keys that mode reserved for it, and "H"
 // already has the exact same "append session-specific content beneath the
 // static keybinding list" precedent for a workbook's sheet names (see
-// renderHelpSheetList). Returns nil when no sum is active (m.sumCol < 0),
-// matching renderHelpSheetList's own "nothing to add" convention — unlike
+// helpSheetList). Returns nil when no sum is active (m.sumCol < 0),
+// matching helpSheetList's own "nothing to add" convention — unlike
 // the old full-screen mode, there's no separate view left open to show a
 // "(sum cleared)" fallback in if toggleSum's result goes stale out from
 // under it.
@@ -6250,7 +6282,8 @@ func (m *Model) renderHelpSumDetail() []string {
 	)
 
 	lines := layout.Wrap(strings.Join(content, "\n"), max(m.width, 1))
-	return append([]string{"", helpSectionStyle.Render("Sum")}, lines...)
+	heading := wrapStyled(helpSectionStyle, "Sum", max(m.width, 1))
+	return append(append([]string{""}, heading...), lines...)
 }
 
 // SaveBehaviorLines describes, one keybinding-help line each for "v" and
@@ -6363,16 +6396,29 @@ func HelpSections(editEntry, saveEntry HelpEntry) []HelpSection {
 // to under-pad every arrow-containing entry by 2 columns relative to
 // plain-ASCII ones of the same displayed length, visibly misaligning the
 // Movement section's "move"/"page" columns (real-terminal screenshot).
-func renderHelpEntries(entries []HelpEntry, keyWidth int) []string {
-	lines := make([]string, len(entries))
-	for i, e := range entries {
-		pad := strings.Repeat(" ", keyWidth-layout.Width(e.Keys)+2)
-		lines[i] = helpKeyStyle.Render(e.Keys) + pad + e.Desc
+//
+// A description too long for width goes on under itself. Where that would
+// leave it less than minHelpDescWidth, it goes below its keys instead.
+func renderHelpEntries(entries []HelpEntry, keyWidth, width int) []string {
+	const minHelpDescWidth = 20
+	indent := keyWidth + 2
+	var lines []string
+	for _, e := range entries {
+		if width-indent < minHelpDescWidth {
+			lines = append(lines, wrapStyled(helpKeyStyle, e.Keys, width)...)
+			lines = append(lines, wrapWords(e.Desc, width)...)
+			continue
+		}
+		start := helpKeyStyle.Render(e.Keys) + strings.Repeat(" ", indent-layout.Width(e.Keys))
+		for _, l := range wrapWords(e.Desc, width-indent) {
+			lines = append(lines, start+l)
+			start = strings.Repeat(" ", indent)
+		}
 	}
 	return lines
 }
 
-// renderHelpSheetList lists every sheet gt/gT/<n>gt can reach (see
+// helpSheetList lists every sheet gt/gT/<n>gt can reach (see
 // visibleSheetsForTabs), one per line with the same 1-based numbering
 // footerSheetTabs uses in the footer's own tab strip — added on request:
 // the footer's own tab strip (shown while "g" is pending, which now waits
@@ -6380,8 +6426,8 @@ func renderHelpEntries(entries []HelpEntry, keyWidth int) []string {
 // keySeqTimeout's doc) only has one line to work with, so on a narrow
 // terminal or a workbook with many sheets it windows down to whatever fits
 // around the current sheet and never shows the rest. This list has no such
-// width constraint: "H" stays open until dismissed, and each sheet gets
-// its own full-width line. Returns nil for a plain CSV (m.workbook == nil)
+// width constraint: "H" scrolls, and each sheet gets its own line, wrapped
+// where it is too long. Returns none for a plain CSV (m.workbook == nil)
 // or a single-sheet workbook, matching every other sheet-switching
 // affordance's same-condition no-op.
 //
@@ -6392,30 +6438,53 @@ func renderHelpEntries(entries []HelpEntry, keyWidth int) []string {
 // single-line tab strip is a different context (inline among several
 // names sharing the line, where the brackets bound just the one item) and
 // keeps its own convention unchanged.
-func (m *Model) renderHelpSheetList() []string {
+func (m *Model) helpSheetList() (heading string, sheets []string) {
 	if m.sheets == nil {
-		return nil
+		return "", nil
 	}
 	visNames, _, visCurrent := visibleSheetsForTabs(m.sheets, m.sheetNames, m.sheetIndex)
 	if len(visNames) <= 1 {
-		return nil
+		return "", nil
 	}
-	heading := "Sheets"
+	heading = "Sheets"
 	if m.files != nil {
 		heading = "Files"
 	}
-	lines := []string{"", helpSectionStyle.Render(heading)}
 	for i, name := range visNames {
 		marker := "  "
 		if i == visCurrent {
 			marker = "* "
 		}
-		lines = append(lines, marker+fmt.Sprintf("%d:%s", i+1, name))
+		sheets = append(sheets, marker+fmt.Sprintf("%d:%s", i+1, name))
 	}
-	return lines
+	return heading, sheets
 }
 
+// helpViewportHeight is how many lines of the help show at once: the last
+// line of the screen says how to go back.
+func (m *Model) helpViewportHeight() int { return max(m.height-1, 1) }
+
+// renderHelp is the part of the help on screen, with a line of its own
+// below it that says how to go back.
 func (m *Model) renderHelp() string {
+	lines := m.helpLines()
+	height := m.helpViewportHeight()
+	m.helpScroll = clamp(m.helpScroll, 0, max(len(lines)-height, 0))
+	end := min(m.helpScroll+height, len(lines))
+	view := strings.Join(lines[m.helpScroll:end], "\n") + strings.Repeat("\n", height-(end-m.helpScroll))
+	if m.height == 1 {
+		return view
+	}
+	position := fmt.Sprintf("line %d-%d/%d | ", m.helpScroll+1, end, len(lines))
+	return view + "\n" + hintStyle.Render(firstFitting(m.width,
+		position+"j/k/space/ctrl-b/g/G scroll | any other key: back",
+		position+"j/k scroll | q: back",
+		"j/k scroll | q: back",
+		"q: back"))
+}
+
+// helpLines is the whole help.
+func (m *Model) helpLines() []string {
 	editLine, saveLine := SaveBehaviorLines(m.savePath != "", m.workbook != nil)
 	// SaveBehaviorLines returns whole "key<spaces>description" strings
 	// (shared verbatim with cmd/csvless's own -h text — see its doc), not
@@ -6436,44 +6505,83 @@ func (m *Model) renderHelp() string {
 		}
 	}
 
-	lines := []string{
-		helpTitleStyle.Render("csvless keybindings (vi/less-style)"),
-		"",
-	}
+	width := max(m.width, 1)
+	lines := append(wrapStyled(helpTitleStyle, "csvless keybindings (vi/less-style)", width), "")
 	// The footer front-truncates the file name to footerNameWidth (see
 	// footerSegments), so this is the one place the full path is reachable
 	// in a running session without triggering a save — wrapped rather than left
 	// to run off the right edge, since being complete is the entire reason
-	// this line is here. (The keybinding lines below can still overrun a
-	// narrow terminal; that's older and less costly, since their tails are
-	// prose rather than the one datum you came to this screen to read.)
-	// Left unstyled: TestHelp_Wraps... pins this line's raw "file:" prefix
+	// this line is here. Left unstyled: TestHelp_Wraps... pins this line's raw "file:" prefix
 	// and plain width.
 	lines = append(lines, layout.Wrap("file: "+layout.Inert(m.filename), max(m.width, 1))...)
 	// The footer shows the delimiter as a terse "d:," (footerDelimiterLabel)
 	// to save room; this is where it's spelled out for anyone wondering
 	// what that was.
-	lines = append(lines, "delimiter: "+strconv.QuoteRune(m.file.Delimiter()))
-	lines = append(lines, m.renderHelpSheetList()...)
+	lines = append(lines, wrapWords("delimiter: "+strconv.QuoteRune(m.file.Delimiter()), width)...)
+	if heading, sheets := m.helpSheetList(); len(sheets) > 0 {
+		lines = append(lines, "")
+		lines = append(lines, wrapStyled(helpSectionStyle, heading, width)...)
+		for _, sheet := range sheets {
+			lines = append(lines, wrapWords(sheet, width)...)
+		}
+	}
 	lines = append(lines, m.renderHelpSumDetail()...)
 
 	for _, s := range sections {
-		lines = append(lines, "", helpSectionStyle.Render(s.Title))
-		lines = append(lines, renderHelpEntries(s.Entries, keyWidth)...)
+		lines = append(lines, "")
+		lines = append(lines, wrapStyled(helpSectionStyle, s.Title, width)...)
+		lines = append(lines, renderHelpEntries(s.Entries, keyWidth, width)...)
 	}
 
-	// Broken at its clauses rather than left to Wrap alone, which cuts
-	// mid-word; Wrap still applies so a terminal narrower than a clause
-	// doesn't clip it (bubbletea drops whatever runs past the width).
-	const footerLegend = "footer: <file> [+] = unsaved edits, + after <rows> = still indexing\n" +
-		"  right edge: <row>/<rows>:<col> <cell> Top/Bot/All/NN%"
 	lines = append(lines, "")
-	lines = append(lines, layout.Wrap(footerLegend, max(m.width, 1))...)
-	lines = append(lines,
-		"",
-		hintStyle.Render("[press any key to go back]"),
-	)
-	return strings.Join(lines, "\n")
+	lines = append(lines, wrapWords("footer: <file> [+] = unsaved edits, + after <rows> = still indexing", width)...)
+	lines = append(lines, wrapWords("  right edge: <row>/<rows>:<col> <cell> Top/Bot/All/NN%", width)...)
+	return lines
+}
+
+// firstFitting is the first of wordings that width has room for, or the
+// last one cut to it.
+func firstFitting(width int, wordings ...string) string {
+	for _, w := range wordings {
+		if layout.Width(w) <= width {
+			return w
+		}
+	}
+	return layout.Truncate(wordings[len(wordings)-1], width)
+}
+
+// wrapWords breaks s into lines of at most width cells at its spaces, and
+// inside a word only where the word alone is wider.
+func wrapWords(s string, width int) []string {
+	var lines []string
+	words := strings.Split(s, " ")
+	line := words[0]
+	for i := 0; ; i++ {
+		if layout.Width(line) > width {
+			cut := layout.Wrap(line, width)
+			lines = append(lines, cut[:len(cut)-1]...)
+			line = cut[len(cut)-1]
+		}
+		if i+1 == len(words) {
+			return append(lines, line)
+		}
+		next := words[i+1]
+		if joined := line + " " + next; layout.Width(joined) <= width || layout.Width(next) > width {
+			line = joined
+		} else {
+			lines = append(lines, line)
+			line = next
+		}
+	}
+}
+
+// wrapStyled is wrapWords with style on each line.
+func wrapStyled(style lipgloss.Style, s string, width int) []string {
+	lines := wrapWords(s, width)
+	for i, l := range lines {
+		lines[i] = style.Render(l)
+	}
+	return lines
 }
 
 // skippedNotice is the footer's notice of rows on screen that couldn't be

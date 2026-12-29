@@ -1224,6 +1224,7 @@ func TestHandleKey_PendingGDigitCancelledByUnrelatedKey(t *testing.T) {
 func TestHandleKey_HelpDigitJumpsAndCloses(t *testing.T) {
 	m := manySheetTestWorkbookModel(t, 3)
 	m.mode = modeHelp
+	m.height = 100 // the whole help on one screen
 
 	m.handleKey(key("2"))
 
@@ -1242,6 +1243,7 @@ func TestHandleKey_HelpDigitJumpsAndCloses(t *testing.T) {
 func TestHandleKey_HelpDigitWaitsThenJumps(t *testing.T) {
 	m := manySheetTestWorkbookModel(t, 12)
 	m.mode = modeHelp
+	m.height = 100 // the whole help on one screen
 
 	m.handleKey(key("1"))
 	if m.mode != modeHelp {
@@ -1267,6 +1269,7 @@ func TestHandleKey_HelpDigitWaitsThenJumps(t *testing.T) {
 func TestHandleKey_HelpNonDigitStillDismisses(t *testing.T) {
 	m := manySheetTestWorkbookModel(t, 3)
 	m.mode = modeHelp
+	m.height = 100 // the whole help on one screen
 
 	m.handleKey(key("x"))
 
@@ -1286,6 +1289,7 @@ func TestHandleKey_HelpNonDigitStillDismisses(t *testing.T) {
 func TestHandleKey_HelpDigitDismissesPlainlyWithoutMultipleSheets(t *testing.T) {
 	m := newTestModel(t, "a,b\n1,2\n")
 	m.mode = modeHelp
+	m.height = 100 // the whole help on one screen
 
 	m.handleKey(key("2"))
 
@@ -1335,7 +1339,7 @@ func TestFooter_PendingGTabStripExcludesHiddenSheets(t *testing.T) {
 }
 
 // TestHelp_ListsAllSheetsOneLineEach covers the request behind
-// renderHelpSheetList: unlike the footer's "g"-pending tab strip (one line,
+// helpSheetList: unlike the footer's "g"-pending tab strip (one line,
 // windowed down on a narrow terminal, and only visible for the brief
 // keySeqTimeout before a lone "g" fires GoToTop), "H" stays open and lists
 // every sheet on its own line, so a many-sheet workbook or a narrow
@@ -1348,6 +1352,7 @@ func TestHelp_ListsAllSheetsOneLineEach(t *testing.T) {
 	}, []string{"one", "two", "three"})
 	m.width = 10 // narrow enough that the footer's own tab strip would have to window
 	m.mode = modeHelp
+	m.height = 100 // the whole help on one screen
 
 	view := m.View().Content
 	if !strings.Contains(view, helpSectionStyle.Render("Sheets")) {
@@ -1363,7 +1368,7 @@ func TestHelp_ListsAllSheetsOneLineEach(t *testing.T) {
 	}
 }
 
-// TestHelp_OmitsSheetListForSingleSheetWorkbook covers renderHelpSheetList's
+// TestHelp_OmitsSheetListForSingleSheetWorkbook covers helpSheetList's
 // no-op guard: a single-sheet workbook has nothing gt/gT could switch to,
 // so the "Sheets" section would be pure noise.
 func TestHelp_OmitsSheetListForSingleSheetWorkbook(t *testing.T) {
@@ -1371,6 +1376,7 @@ func TestHelp_OmitsSheetListForSingleSheetWorkbook(t *testing.T) {
 		"only": {{"h"}, {"a"}},
 	}, []string{"only"})
 	m.mode = modeHelp
+	m.height = 100 // the whole help on one screen
 
 	view := m.View().Content
 	if strings.Contains(view, helpSectionStyle.Render("Sheets")) {
@@ -1378,12 +1384,13 @@ func TestHelp_OmitsSheetListForSingleSheetWorkbook(t *testing.T) {
 	}
 }
 
-// TestHelp_OmitsSheetListForPlainCSV covers renderHelpSheetList's m.workbook
+// TestHelp_OmitsSheetListForPlainCSV covers helpSheetList's m.workbook
 // == nil guard directly (not just via len(sheetNames), which is also 0 for
 // a plain CSV, but that's incidental — the real guard is workbook-ness).
 func TestHelp_OmitsSheetListForPlainCSV(t *testing.T) {
 	m := newTestModel(t, "a,b\n1,2\n")
 	m.mode = modeHelp
+	m.height = 100 // the whole help on one screen
 
 	view := m.View().Content
 	if strings.Contains(view, helpSectionStyle.Render("Sheets")) {
@@ -1406,7 +1413,7 @@ func TestFooterSheetTabs_AllFitBracketsCurrent(t *testing.T) {
 // always keeps helpMoreHint intact and truncates the tab strip itself if
 // that's what it takes, mid-sheet-name included. See truncateWithHint's
 // doc for why that's fine now (every sheet name is always available whole
-// via "H", one per line — renderHelpSheetList).
+// via "H", one per line — helpSheetList).
 func TestFooterSheetTabs_TruncatesMidWordWhenTooNarrow(t *testing.T) {
 	names := []string{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct"}
 	got := footerSheetTabs(names, 5, 20) // current = "Jun", the 6th (1-based)
