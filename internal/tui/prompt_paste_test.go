@@ -253,6 +253,30 @@ func TestPrompt_PasteFailsBesideAShiftedText(t *testing.T) {
 	}
 }
 
+// TestPrompt_PasteFailsBesideVoicedKana: a halfwidth kana and its voiced
+// mark are 2 cells on the screen, though lipgloss counts 1. With the
+// cursor at the start, only the text tells how much room is left.
+func TestPrompt_PasteFailsBesideVoicedKana(t *testing.T) {
+	setClipboard(t, "", errors.New("no clipboard here"))
+	m := promptModel(t, "/")
+	typeKeys(m, "\uff76\uff9e\uff76\uff9e\uff76\uff9e")
+	m.handleKey(tea.KeyPressMsg{Code: tea.KeyHome})
+	for _, tc := range []struct {
+		width  int
+		line   string
+		cursor int
+	}{
+		{40, "/ガガガ  paste failed: no clipboard here", 1},
+		{39, "paste failed: no clipboard here", 31},
+	} {
+		resize(m, tc.width, 10)
+		m.handleKey(ctrlV)
+		if line, at := promptLine(t, m); line != tc.line || at != tc.cursor {
+			t.Errorf("width %d: %q, cursor at %d; want %q, %d", tc.width, line, at, tc.line, tc.cursor)
+		}
+	}
+}
+
 // TestPrompt_PasteFailsAtEveryWidth: the failure fits the screen, with the
 // cursor on it, beside a text or in its place; so it does low down.
 func TestPrompt_PasteFailsAtEveryWidth(t *testing.T) {
