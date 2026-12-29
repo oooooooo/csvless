@@ -18,7 +18,7 @@ func TestResolveHeader_HugeCell(t *testing.T) {
 		name, content string
 		noHeader      bool
 	}{
-		{"in a data row", "id,text\n1,a\n2," + huge + "\n", false},
+		{"in a data row", "id,text\n1," + huge + "\n2,b\n", false},
 		{"in the header", "id," + huge + "\n1,a\n2,b\n", false},
 		{"in row 0 of a file with no header", "1," + huge + "\n2,b\n3,c\n", true},
 	} {

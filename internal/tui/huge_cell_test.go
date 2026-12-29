@@ -2,9 +2,11 @@ package tui
 
 import (
 	"context"
+	"math"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // hugeCell is a cell far larger than all the memory a screen needs, so
@@ -109,5 +111,30 @@ func TestHugeCell_CellsBesideIt(t *testing.T) {
 	pressClipboardKey(t, m, "y")
 	if copied != hugeCell {
 		t.Errorf("y on the huge cell copied %d bytes, want %d", len(copied), len(hugeCell))
+	}
+}
+
+// TestHugeCell_InTheHeaderIsReadOnce is $ pressed over and over with a huge
+// column name: each press asks for the header, and one that walked over
+// the name again would take at least as long as reading the row does.
+func TestHugeCell_InTheHeaderIsReadOnce(t *testing.T) {
+	m := newTestModel(t, "id,"+hugeCell+",after\n1,a,p\n2,b,q\n")
+	m.handleKey(key("$"))
+
+	const presses = 100
+	read := time.Duration(math.MaxInt64) // the fastest of a few
+	for range 5 {
+		start := time.Now()
+		if _, err := m.file.RowStart(0, cellStart); err != nil {
+			t.Fatal(err)
+		}
+		read = min(read, time.Since(start))
+	}
+	start := time.Now()
+	for range presses {
+		m.handleKey(key("$"))
+	}
+	if took := time.Since(start); took > presses*read/2 {
+		t.Errorf("%d presses took %v, and reading the header once %v", presses, took, read)
 	}
 }
