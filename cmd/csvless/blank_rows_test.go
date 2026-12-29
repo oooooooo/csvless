@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -55,34 +54,9 @@ func TestProgram_ShowsAFileOfBlankLines(t *testing.T) {
 				_, err := p.Run()
 				done <- err
 			}()
-			// waitFor waits until the screen shows all of texts. The
-			// program redraws only what changed, down to a few cells of
-			// a line, so the output is replayed onto a screen first.
 			waitFor := func(texts ...string) {
 				t.Helper()
-				shown := func() bool {
-					var screen strings.Builder
-					for row := range 10 {
-						screen.WriteString(screenRowOf(out.String(), row, 80) + "\n")
-					}
-					for _, text := range texts {
-						if !strings.Contains(screen.String(), text) {
-							return false
-						}
-					}
-					return true
-				}
-				for deadline := time.Now().Add(5 * time.Second); !shown(); time.Sleep(time.Millisecond) {
-					select {
-					case err := <-done:
-						t.Fatalf("the program ended before showing %q: %v; output %q", texts, err, out.String())
-					default:
-					}
-					if time.Now().After(deadline) {
-						p.Kill()
-						t.Fatalf("%q never shown; output %q", texts, out.String())
-					}
-				}
+				waitScreen(t, p, &out, done, texts...)
 			}
 			waitFor("col 1", c.footer)
 			// press sends keys and, unless want is "", waits for the

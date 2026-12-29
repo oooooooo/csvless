@@ -21,7 +21,16 @@ import (
 // or job left to wake it; "y" shows the file as it is now, a cut of that
 // file asks again the same way, and "q" quits.
 func TestProgram_AsksToReopenAFileCutShort(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "t.csv")
+	// The footer can show the last 40 cells of the path when the question
+	// is drawn over it. This name puts the "eopen" of "Reopen" where the
+	// question's "y: reopen" has it, and those cells are then not drawn
+	// again; t.TempDir's own name, a random number in it, did so now and
+	// then.
+	dir := filepath.Join(t.TempDir(), "ToReopen"+strings.Repeat("x", 25))
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "t.csv")
 	// rows is a file of 40000 rows named prefix0 to prefix39999, about
 	// 700 KB.
 	rows := func(prefix string) string {
@@ -49,16 +58,9 @@ func TestProgram_AsksToReopenAFileCutShort(t *testing.T) {
 		_, err := p.Run()
 		done <- err
 	}()
-	// from is how much output came before the step a waitOutput is for.
-	from := 0
-	waitOutput := func(s string) {
+	waitFor := func(text string) {
 		t.Helper()
-		for deadline := time.Now().Add(5 * time.Second); !strings.Contains(out.String()[from:], s); time.Sleep(time.Millisecond) {
-			if time.Now().After(deadline) {
-				p.Kill()
-				t.Fatalf("%q never shown; output %q", s, out.String())
-			}
-		}
+		waitScreen(t, p, &out, done, text)
 	}
 	press := func(k string) { p.Send(tea.KeyPressMsg{Text: k, Code: []rune(k)[0]}) }
 	cut := func(content string) {
@@ -76,14 +78,13 @@ func TestProgram_AsksToReopenAFileCutShort(t *testing.T) {
 	cutWhenIdle := func(content string) {
 		t.Helper()
 		time.Sleep(300 * time.Millisecond)
-		from = len(out.String())
 		cut(content)
 		for _, k := range []string{"3", "0", "0", "0", "0", "G"} {
 			press(k)
 		}
 	}
 
-	waitOutput("name0")
+	waitFor("name0")
 	// The index poll stops only once the file is indexed.
 	for deadline := time.Now().Add(5 * time.Second); !file.Indexed(); time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
@@ -91,14 +92,13 @@ func TestProgram_AsksToReopenAFileCutShort(t *testing.T) {
 		}
 	}
 	cutWhenIdle("id,name\n7,seven\n")
-	waitOutput("y: reopen")
-	from = len(out.String())
+	waitFor("y: reopen")
 	cut(rows("new"))
 	press("y")
-	waitOutput("new0")
+	waitFor("new0")
 
 	cutWhenIdle("")
-	waitOutput("y: reopen")
+	waitFor("y: reopen")
 	press("q")
 	select {
 	case err := <-done:

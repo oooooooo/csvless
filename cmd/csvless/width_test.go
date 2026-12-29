@@ -68,11 +68,41 @@ func (b *syncBuffer) String() string {
 // wide when layout.AmbiguousWide says so.
 func screenRow(t *testing.T, out string, row int) string {
 	t.Helper()
-	return screenRowOf(out, row, 20)
+	return screenRows(out, row+1, 20)[row]
 }
 
-// screenRowOf is screenRow on a terminal cols cells wide.
-func screenRowOf(out string, row, cols int) string {
+// waitScreen waits until the screen of p, 80 cells by 10, shows all of
+// texts. The program redraws only what changed, down to a few cells of a
+// line, so its output is replayed onto a screen first: a text that is
+// partly there already is never in the output whole. out is where p
+// writes, and done gets what its Run returns.
+func waitScreen(t *testing.T, p *tea.Program, out *syncBuffer, done <-chan error, texts ...string) {
+	t.Helper()
+	shown := func() bool {
+		screen := strings.Join(screenRows(out.String(), 10, 80), "\n")
+		for _, text := range texts {
+			if !strings.Contains(screen, text) {
+				return false
+			}
+		}
+		return true
+	}
+	for deadline := time.Now().Add(5 * time.Second); !shown(); time.Sleep(time.Millisecond) {
+		select {
+		case err := <-done:
+			t.Fatalf("the program ended before showing %q: %v; output %q", texts, err, out.String())
+		default:
+		}
+		if time.Now().After(deadline) {
+			p.Kill()
+			t.Fatalf("%q never shown; output %q", texts, out.String())
+		}
+	}
+}
+
+// screenRows is screenRow for the first rows rows of a terminal cols cells
+// wide.
+func screenRows(out string, rows, cols int) []string {
 	grid := map[[2]int]string{}
 	x, y := 0, 0
 	p := ansi.NewParser()
@@ -88,6 +118,8 @@ func screenRowOf(out string, row, cols int) string {
 			// Output that is not a terminal gets no raw mode, and the
 			// renderer then counts on the tty turning "\n" into "\r\n".
 			x, y = 0, y+1
+		case seq == "\x1bM": // reverse index: up a row
+			y--
 		case ansi.HasCsiPrefix(seq):
 			arg := func(i, def int) int {
 				if v, ok := p.Param(i, def); ok && v > 0 {
@@ -130,15 +162,19 @@ func screenRowOf(out string, row, cols int) string {
 			x += w
 		}
 	}
-	var b strings.Builder
-	for i := 0; i < cols; i++ {
-		if s, ok := grid[[2]int{i, row}]; ok {
-			b.WriteString(s)
-		} else {
-			b.WriteByte(' ')
+	screen := make([]string, rows)
+	for row := range screen {
+		var b strings.Builder
+		for i := range cols {
+			if s, ok := grid[[2]int{i, row}]; ok {
+				b.WriteString(s)
+			} else {
+				b.WriteByte(' ')
+			}
 		}
+		screen[row] = strings.TrimRight(b.String(), " ")
 	}
-	return strings.TrimRight(b.String(), " ")
+	return screen
 }
 
 // TestNewProgram_LaysOutCellsAtGraphemeWidth checks that the renderer's
