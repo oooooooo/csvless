@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 
@@ -49,7 +50,9 @@ func (m *Model) watchCut(f *csvindex.File) {
 	}()
 }
 
-// isCut reports whether f was found cut short.
+// isCut reports whether f was found cut short, or written over so that
+// some of its rows can't be found (see csvindex.ErrMoved): the user is
+// asked and told of both the same way.
 func isCut(f *csvindex.File) bool {
 	select {
 	case <-f.CutShort():
@@ -91,7 +94,11 @@ func (m *Model) reopenQuestion() string {
 	}
 	shown := layout.Inert(m.filename)
 	file := layout.Inert(filepath.Base(m.filename))
-	return questionFooter("cut short by another program", shown, file, keys, short, m.width, m.footerLines())
+	reason := "cut short by another program"
+	if errors.Is(m.file.LostRows(), csvindex.ErrMoved) {
+		reason = "changed by another program"
+	}
+	return questionFooter(reason, shown, file, keys, short, m.width, m.footerLines())
 }
 
 // handleConfirmReopenKey answers reopenQuestion: "y" reopens the file,
@@ -183,8 +190,12 @@ func (m *Model) cutNotice() string {
 		return ""
 	}
 	name := layout.Inert(filepath.Base(m.filename))
-	if m.skippedRows > 0 {
-		return fmt.Sprintf("%s was cut short: %d rows not shown", name, m.skippedRows)
+	notice := name + " was cut short"
+	if errors.Is(m.file.LostRows(), csvindex.ErrMoved) {
+		notice = name + " was changed"
 	}
-	return name + " was cut short"
+	if m.skippedRows > 0 {
+		notice += fmt.Sprintf(": %d rows not shown", m.skippedRows)
+	}
+	return notice
 }

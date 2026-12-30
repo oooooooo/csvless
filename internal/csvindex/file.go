@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -84,6 +83,10 @@ type Options struct {
 	// zero value) auto-detects (see its doc). OpenGrowing (piped stdin)
 	// ignores this and always treats input as UTF-8 — see its doc for why.
 	Encoding Encoding
+	// MaxRows is how many rows the index keeps every one's place of, 8
+	// bytes each; of a file with more it keeps some (see rowIndex). 0 is
+	// defaultMaxRows. It is a multiple of 4. A test lowers it.
+	MaxRows int
 }
 
 // File is a memory-mapped CSV file with a progressively built row index:
@@ -145,12 +148,16 @@ type File struct {
 	// OpenBytes and OpenGrowing.
 	path string
 	opts Options
-	// cut is closed once a read finds the file cut short (see markCut);
+	// cut is closed once a read finds the file cut short (see markCut), or
+	// rows moved, which moved then says (see markMoved);
 	// nil for a File Reopen can't open again. cutLimit is how much of
 	// content the file still holds then, plus 1; 0 until a cut is found.
 	cut      chan struct{}
 	cutOnce  sync.Once
 	cutLimit atomic.Int64
+	moved    atomic.Bool
+
+	groups groupCache // of a thinned index
 }
 
 // Open memory-maps path and indexes enough of the beginning synchronously
@@ -176,7 +183,7 @@ func Open(path string, opts Options) (*File, error) {
 		return nil, err
 	}
 
-	f := &File{opened: info, path: path, opts: opts, delimiter: opts.Delimiter, cut: make(chan struct{})}
+	f := &File{opened: info, path: path, opts: opts, delimiter: opts.Delimiter, cut: make(chan struct{}), rows: newRowIndex(opts)}
 
 	if info.Size() == 0 {
 		_ = osFile.Close()
@@ -284,7 +291,7 @@ func (f *File) OpenedInfo() os.FileInfo { return f.opened }
 // is still required (it stops the background indexing goroutine) even
 // though there's no underlying fd or mapping to release.
 func OpenBytes(content []byte, opts Options) (*File, error) {
-	f := &File{content: content}
+	f := &File{content: content, rows: newRowIndex(opts)}
 	if len(content) == 0 {
 		f.indexed = true
 		return f, nil
@@ -305,7 +312,7 @@ func (f *File) startIndexing(delimiter rune) {
 		f.delimiter = rune(DetectDelimiter(f.content))
 	}
 
-	var quick rowIndex
+	quick := f.rows
 	pieces := 0
 	scan(f.content, delimiterBytes(f.delimiter), func(r Row) bool {
 		quick.add(r)
@@ -383,7 +390,7 @@ func OpenGrowing(path string, writerDone <-chan struct{}, opts Options) (*File, 
 // ctx does, with ctx's error: input that never comes must not keep a
 // signal from ending csvless.
 func OpenGrowingFile(ctx context.Context, osFile *os.File, writerDone <-chan struct{}, opts Options) (*File, error) {
-	f := &File{osFile: osFile, delimiter: opts.Delimiter}
+	f := &File{osFile: osFile, delimiter: opts.Delimiter, rows: newRowIndex(opts)}
 	f.stop = make(chan struct{})
 	indexEnded := make(chan struct{})
 	f.wg.Go(func() {
@@ -447,7 +454,7 @@ func (f *File) growAndIndex(writerDone <-chan struct{}) {
 
 	var mappedSize int64
 	var st scanState
-	var rows rowIndex
+	rows := f.rows
 
 	// remapAndScan reports cancelled=true if f.stop fired mid-scan, checked
 	// every stopCheckInterval rows exactly like indexFully does. Without
@@ -640,7 +647,7 @@ func (f *File) indexFully() {
 	indexingStarts()
 	// Rows are added to full without the lock while readers hold the copies
 	// of it published in f.rows (see rowIndex).
-	var full rowIndex
+	full := rowIndex{maxRows: f.rows.maxRows}
 	cancelled, cut := false, false
 	// The rows found before a cut are kept, Open's if this scan had
 	// found fewer: their bytes were read before it, and readable sorts
@@ -691,18 +698,31 @@ func (f *File) stopping() bool {
 	}
 }
 
-// span is row i's bytes within f.content, and false if the file was cut
-// short before its end (see readable and findCut). Callers hold f.mu, and
-// call it and read the bytes under guard.
-func (f *File) span(i int) ([]byte, bool) {
-	end := f.rows.end(i)
+// span is row i's bytes within f.content. The error is ErrCutShort if the
+// file was cut short before their end (see readable and findCut), or
+// ErrMoved. Callers hold f.mu, and call it and read the bytes under guard.
+func (f *File) span(i int) ([]byte, error) {
+	start, end, err := f.place(i)
+	if err != nil {
+		return nil, err
+	}
 	if f.readable(end) {
 		f.findCut(end)
 	}
 	if !f.readable(end) {
-		return nil, false
+		return nil, ErrCutShort
 	}
-	return f.content[f.rows.at(i).Offset():end], true
+	return f.content[start:end], nil
+}
+
+// place is where row i starts and ends in f.content, with span's errors.
+// Callers hold f.mu, and call it under guard.
+func (f *File) place(i int) (start, end int64, err error) {
+	if !f.rows.thinned() {
+		r := f.rows.at(i)
+		return r.Offset(), f.rows.end(r), nil
+	}
+	return f.thinnedPlace(i)
 }
 
 // RowCount returns the number of rows discovered so far. It grows until
@@ -729,8 +749,8 @@ func (f *File) HasRow(i int) (ok bool) {
 		return false
 	}
 	defer endGuard(f, guard(), &ok, false)
-	_, ok = f.span(i)
-	return ok
+	_, err := f.span(i)
+	return err == nil
 }
 
 // Row decodes and returns the fields of row i. Only that row's bytes are
@@ -765,9 +785,9 @@ func readRow[T any](f *File, i int, decode func(span []byte) (T, error)) (row T,
 		return none, fmt.Errorf("row %d out of range (have %d)", i, f.rows.len())
 	}
 	defer endGuard(f, guard(), &err, ErrCutShort)
-	span, ok := f.span(i)
-	if !ok {
-		return none, ErrCutShort
+	span, err := f.span(i)
+	if err != nil {
+		return none, err
 	}
 	return decode(span)
 }
@@ -782,8 +802,8 @@ func (f *File) FieldAt(i, col int) (value string, ok bool) {
 		return "", false
 	}
 	defer endGuard(f, guard(), &ok, false)
-	span, ok := f.span(i)
-	if !ok {
+	span, err := f.span(i)
+	if err != nil {
 		return "", false
 	}
 	b, ok := fieldBytesOf(span, col, delimiterBytes(f.delimiter))
@@ -845,12 +865,15 @@ func (f *File) rawRow(i int, last *sjisCheckpoint) (raw, terminator []byte, ok b
 	if f.closed || i < 0 || i >= f.rows.len() {
 		return nil, nil, false
 	}
-	start, end := f.rows.at(i).Offset(), f.rows.end(i)
+	defer endGuard(f, guard(), &ok, false)
+	start, end, err := f.place(i)
+	if err != nil {
+		return nil, nil, false
+	}
 	// The byte after the row, read for its terminator, must be there too.
 	if !f.readable(min(end+1, int64(len(f.content)))) {
 		return nil, nil, false
 	}
-	defer endGuard(f, guard(), &ok, false)
 	span := f.content[start:end]
 	switch {
 	case f.encoding != EncodingShiftJIS:
@@ -871,7 +894,6 @@ func (f *File) rawRow(i int, last *sjisCheckpoint) (raw, terminator []byte, ok b
 		}
 		raw = bytes.Clone(f.sjisRaw[from:to])
 	default:
-		var err error
 		if raw, err = encodeSJISSpan(span, start, f.sjisExceptions); err != nil {
 			return nil, nil, false
 		}
@@ -966,7 +988,7 @@ func (f *File) firstNotUTF8Row() int {
 			return
 		}
 		if at := f.contentNotUTF8(); at >= 0 {
-			f.notUTF8Row = max(0, sort.Search(f.rows.len(), func(i int) bool { return f.rows.at(i).Offset() > int64(at) })-1)
+			f.notUTF8Row = f.rowHolding(int64(at))
 		}
 	})
 	return f.notUTF8Row
@@ -1034,8 +1056,8 @@ func (f *File) RawContains(i int, substr []byte) (found bool) {
 		return false
 	}
 	defer endGuard(f, guard(), &found, false)
-	span, ok := f.span(i)
-	if !ok {
+	span, err := f.span(i)
+	if err != nil {
 		return false
 	}
 	return rawContains(span, substr)
@@ -1092,8 +1114,8 @@ func (f *File) FieldsFunc(i int, yield func(col int, value []byte) bool) (ok boo
 		return false
 	}
 	defer endGuard(f, guard(), &ok, false)
-	span, ok := f.span(i)
-	if !ok {
+	span, err := f.span(i)
+	if err != nil {
 		return false
 	}
 	fieldsFuncOf(span, delimiterBytes(f.delimiter), yield)

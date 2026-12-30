@@ -3486,7 +3486,7 @@ func (m *Model) runSave(req saveRequest) tea.Cmd {
 			// so look for the cut first.
 			file.HasRow(file.RowCount() - 1)
 			if isCut(file) {
-				err = &fs.PathError{Op: "save", Path: path, Err: csvindex.ErrCutShort}
+				err = &fs.PathError{Op: "save", Path: path, Err: file.LostRows()}
 			}
 			return saveResultMsg{path: path, req: req, saved: saved, err: explainSaveError(err)}
 		}
@@ -4555,7 +4555,7 @@ func (m *Model) headerFields() (labels []string, malformed bool, err error) {
 	}
 	// An empty file, or a header cut off the file, has no labels: the
 	// columns are numbered, and the grid and its footer are still drawn.
-	if errors.Is(err, csvindex.ErrCutShort) {
+	if errors.Is(err, csvindex.ErrCutShort) || errors.Is(err, csvindex.ErrMoved) {
 		fields, err = nil, nil
 	}
 	if !shown(err) {
