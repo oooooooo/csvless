@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -1987,6 +1988,17 @@ func newGrowingTestModel(t *testing.T, content string) (m *Model, finishIndexing
 			}
 			time.Sleep(time.Millisecond)
 		}
+	}
+}
+
+// skipIfOpenFilesStay skips a test that saves over newGrowingTestModel's
+// file where that can't work: a growing file stays open, and Windows
+// doesn't replace an open file. The program never saves over one: only the
+// temporary copy of piped input grows.
+func skipIfOpenFilesStay(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows doesn't replace a file that is open")
 	}
 }
 
@@ -4948,6 +4960,7 @@ func TestScans_SeeEditedValues(t *testing.T) {
 // finished: the edit stayed only in memory until another edit or "w",
 // unlike every other edit to a CSV file.
 func TestUpdate_EditsBeforeIndexingAreSavedWhenItFinishes(t *testing.T) {
+	skipIfOpenFilesStay(t)
 	m, finishIndexing := newGrowingTestModel(t, "h\na\n")
 	if _, cmd := m.Update(editorFinishedMsg{row: 0, col: 0, original: "a", value: "A"}); cmd != nil {
 		t.Fatal("autosaved before indexing finished")
@@ -4979,6 +4992,7 @@ func TestUpdate_EditsBeforeIndexingAreSavedWhenItFinishes(t *testing.T) {
 // Pressing "q" again while that save is still writing waits for it instead
 // of asking, so a "y" then can't race the write either.
 func TestUpdate_IndexingFinishedDuringQuitPromptHoldsTheSave(t *testing.T) {
+	skipIfOpenFilesStay(t)
 	setup := func(t *testing.T) (string, *Model) {
 		t.Helper()
 		m, finishIndexing := newGrowingTestModel(t, "h\na\n")
@@ -5043,6 +5057,7 @@ func TestUpdate_IndexingFinishedDuringQuitPromptHoldsTheSave(t *testing.T) {
 // after indexing finished but before the next tick noticed: the edit's own
 // autosave wrote the file, then the tick saved the same edits again.
 func TestUpdate_EditRightAfterIndexingFinishesSavesOnce(t *testing.T) {
+	skipIfOpenFilesStay(t)
 	m, finishIndexing := newGrowingTestModel(t, "h\na\nb\n")
 	m.Update(editorFinishedMsg{row: 0, col: 0, original: "a", value: "A"})
 	finishIndexing()

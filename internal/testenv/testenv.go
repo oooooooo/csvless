@@ -29,12 +29,22 @@ const (
 // with the variable removed and exits with the rerun's status.
 func Main(m *testing.M) {
 	if os.Getenv(childEnv) == "" && os.Getenv(ambiguousEnv) != "" {
-		cmd := exec.Command(os.Args[0], os.Args[1:]...)
+		cmd := Command(os.Args[1:]...)
 		cmd.Env = append(without(os.Environ(), ambiguousEnv), childEnv+"=narrow")
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 		os.Exit(exitCode(cmd.Run()))
 	}
 	os.Exit(m.Run())
+}
+
+// Command runs the test program itself with args, by its full path: under
+// "go test" os.Args[0] can be relative, which Windows refuses to run.
+func Command(args ...string) *exec.Cmd {
+	program, err := os.Executable()
+	if err != nil {
+		program = os.Args[0]
+	}
+	return exec.Command(program, args...)
 }
 
 // Wide reports whether the calling test runs with ambiguous characters
@@ -54,7 +64,7 @@ func Wide(t *testing.T) bool {
 		t.Fatalf("testenv.Wide must be called from a top-level test, not %s", t.Name())
 	}
 	deadline, hasDeadline := t.Deadline()
-	cmd := exec.Command(os.Args[0], childArgs(t.Name(), testing.Short(), deadline, hasDeadline)...)
+	cmd := Command(childArgs(t.Name(), testing.Short(), deadline, hasDeadline)...)
 	cmd.Env = append(without(os.Environ(), ambiguousEnv, childEnv), ambiguousEnv+"=1", childEnv+"=wide")
 	out, err := cmd.CombinedOutput()
 	if err != nil {

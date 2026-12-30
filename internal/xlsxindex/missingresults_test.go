@@ -3,7 +3,6 @@ package xlsxindex
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"runtime/debug"
 	"slices"
 	"strconv"
@@ -11,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/xuri/excelize/v2"
+
+	"github.com/oooooooo/csvless/internal/testenv"
 )
 
 // openRow opens a workbook whose first sheet has rows as its rows' XML, and
@@ -127,7 +128,7 @@ func TestOpen_CalculatesLikeExcelOrShowsTheFormula(t *testing.T) {
 func TestOpen_LongChainsDoNotOverflow(t *testing.T) {
 	const rows = 3000
 	if os.Getenv("CSVLESS_CHAIN") == "" {
-		cmd := exec.Command(os.Args[0], "-test.run=^TestOpen_LongChainsDoNotOverflow$", "-test.timeout=60s")
+		cmd := testenv.Command("-test.run=^TestOpen_LongChainsDoNotOverflow$", "-test.timeout=60s")
 		cmd.Env = append(os.Environ(), "CSVLESS_CHAIN=1")
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%v\n%.2000s", err, out)

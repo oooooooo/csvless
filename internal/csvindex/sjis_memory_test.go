@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/oooooooo/csvless/internal/testenv"
 )
 
 // withSJISExceptionLimit runs the test with limit as the most exceptions
@@ -174,6 +176,7 @@ func TestFile_ShiftJISCopyOfTheFileSurvivesTheFileShrinking(t *testing.T) {
 		t.Fatal("Open kept no copy of a file this dense with exceptions")
 	}
 	if err := os.Truncate(path, 0); err != nil {
+		testenv.SkipIfMapped(t, err)
 		t.Fatal(err)
 	}
 	for i := range f.RowCount() {

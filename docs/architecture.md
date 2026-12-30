@@ -1083,6 +1083,8 @@
   すべて「Access is denied」で失敗していた(他のプログラムからも置き換え・削除ができなかった)。mmap はハンドルを閉じても残り、置き換えの後も
   古い中身を読める。Git も丸ごと mmap したファイルは閉じる。Unix は、切り詰めを調べる fstat のために開いたままにする。Windows では mmap 中の
   ファイルを切り詰められないので、調べる必要が無い。空のファイルは mmap しないので、どの OS でもすぐ閉じる
+- **Windows のテスト**: WSL からは `task test-windows` で、Windows のプログラムとして全テストが動く。GitHub では `test-windows.yml` が PR ごとと
+  リリース前に動かす。csvless が表示中のファイルを切り詰めるテストは、Windows では起こり得ないので飛ばす(`testenv.SkipIfMapped`)
 - 標準入力(`OpenGrowing`)は、標準入力を書き写す一時ファイルを mmap しているので、同じガードで落ちずに読み続け、
   インデックス作成は `ErrCutShort` で止まる。開き直す元のファイルが無いので問いは出さない(`CutShort()` が nil)。
   xlsx(`OpenBytes`)はヒープ上のバイト列なので切り詰めの影響を受けない

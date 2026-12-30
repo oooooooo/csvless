@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/oooooooo/csvless/internal/layout"
+	"github.com/oooooooo/csvless/internal/testenv"
 )
 
 // TestExpandedCell_KeysReadAHugeCellOnce is moving about in a huge cell
@@ -137,6 +138,7 @@ func TestExpandedCell_ShowsWhatTheCellHoldsNow(t *testing.T) {
 	shows("undone", strings.Repeat("a", 20), strings.Repeat("a", 10), "")
 
 	if err := os.Truncate("t.csv", 0); err != nil {
+		testenv.SkipIfMapped(t, err)
 		t.Fatal(err)
 	}
 	shows("cut short", "(cell unavailable)")

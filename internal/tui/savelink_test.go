@@ -13,6 +13,7 @@ import (
 
 	"github.com/oooooooo/csvless/internal/csvindex"
 	"github.com/oooooooo/csvless/internal/fileset"
+	"github.com/oooooooo/csvless/internal/testenv"
 	"github.com/oooooooo/csvless/internal/xlsxindex"
 )
 
@@ -1092,6 +1093,7 @@ func TestSave_HardLinkedThenChangedOnDisk(t *testing.T) {
 	hardLink(t, "test.csv", "other.csv")
 	editAndAutosave(t, m, 0, 0, "a", "EDIT")
 	if err := os.WriteFile("other.csv", []byte("h\nEXTERNAL CHANGE\n"), 0o644); err != nil {
+		testenv.SkipIfMapped(t, err)
 		t.Fatal(err)
 	}
 	if m.handleKey(key("w")); m.mode != modeConfirmConflict {
@@ -1122,6 +1124,7 @@ func TestSave_ChangedAgainAfterTheQuestion(t *testing.T) {
 	hardLink(t, "test.csv", "other.csv")
 	editAndAutosave(t, m, 0, 0, "a", "EDIT")
 	if err := os.WriteFile("other.csv", []byte("h\nFIRST CHANGE\n"), 0o644); err != nil {
+		testenv.SkipIfMapped(t, err)
 		t.Fatal(err)
 	}
 	m.handleKey(key("w"))

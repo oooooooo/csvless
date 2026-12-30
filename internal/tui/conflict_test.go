@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/oooooooo/csvless/internal/csvindex"
+	"github.com/oooooooo/csvless/internal/testenv"
 )
 
 // replaceFile puts content at path the way most editors save: a new file
@@ -44,6 +45,7 @@ func TestStartSave_RefusesAFileChangedOnDisk(t *testing.T) {
 		"replaced": func(t *testing.T, path string) { replaceFile(t, path, "h\nOTHER\n") },
 		"written in place, same size": func(t *testing.T, path string) {
 			if err := os.WriteFile(path, []byte("h\nb\n"), 0o644); err != nil {
+				testenv.SkipIfMapped(t, err)
 				t.Fatal(err)
 			}
 			later := time.Now().Add(time.Hour)

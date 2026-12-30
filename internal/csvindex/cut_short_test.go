@@ -4,9 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/oooooooo/csvless/internal/testenv"
 )
 
 // TestFile_CutShortWhileIndexing is a file cut to nothing by another
@@ -24,6 +27,7 @@ func TestFile_CutShortWhileIndexing(t *testing.T) {
 	}
 	defer func() { _ = f.Close() }()
 	if err := os.Truncate(path, 0); err != nil {
+		testenv.SkipIfMapped(t, err)
 		t.Fatal(err)
 	}
 	select {
@@ -72,6 +76,7 @@ func TestFile_CutShortKeepsTheRowsBeforeTheCut(t *testing.T) {
 			// content: cut 3 bytes into it.
 			cutAt := len(bom) + 4 + 1000*10 + 3
 			if err := os.Truncate(path, int64(cutAt)); err != nil {
+				testenv.SkipIfMapped(t, err)
 				t.Fatal(err)
 			}
 			if _, err := f.Row(40000); !errors.Is(err, ErrCutShort) {
@@ -121,6 +126,7 @@ func TestFile_ReopenReadsTheFileAsItIsNow(t *testing.T) {
 	waitIndexed(t, f)
 	// Detected rather than given, the delimiter here would be ",".
 	if err := os.WriteFile(path, []byte("a,b,c;d\nx,y,z;w\n"), 0o644); err != nil {
+		testenv.SkipIfMapped(t, err)
 		t.Fatal(err)
 	}
 	if _, err := f.Row(40000); !errors.Is(err, ErrCutShort) {
@@ -176,6 +182,9 @@ func TestFile_CallbackPanicIsNotACut(t *testing.T) {
 // the mapping with the file's lock held. Indexing stops with ErrCutShort,
 // and reads go on rather than wait for the lock forever.
 func TestGrowing_CutWhileDetectingTheDelimiter(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows doesn't shorten a mapped file")
+	}
 	path := writeTemp(t, "h,v\n"+strings.Repeat("1,2\n", 100_000))
 	detect := detectDelimiter
 	t.Cleanup(func() { detectDelimiter = detect })
@@ -217,6 +226,9 @@ func TestGrowing_CutWhileDetectingTheDelimiter(t *testing.T) {
 // counted, and reading one fails with ErrCutShort, not as a row the file
 // never had.
 func TestFile_CutBeforeTheIndexerPublishes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows doesn't shorten a mapped file")
+	}
 	path := writeTemp(t, "h,v\n"+strings.Repeat("1,2\n", 100_000))
 	start := indexingStarts
 	t.Cleanup(func() { indexingStarts = start })
