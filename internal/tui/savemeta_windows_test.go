@@ -251,3 +251,25 @@ func TestSave_ReadOnlyKeepsAttributes(t *testing.T) {
 		t.Errorf("stream after the save = %q, %v", got, err)
 	}
 }
+
+// TestSave_LongPath covers a path longer than MAX_PATH (260).
+func TestSave_LongPath(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), strings.Repeat("d", 200), strings.Repeat("e", 200))
+	if err := os.MkdirAll(dir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "test.csv")
+	for name, text := range map[string]string{path: "h\na\n", path + ":note": "n"} {
+		if err := os.WriteFile(name, []byte(text), 0o666); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := newTestModelOpening(t, path)
+	editAndAutosave(t, m, 0, 0, "a", "EDIT")
+	if got := readFile(t, path); got != "h\nEDIT\n" {
+		t.Errorf("file = %q: %s", got, m.statusMsg)
+	}
+	if got := readFile(t, path+":note"); got != "n" {
+		t.Errorf("stream = %q", got)
+	}
+}
