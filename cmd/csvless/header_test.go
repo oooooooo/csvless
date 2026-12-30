@@ -86,8 +86,19 @@ func TestResolveHeader_RowsWithQuotesOutOfPlace(t *testing.T) {
 		{"Qty,tag\n10,a\nn,b\"q\"\n", true},
 		{"id\nok\nx,y,needle,bad\"quote\"field\n", false},
 		{"size,name\n5\" screen,tv\n7,phone\n9,tablet\n", true},
-		// The header itself, left out: the rows after it decide.
+		// In row 0, only the column of the cell is left out: here it was
+		// the one that told the header.
 		{"\"Qty\"x,tag\n10,a\n11,b\n", false},
+		{"id,na\"me,price\n1,a,3\n2,b,4\n", true},
+		// Row 1, taken for row 0, was a header beside the rows after it.
+		{"1,5\" pipe,12\n2,bolt,\n3,nut,7\n4,screw,9\n5,nail,3\n", false},
+		{"1,2,5\"\nx,y,z\n3,4,5\n6,7,8\n9,1,2\n", false},
+		// Text in a column of numbers only because of its quote.
+		{"5\",bolt\n3,nut\n4,screw\n7,nail\n", false},
+		{"5\"\n3\n4\n7\n", false},
+		{"a\"b,c\"d\ne,\n1,2\n3,4\n5,6\n", false},
+		// Never closed, the quote takes in the rest of the file.
+		{"a,\"b\nid,name\n1,2\n3,4\n", false},
 	} {
 		t.Run(tc.content, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "t.csv")

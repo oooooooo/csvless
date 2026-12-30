@@ -561,19 +561,42 @@ func resolveHeader(file *csvindex.File, noHeader, headerSet bool) bool {
 	return !csvindex.DetectHeader(sampleRows(file, headerDetectSampleRows))
 }
 
+// sampleRows returns the start of the cells of file's first n rows, for
+// DetectHeader. A row that isn't valid CSV is left out: a cell can be text
+// among numbers only because of its quotes. Row 0 is what is judged, so it
+// stays, and only the columns of its malformed cells are left out, of
+// every row. Without it, row 1 would be judged in its place.
 func sampleRows(file *csvindex.File, n int) [][]string {
 	if total := file.RowCount(); n > total {
 		n = total
 	}
 	rows := make([][]string, 0, n)
+	var leftOut []int
 	for i := 0; i < n; i++ {
 		row, err := file.RowStart(i, headerDetectCellBytes)
+		var malformed *csvindex.MalformedError
+		if i == 0 && errors.As(err, &malformed) {
+			leftOut, err = malformed.Cols, nil
+		}
 		if err != nil {
+			if i == 0 {
+				return nil
+			}
 			continue
 		}
-		rows = append(rows, row)
+		rows = append(rows, withoutColumns(row, leftOut))
 	}
 	return rows
+}
+
+// withoutColumns is row without the columns cols, in increasing order.
+func withoutColumns(row []string, cols []int) []string {
+	for _, col := range slices.Backward(cols) {
+		if col < len(row) {
+			row = slices.Delete(row, col, col+1)
+		}
+	}
+	return row
 }
 
 // runProgram runs a fully-constructed model to completion — the one tail
@@ -625,8 +648,15 @@ func runFile(ctx context.Context, path string, colorColumns, border, noHeader, h
 	}
 	defer func() { _ = file.Close() }()
 
-	noHeader = resolveHeader(file, noHeader, headerSet)
-	return runProgram(ctx, tui.New(path, path, file, colorColumns, border, noHeader, caseInsensitive))
+	return runProgram(ctx, fileModel(path, file, colorColumns, border, noHeader, headerSet, caseInsensitive))
+}
+
+// fileModel is the viewer on file, opened from path.
+func fileModel(path string, file *csvindex.File, colorColumns, border, noHeader, headerSet, caseInsensitive bool) *tui.Model {
+	guess := func(file *csvindex.File) bool { return resolveHeader(file, noHeader, headerSet) }
+	m := tui.New(path, path, file, colorColumns, border, guess(file), caseInsensitive)
+	m.OnReopen(guess)
+	return m
 }
 
 // runFiles opens several CSV files as the sheets of one session (see

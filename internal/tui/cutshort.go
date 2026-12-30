@@ -113,6 +113,12 @@ func (m *Model) handleConfirmReopenKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd)
 	return m, nil
 }
 
+// OnReopen has noHeader decide again, for the one file New was given once
+// it is reopened, whether its row 0 is data rather than a header: the file
+// may hold something else by then. Several files are asked for theirs (see
+// fileset.Set.Reopen).
+func (m *Model) OnReopen(noHeader func(*csvindex.File) bool) { m.noHeader = noHeader }
+
 // reopen opens the file on screen again, as it is now, in a fresh view,
 // dropping its unsaved edits, as vim's :e! does. A save still running
 // waits: it would land over what the reopened file shows. If the file
@@ -140,6 +146,12 @@ func (m *Model) reopen() tea.Cmd {
 		_ = old.Close()
 	}
 	m.installFile(owner, file)
+	if m.files == nil && m.noHeader != nil {
+		m.headerRows = 1
+		if m.noHeader(file) {
+			m.headerRows = 0
+		}
+	}
 	// The old file is never shown again; kept as a key, it would stay
 	// reachable for as long as the session runs.
 	delete(m.cutWatched, old)

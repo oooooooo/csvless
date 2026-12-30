@@ -543,6 +543,9 @@ type Model struct {
 	// while scrolling through a huge file.
 	rowCache map[int]shownRow
 
+	// noHeader guesses the header of the file once reopened; see OnReopen.
+	noHeader func(*csvindex.File) bool
+
 	// row0 is file row 0 as headerFields last read it, from row0.file.
 	// The header is asked for on every draw and by the keys that move
 	// between columns, and reading it walks over all of its bytes.
