@@ -1,6 +1,7 @@
 package edits_test
 
 import (
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -108,5 +109,71 @@ func TestWriteCSV_EditBesideAHugeCell(t *testing.T) {
 				t.Errorf("the save allocated %.1f times the huge cell, want %v", got, tc.copies)
 			}
 		})
+	}
+}
+
+// TestWriteCSV_RowWrittenOver is an edited row whose bytes another program
+// changed in place after the file was opened. A row that is now two is
+// refused: the new cell would go into the second one. One that now opens
+// a quote is checked as it is now, not as it was.
+func TestWriteCSV_RowWrittenOver(t *testing.T) {
+	for _, tc := range []struct {
+		name, before, now string
+		col               int
+		want              error
+	}{
+		{"now two rows, the last cell edited", "abc,def", "abc\ndef", 1, edits.ErrRowChanged},
+		{"now two rows, the first cell edited", "abc,def", "abc\ndef", 0, edits.ErrRowChanged},
+		{"now two rows after a quoted cell", `"b","def"`, "\"b\"\n\"def\"", 0, edits.ErrRowChanged},
+		{"now a quote never closed", "1,abc", `1,"bc`, 2, edits.ErrQuoteNeverClosed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "in.csv")
+			if err := os.WriteFile(path, []byte("h,i\n"+tc.before+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			f, err := csvindex.Open(path, csvindex.Options{Delimiter: ',', Encoding: csvindex.EncodingUTF8})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = f.Close() }()
+			for !f.Indexed() {
+				time.Sleep(time.Millisecond)
+			}
+			w, err := os.OpenFile(path, os.O_WRONLY, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.WriteAt([]byte(tc.now), 4); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.Close(); err != nil {
+				t.Fatal(err)
+			}
+			overlay := edits.New()
+			overlay.Set(0, tc.col, "NEW")
+			var buf strings.Builder
+			if err := edits.WriteCSV(&buf, f, 1, 1, overlay); !errors.Is(err, tc.want) {
+				t.Errorf("error %v, saved %q; want %v", err, buf.String(), tc.want)
+			}
+		})
+	}
+}
+
+// TestWriteCSV_NewCellInAFileNotAllUTF8 is a new cell in a row of no
+// separator, in a file with bytes that aren't UTF-8 past the part its
+// encoding was detected from: the delimiter written is the file's own.
+func TestWriteCSV_NewCellInAFileNotAllUTF8(t *testing.T) {
+	rest := strings.Repeat("p、q\n", 20000) + "\xff、2\n"
+	for row, want := range map[string]string{"": "、Z", "x": "x、Z"} {
+		f := openIndexed(t, "a、b\n"+row+"\n"+rest, csvindex.Options{Delimiter: '、'})
+		overlay := edits.New()
+		overlay.Set(0, 1, "Z")
+		var buf strings.Builder
+		if err := edits.WriteCSV(&buf, f, 1, f.RowCount()-1, overlay); err != nil {
+			t.Errorf("row %q: %v", row, err)
+		} else if want := "a、b\n" + want + "\n" + rest; buf.String() != want {
+			t.Errorf("row %q saved as %.40q", row, buf.String())
+		}
 	}
 }

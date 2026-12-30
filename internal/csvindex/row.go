@@ -420,6 +420,34 @@ func QuoteNeverClosed(field []byte) bool {
 	return len(field) > 0 && field[0] == '"' && closingQuote(field, 0) < 0
 }
 
+// CheckFields reports whether fields, those of a UTF-8 record as
+// File.RawFields gives them, are valid CSV, and whether they are of one
+// record: a line break outside a quoted section ends a record, so there
+// is one only once another program has written over the file.
+func CheckFields(fields [][]byte) (valid, oneRecord bool) {
+	valid = true
+	for i, field := range fields {
+		if i == len(fields)-1 {
+			field = withoutLastCR(field)
+		}
+		from := 0 // the end of the quoted section the field starts with
+		if len(field) > 0 && field[0] == '"' {
+			if from = closingQuote(field, 0) + 1; from == 0 {
+				valid = false // never closed: the rest is quoted
+				continue
+			}
+		}
+		rest := field[from:]
+		if bytes.IndexByte(rest, '\n') >= 0 {
+			return false, false
+		}
+		if from > 0 && len(rest) > 0 || bytes.IndexByte(rest, '"') >= 0 {
+			valid = false
+		}
+	}
+	return valid, true
+}
+
 // closingQuote returns the index into span of the quote closing the
 // quoted section that opens at i (span[i] == '"'), a doubled quote ("")
 // inside being a quote, not its end; -1 if it is never closed.

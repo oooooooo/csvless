@@ -176,7 +176,8 @@ type RawSource interface {
 	RawRow(i int) (raw, terminator []byte, ok bool)
 	// RowStart returns file row i's fields as they are shown, each cut to
 	// its first limit bytes, with an error that is csvindex.ErrMalformed
-	// for a row that isn't valid CSV. A save needs only how many there are.
+	// for a row that isn't valid CSV. A save needs only how many there are,
+	// and only of a source that Transcodes: a UTF-8 row's bytes tell it.
 	RowStart(i, limit int) ([]string, error)
 	// Delimiter returns the field separator the source was read with.
 	Delimiter() rune
@@ -291,31 +292,47 @@ var ErrBytesNotKept = errors.New("its original bytes can't be kept in the edited
 // cell EncodeField can't encode fails the save with a *CellError naming
 // it, rather than writing something else.
 func writeSpliced(bw *bufio.Writer, src RawSource, rawRow func(int) ([]byte, []byte, bool), fileRow, dataRow int, overlay *Overlay, sb *strings.Builder) error {
-	fields, rowErr := src.RowStart(fileRow, 0)
-	if rowErr != nil && !errors.Is(rowErr, csvindex.ErrMalformed) {
-		return rowErr
-	}
-	// The pieces of a row of valid UTF-8 CSV can't read differently side by
-	// side; those of any other row are checked below.
-	safe := rowErr == nil && !src.Transcodes()
 	raw, term, ok := rawRow(fileRow)
 	if !ok {
 		return fmt.Errorf("row %d unavailable for save", fileRow)
 	}
-	width := max(len(fields), overlay.Width(dataRow))
-	if width > len(fields) {
+	rawFields, separators := src.RawFields(raw)
+	// The number of cells the row shows, and whether its pieces can't read
+	// differently side by side, as those of a row of valid UTF-8 CSV
+	// can't. Those of any other row are checked below. For UTF-8 both come
+	// from raw: another program can write over the file between two reads.
+	shown, safe := len(rawFields), false
+	if src.Transcodes() {
+		fields, err := src.RowStart(fileRow, 0)
+		if err != nil && !errors.Is(err, csvindex.ErrMalformed) {
+			return err
+		}
+		shown = len(fields)
+	} else {
+		valid, oneRow := csvindex.CheckFields(rawFields)
+		if !oneRow {
+			return fmt.Errorf("row %d: %w", fileRow+1, ErrRowChanged)
+		}
+		safe = valid
+		if len(bytes.TrimSuffix(raw, []byte("\r"))) == 0 {
+			shown = 0
+		}
+	}
+	width := max(shown, overlay.Width(dataRow))
+	if n := len(rawFields); width > shown && n > 0 {
 		// The CR a row can end in isn't shown as part of its last cell (see
 		// csvindex.File.Row), but would be with a new cell after it.
 		raw = bytes.TrimSuffix(raw, []byte("\r"))
+		rawFields[n-1] = bytes.TrimSuffix(rawFields[n-1], []byte("\r"))
 	}
-	rawFields, separators := src.RawFields(raw)
+	split := rawFields != nil && (len(rawFields) == shown || !src.Transcodes())
 	// The delimiter is written only as a separator the row doesn't have:
 	// a row of one cell given more, or a row written anew. Encoding it
 	// otherwise would check a whole UTF-8 file for a non-ASCII delimiter
 	// (see csvindex.File.EncodeField) for nothing.
 	var delimiter []byte
 	switch {
-	case width == 1 || len(separators) > 0 && len(rawFields) == len(fields):
+	case width == 1 || len(separators) > 0 && split:
 	case safe:
 		delimiter = []byte(string(src.Delimiter()))
 	default:
@@ -324,11 +341,11 @@ func writeSpliced(bw *bufio.Writer, src RawSource, rawRow func(int) ([]byte, []b
 			return fmt.Errorf("the delimiter %w", err)
 		}
 	}
-	if rawFields == nil || len(rawFields) != len(fields) {
-		if nothingToKeep := len(raw) == 0 || len(fields) == 1 && overlay.Has(dataRow, 0); !nothingToKeep {
+	if !split {
+		if nothingToKeep := len(raw) == 0 || shown == 1 && overlay.Has(dataRow, 0); !nothingToKeep {
 			return notKept(fileRow, width, dataRow, overlay)
 		}
-		return writeWhole(bw, src, fileRow, overlay.Apply(dataRow, fields), term, sb)
+		return writeWhole(bw, src, fileRow, overlay.Apply(dataRow, make([]string, shown)), term, sb)
 	}
 	// Pieces of raw, so that a huge cell isn't copied again.
 	var pieces [][]byte
@@ -386,6 +403,11 @@ func writeSpliced(bw *bufio.Writer, src RawSource, rawRow func(int) ([]byte, []b
 	_, err := bw.Write(term)
 	return err
 }
+
+// ErrRowChanged is a row the user edited that another program has since
+// written over with a line break outside quotes: it is two rows now, and
+// the edit has no place in them.
+var ErrRowChanged = errors.New("another program changed the row in the file")
 
 // ErrQuoteNeverClosed is a cell the user didn't edit that opens a quote
 // and never closes it, with a new cell to be written after it: the new
