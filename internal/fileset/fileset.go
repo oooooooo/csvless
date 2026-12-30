@@ -10,6 +10,8 @@ package fileset
 
 import (
 	"errors"
+	"os"
+	"slices"
 	"sync"
 
 	"github.com/oooooooo/csvless/internal/csvindex"
@@ -115,6 +117,23 @@ func (s *Set) Reopen(i int) (*csvindex.File, error) {
 		_ = old.Close()
 	}
 	return file, nil
+}
+
+// Detach detaches every file open now that is of (see
+// csvindex.File.Detach).
+func (s *Set) Detach(of os.FileInfo) error {
+	s.mu.Lock()
+	files := slices.Clone(s.files)
+	s.mu.Unlock()
+	for _, f := range files {
+		if f == nil {
+			continue
+		}
+		if err := f.Detach(of); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Visible is always true: unlike an xlsx sheet, no file on the command

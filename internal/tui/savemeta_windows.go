@@ -31,13 +31,13 @@ func volumeHas(h windows.Handle, feature uint32) bool {
 
 func aclError(err error) error { return fmt.Errorf("can't keep the file's permissions: %w", err) }
 
-// copyACL gives tmp the ACL (the DACL, who may do what) of the file at
-// path, as vim does. It is copied as it is: SetSecurityInfo would work out
+// copyACL gives the file tmp the ACL (the DACL, who may do what) of the
+// one at path, as vim does. It is copied as it is: SetSecurityInfo would work out
 // the inherited entries again from the folder, and a file moved from a
 // private folder would take the new folder's. createTemp gave tmp the
 // same entries, marked as its own; where this user may not change them (a
 // network share that lets them only change files), that will do.
-func copyACL(tmp *os.File, path string) error {
+func copyACL(tmp, path string) error {
 	sd, err := aclAt(path)
 	if err != nil {
 		return aclError(err)
@@ -45,8 +45,8 @@ func copyACL(tmp *os.File, path string) error {
 	if sd == nil {
 		return nil
 	}
-	if err := setACL(tmp.Name(), sd); err != nil {
-		if has, e := aclAt(tmp.Name()); e != nil || has == nil || !sameEntries(has, sd) {
+	if err := setACL(tmp, sd); err != nil {
+		if has, e := aclAt(tmp); e != nil || has == nil || !sameEntries(has, sd) {
 			return aclError(err)
 		}
 	}

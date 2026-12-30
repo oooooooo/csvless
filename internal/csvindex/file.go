@@ -98,6 +98,8 @@ type File struct {
 	opened    os.FileInfo // osFile as Open found it; nil for OpenBytes/OpenGrowing (see OpenedInfo)
 	data      mmap.MMap   // nil for an empty file; the raw mapping, kept for Unmap
 	content   []byte      // decoded to UTF-8, with any leading BOM stripped; what rows are indexed against
+	detached  bool        // data maps a copy of the file, or nothing (see Detach)
+	copyPath  string      // that copy, if Close must remove it
 	delimiter rune        // resolved once (Options.Delimiter, or DetectDelimiter's guess) and frozen for the file's lifetime
 
 	// hadBOM and encoding record how the source was framed, so a save can
@@ -1157,6 +1159,10 @@ func (f *File) Close() error {
 		if cerr := f.osFile.Close(); err == nil {
 			err = cerr
 		}
+	}
+	if f.copyPath != "" {
+		err = errors.Join(err, os.Remove(f.copyPath))
+		f.copyPath = ""
 	}
 	return err
 }

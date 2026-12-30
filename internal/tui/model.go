@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"math"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -210,6 +211,8 @@ type fileSource interface {
 	NoHeader(i int) bool
 	// Reopen opens file i again, as it is now, in place of the one open.
 	Reopen(i int) (*csvindex.File, error)
+	// Detach detaches the files that are of (see csvindex.File.Detach).
+	Detach(of os.FileInfo) error
 }
 
 // Model is the bubbletea model driving the csvless viewer.
@@ -876,6 +879,9 @@ type saveJob struct {
 	// requested is the path the save was asked for, before its symlinks
 	// were resolved: it must still lead to the file replaced.
 	requested string
+	// detach has this session's own Files let go of the file given (see
+	// csvindex.File.Detach). nil when they map none.
+	detach func(of os.FileInfo) error
 }
 
 // changedOnDisk refuses a save to path, which holds cur (nil: nothing)
@@ -948,6 +954,9 @@ func (o *saveOrder) replace(tmp *os.File, path string, job saveJob) (found *foun
 		found, err := o.changedOnDisk(path, cur, job)
 		return found, nil, "", err
 	}
+	if statErr != nil {
+		cur = nil
+	}
 	allowed := job.allowed(permitted)
 	// Renaming over a FIFO, a device or a directory would put a regular
 	// file in its place (or fail oddly); refuse instead. Stat follows a
@@ -978,55 +987,44 @@ func (o *saveOrder) replace(tmp *os.File, path string, job saveJob) (found *foun
 	if err := tmp.Close(); err != nil {
 		return nil, nil, "", err
 	}
-	written, err := os.Stat(tmp.Name())
-	if err != nil {
-		return nil, nil, "", err
-	}
-	// On Windows SameFile reads a file's identity from its path the
-	// first time it's asked; tmp's path is gone once it's renamed.
-	os.SameFile(written, written)
-	// Checked again after the sync, which can take a while: another
-	// program may have linked the file or pointed the symlink elsewhere
-	// meanwhile. A change between this check and the rename still slips
-	// through, as for the FIFO check above.
-	target, err := linkTarget(job.requested)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	if target != path {
-		again, statErr := os.Stat(target)
-		if statErr != nil {
-			again = nil
+	var written os.FileInfo
+	var waited, wait time.Duration
+	for {
+		if found, err := o.recheck(path, cur, job, allowed); err != nil {
+			return found, nil, "", err
 		}
-		found, err := o.changedOnDisk(target, again, job)
-		return found, nil, "", err
-	}
-	again, againErr := os.Stat(path)
-	switch {
-	case (statErr == nil) != (againErr == nil) || (statErr == nil && !sameVersion(cur, again)):
-		if againErr != nil {
-			again = nil
+		if waited > 0 {
+			// Someone may have been shut out of the file meanwhile.
+			if err := copyACL(tmp.Name(), path); err != nil {
+				return nil, nil, "", err
+			}
 		}
-		found, err := o.changedOnDisk(path, again, job)
-		return found, nil, "", err
-	case againErr == nil && !allowed.linked && hardLinked(path, again):
-		found := newFoundVersion(o.gen, path, again, allowed)
-		found.target = path
-		return found, nil, "", &fs.PathError{Op: "save", Path: path, Err: ErrHardLinked}
-	case againErr == nil && !allowed.readOnly && readOnly(path, again):
-		found := newFoundVersion(o.gen, path, again, allowed)
-		found.target = path
-		return found, nil, "", &fs.PathError{Op: "save", Path: path, Err: ErrReadOnly}
-	}
-	restore := func() {}
-	if statErr == nil {
-		if restore, err = makeReplaceable(path, cur); err != nil {
+		var err error
+		written, err = rename(tmp.Name(), path, cur)
+		if err == nil {
+			break
+		}
+		if !busy(err) || cur == nil || waited >= busyWait {
 			return nil, nil, "", err
 		}
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		restore()
-		return nil, nil, "", err
+		// The file is open somewhere. If it is in this session, that ends
+		// now; another program's hold ends by itself, or not, so keep
+		// trying for a while, as cmd/go does (robustio). Not with the lock
+		// held, which the screen needs.
+		o.mu.Unlock()
+		err = nil
+		if job.detach != nil && !replacesMapped(path) {
+			err = job.detach(cur)
+		}
+		if err == nil {
+			wait += time.Millisecond + rand.N(wait+time.Millisecond)
+			time.Sleep(wait)
+			waited += wait
+		}
+		o.mu.Lock()
+		if err != nil {
+			return nil, nil, "", err
+		}
 	}
 	o.gen++
 	// Under the file written, which a link may lead to though it led
@@ -1038,6 +1036,75 @@ func (o *saveOrder) replace(tmp *os.File, path string, job saveJob) (found *foun
 		warn = errors.Join(warn, fmt.Errorf("syncing the directory: %w", err))
 	}
 	return nil, warn, landed, nil
+}
+
+// busyWait is for how long a save goes on trying to replace a file another
+// program has open.
+const busyWait = 2 * time.Second
+
+// rename puts the file tmp at path, which holds cur (nil: nothing), and
+// returns it as it is there, to tell it from another program's later.
+func rename(tmp, path string, cur os.FileInfo) (written os.FileInfo, err error) {
+	written, err = os.Stat(tmp)
+	if err != nil {
+		return nil, err
+	}
+	// On Windows SameFile reads a file's identity from its path the
+	// first time it's asked; tmp's path is gone once it's renamed.
+	os.SameFile(written, written)
+	restore := func() {}
+	if cur != nil {
+		if restore, err = makeReplaceable(path, cur); err != nil {
+			return nil, err
+		}
+	}
+	renamed := follow(tmp, written)
+	err = renameFile(tmp, path)
+	written = renamed()
+	if err != nil {
+		restore()
+		return nil, err
+	}
+	return written, nil
+}
+
+// recheck refuses a save, right before its rename, if path no longer holds
+// cur (nil: nothing), or holds it with a link or without its write
+// permission. The sync, and a wait for a busy file, can take a while:
+// another program may have linked the file or pointed the symlink
+// elsewhere meanwhile. A change between this check and the rename still
+// slips through, as for the FIFO check in replace.
+func (o *saveOrder) recheck(path string, cur os.FileInfo, job saveJob, allowed allowance) (*foundVersion, error) {
+	target, err := linkTarget(job.requested)
+	if err != nil {
+		return nil, err
+	}
+	if target != path {
+		again, statErr := os.Stat(target)
+		if statErr != nil {
+			again = nil
+		}
+		found, err := o.changedOnDisk(target, again, job)
+		return found, err
+	}
+	again, againErr := os.Stat(path)
+	switch {
+	case (cur == nil) != (againErr != nil) || (cur != nil && !sameVersion(cur, again)):
+		if againErr != nil {
+			again = nil
+		}
+		found, err := o.changedOnDisk(path, again, job)
+		return found, err
+	case againErr == nil && !allowed.linked && hardLinked(path, again):
+		found := newFoundVersion(o.gen, path, again, allowed)
+		found.target = path
+		return found, &fs.PathError{Op: "save", Path: path, Err: ErrHardLinked}
+	case againErr == nil && !allowed.readOnly && readOnly(path, again):
+		found := newFoundVersion(o.gen, path, again, allowed)
+		found.target = path
+		return found, &fs.PathError{Op: "save", Path: path, Err: ErrReadOnly}
+	}
+	return nil, nil
 }
 
 // maxRowCacheEntries bounds rowCache's size. It's not a true LRU — the
@@ -3441,7 +3508,10 @@ func (m *Model) runSave(req saveRequest) tea.Cmd {
 	}
 	overlay = overlay.Clone()
 	saved := map[int]*edits.Overlay{req.owner: overlay}
-	job := saveJob{key: req.key, owner: req.owner, permit: req.permit, writeReadOnly: m.writeReadOnly[req.key], writeLinked: m.writeLinked[req.key], requested: req.path}
+	job := saveJob{key: req.key, owner: req.owner, permit: req.permit, writeReadOnly: m.writeReadOnly[req.key], writeLinked: m.writeLinked[req.key], requested: req.path, detach: file.Detach}
+	if m.files != nil {
+		job.detach = m.files.Detach
+	}
 	if req.toOpened {
 		job.opened = file.OpenedInfo()
 	}

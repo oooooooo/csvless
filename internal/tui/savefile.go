@@ -41,6 +41,9 @@ var (
 	syncDir  = syncDirectory
 )
 
+// renameFile is os.Rename, a variable so tests can have it refused.
+var renameFile = os.Rename
+
 // linkTarget is the path a save to path writes: path itself, or, when
 // path is a symlink, the path at the end of its chain, which need not
 // exist (a dangling link names the file to create, as in vim). Renaming
