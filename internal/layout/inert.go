@@ -42,7 +42,7 @@ func Inert(s string) string { return inert(s, inertLine) }
 func InertLines(s string) string { return inert(s, inertLines) }
 
 func inert(s string, mode inertMode) string {
-	if plainText(s) {
+	if plainText(s, mode) {
 		return s
 	}
 	var b strings.Builder
@@ -82,10 +82,10 @@ func inert(s string, mode inertMode) string {
 
 // plainText reports whether s has nothing inert would change: the common
 // case, checked without allocating.
-func plainText(s string) bool {
+func plainText(s string, mode inertMode) bool {
 	for i := 0; i < len(s); {
 		c := s[i]
-		if c >= 0x20 && c < 0x7f {
+		if c >= 0x20 && c < 0x7f || c == '\n' && mode == inertLines {
 			i++
 			continue
 		}
@@ -122,7 +122,7 @@ func hiddenRune(r rune) bool {
 // messages on stderr, where a visible symbol would need a font that has
 // it and an escape can be searched for.
 func EscapeControls(s, keep string) string {
-	if plainText(s) && !strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 }) {
+	if plainText(s, inertLine) && !strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 }) {
 		return s
 	}
 	var b strings.Builder
