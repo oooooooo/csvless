@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -30,6 +31,7 @@ import (
 	"github.com/oooooooo/csvless/internal/fileset"
 	"github.com/oooooooo/csvless/internal/keymap"
 	"github.com/oooooooo/csvless/internal/layout"
+	"github.com/oooooooo/csvless/internal/memory"
 	"github.com/oooooooo/csvless/internal/sortview"
 	"github.com/oooooooo/csvless/internal/xlsxindex"
 )
@@ -454,6 +456,10 @@ type Model struct {
 	// maxOrderRows is the constant of that name, but in tests, which can't
 	// have a file of that many rows. int64, as int may have 32 bits.
 	maxOrderRows int64
+	// freeMemory is memory.Available, and profileRoom maxProfileRoom, but
+	// in tests.
+	freeMemory  func() (free uint64, known bool)
+	profileRoom int64
 
 	searchQuery string         // "" = no active search; set as soon as the user confirms a query, kept across n/N presses
 	searchRe    *regexp.Regexp // compiled from searchQuery (with a (?i) prefix folded in if caseInsensitive); nil iff searchQuery == ""
@@ -1138,6 +1144,8 @@ func New(filename, savePath string, file *csvindex.File, colorColumns, border, n
 		headerRows:      headerRows,
 		caseInsensitive: caseInsensitive,
 		maxOrderRows:    maxOrderRows,
+		freeMemory:      memory.Available,
+		profileRoom:     maxProfileRoom,
 		sortCol:         -1,
 		sumCol:          -1,
 		input:           newInput(),
@@ -1823,6 +1831,8 @@ type sortResultMsg struct {
 	col   int
 	dir   sortview.Order
 	order []uint32
+	// noRoom is a sort given up for lack of memory (see sortWithin).
+	noRoom bool
 }
 
 // searchResultMsg reports where an async search scan (see startSearch)
@@ -1930,6 +1940,10 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.sorting = false
 		m.endBusyNotice(busySorting)
+		if msg.noRoom {
+			m.setStatus(statusError, "not enough memory to sort by this column")
+			return m, nil
+		}
 		m.sortCol = msg.col
 		m.sortDir = msg.dir
 		m.order.sort = msg.order
@@ -4334,12 +4348,17 @@ func (m *Model) startSort(col int, dir sortview.Order) tea.Cmd {
 	if !ready {
 		return m.waitForPreview(m.viewGen, unlessStopped(j, func() tea.Cmd { return m.startSort(col, dir) }))
 	}
+	freeMemory := m.freeMemory
 	gen := m.viewGen
 	return func() tea.Msg {
-		keys := extractSortKeys(j, file, edited, universe, n, col, headerRows)
-		numeric := sortview.LooksNumeric(keys)
-		order := sortview.Compute(n, keys, dir, numeric, j.stopped)
-		return sortResultMsg{gen: gen, job: j, col: col, dir: dir, order: order}
+		order, ok := sortWithin(freeMemory, n, func(giveUp *atomic.Bool) []uint32 {
+			keys := extractSortKeys(j, giveUp, file, edited, universe, n, col, headerRows)
+			if giveUp.Load() {
+				return nil
+			}
+			return sortview.Compute(n, keys, dir, sortview.LooksNumeric(keys), j.stopped)
+		})
+		return sortResultMsg{gen: gen, job: j, col: col, dir: dir, order: order, noRoom: !ok}
 	}
 }
 
@@ -4355,10 +4374,10 @@ func (m *Model) startSort(col int, dir sortview.Order) tea.Cmd {
 // extraction is also split across worker goroutines, each owning a
 // disjoint slice of keys — see parallelChunks for the fan-out shape and
 // why one CPU is left for bubbletea's renderer.
-func extractSortKeys(j *job, file *csvindex.File, edited *edits.Overlay, universe []uint32, n, col, headerRows int) []string {
+func extractSortKeys(j *job, giveUp *atomic.Bool, file *csvindex.File, edited *edits.Overlay, universe []uint32, n, col, headerRows int) []string {
 	keys := make([]string, n)
 	parallelChunks(n, func(_, start, end int) {
-		for i := start; i < end && !j.stopped(); i++ {
+		for i := start; i < end && !j.stopped() && !giveUp.Load(); i++ {
 			dr := universeRow(universe, i)
 			if v, ok := edited.Get(dr, col); ok {
 				keys[i] = v
@@ -4401,6 +4420,9 @@ type sumStats struct {
 	colType            sumColType
 	topValue           string
 	topCount           int
+	// uncounted is true when the values took too much memory to tell apart
+	// (see valueRoom): unique and topValue are then not known.
+	uncounted bool
 }
 
 // sumResultMsg reports an async column-sum scan's outcome for col.
@@ -4453,9 +4475,10 @@ func (m *Model) startSum(col int) tea.Cmd {
 	if !ready {
 		return m.waitForPreview(m.viewGen, unlessStopped(j, func() tea.Cmd { return m.startSum(col) }))
 	}
+	room, freeMemory := m.profileRoom, m.freeMemory
 	gen := m.viewGen
 	return func() tea.Msg {
-		return sumResultMsg{gen: gen, job: j, col: col, stats: computeSum(j, file, edited, universe, n, col, headerRows)}
+		return sumResultMsg{gen: gen, job: j, col: col, stats: computeSum(j, profileRoom(room, freeMemory), file, edited, universe, n, col, headerRows)}
 	}
 }
 
@@ -4502,7 +4525,7 @@ func parseNumericField(field string) (float64, bool) {
 // of memory tradeoff for the project (an int per entry instead of a
 // zero-size struct{}, to support topValue/topCount below, doesn't change
 // that).
-func computeSum(j *job, file *csvindex.File, edited *edits.Overlay, universe []uint32, n, col, headerRows int) sumStats {
+func computeSum(j *job, room int64, file *csvindex.File, edited *edits.Overlay, universe []uint32, n, col, headerRows int) sumStats {
 	if n == 0 {
 		return sumStats{}
 	}
@@ -4510,11 +4533,13 @@ func computeSum(j *job, file *csvindex.File, edited *edits.Overlay, universe []u
 	type partial struct {
 		nonNull, numeric int
 		sum, min, max    float64
-		freq             map[string]int
 	}
 	partials := make([]partial, parallelWorkers(n))
+	values := newValueCounts(room)
 	parallelChunks(n, func(w, start, end int) {
-		p := partial{freq: make(map[string]int)}
+		var p partial
+		seen := values.counter()
+		defer seen.flush()
 		haveNumeric := false
 		for i := start; i < end && !j.stopped(); i++ {
 			dr := universeRow(universe, i)
@@ -4526,7 +4551,7 @@ func computeSum(j *job, file *csvindex.File, edited *edits.Overlay, universe []u
 				continue
 			}
 			p.nonNull++
-			p.freq[v]++
+			seen.add(v)
 			// parseNumericField, not a bare strconv.ParseFloat(v, 64):
 			// v itself still reflects the field's real content for
 			// freq/nonNull above, but the numeric attempt needs to
@@ -4549,7 +4574,6 @@ func computeSum(j *job, file *csvindex.File, edited *edits.Overlay, universe []u
 	})
 
 	var stats sumStats
-	freq := make(map[string]int)
 	numeric := 0
 	haveMinMax := false
 	for w := range partials {
@@ -4566,14 +4590,8 @@ func computeSum(j *job, file *csvindex.File, edited *edits.Overlay, universe []u
 				stats.max = max(stats.max, p.max)
 			}
 		}
-		for v, c := range p.freq {
-			if j.stopped() {
-				return sumStats{}
-			}
-			freq[v] += c
-		}
 	}
-	stats.unique = len(freq)
+	stats.unique, stats.uncounted = values.unique()
 
 	switch {
 	case stats.nonNull == 0:
@@ -4601,12 +4619,15 @@ func computeSum(j *job, file *csvindex.File, edited *edits.Overlay, universe []u
 	// sample-values list) only mean anything for a purely non-numeric
 	// column — a numeric or mixed column already gets arithmetic instead.
 	// Ties (multiple values sharing the max count) are broken by picking
-	// the lexicographically smallest: freq is a plain map, so Go's
+	// the lexicographically smallest: the counts are maps, so Go's
 	// randomized iteration order would otherwise make the choice differ
 	// run to run for the exact same data, which would make this flaky to
 	// test and inconsistent to look at across repeated S presses.
 	if stats.colType == sumColText {
-		for v, c := range freq {
+		for v, c := range values.all() {
+			if j.stopped() {
+				return sumStats{}
+			}
 			if c > stats.topCount || (c == stats.topCount && v < stats.topValue) {
 				stats.topValue, stats.topCount = v, c
 			}
@@ -5661,7 +5682,11 @@ func sumFooterLine(r sumStats) string {
 			// footerSampleWidth.
 			parts = append(parts, fmt.Sprintf("top:%s ×%d", footerText(r.topValue, footerSampleWidth), r.topCount))
 		}
-		parts = append(parts, fmt.Sprintf("unique:%d/%d", r.unique, r.nonNull))
+		if r.uncounted {
+			parts = append(parts, "unique:"+tooManyToCount, fmt.Sprintf("n:%d", r.nonNull))
+		} else {
+			parts = append(parts, fmt.Sprintf("unique:%d/%d", r.unique, r.nonNull))
+		}
 	}
 	return strings.Join(parts, "  ")
 }
@@ -6452,9 +6477,13 @@ func (m *Model) renderHelpSumDetail() []string {
 		// frequent" isn't worth showing then.
 		content = append(content, fmt.Sprintf("  %-6s %s ×%d", "top", layout.ComposeVoicedKana(layout.Inert(r.topValue)), r.topCount))
 	}
+	unique := strconv.Itoa(r.unique)
+	if r.uncounted {
+		unique = tooManyToCount
+	}
 	content = append(content,
 		fmt.Sprintf("  %-6s %d", "n", r.nonNull),
-		fmt.Sprintf("  %-6s %d", "unique", r.unique),
+		fmt.Sprintf("  %-6s %s", "unique", unique),
 	)
 
 	lines := layout.Wrap(strings.Join(content, "\n"), max(m.width, 1))
