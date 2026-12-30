@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/oooooooo/csvless/internal/csvindex"
 	"github.com/oooooooo/csvless/internal/tui"
@@ -108,5 +110,76 @@ func TestProgram_AsksToReopenAFileCutShort(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		p.Kill()
 		t.Fatal("q didn't quit")
+	}
+}
+
+// TestProgram_ReopenGuessesTheHeaderAgain is "y" to the reopen question
+// with one file open: whether row 0 is a header is guessed from what the
+// file holds now, as with several files. With the answer for the old
+// contents, the first row of data stood as the header, out of every count.
+// -header, when given, stays in force.
+func TestProgram_ReopenGuessesTheHeaderAgain(t *testing.T) {
+	var rows strings.Builder
+	for i := range 40000 {
+		fmt.Fprintf(&rows, "%d,%d\n", 100000+i, i)
+	}
+	const labels, data = "id,name\n101,x\n102,y\n", "101,55\n102,66\n103,77\n"
+	for _, tc := range []struct {
+		name, before, after string
+		noHeader, headerSet bool
+		grid, position      string // on the screen
+	}{
+		{"a header, then none", "id,name\n" + rows.String(), data, false, false, "col 1 col 2\n101 55\n102 66\n103 77", "1/3:1"},
+		{"none, then a header", rows.String(), labels, false, false, "id name\n101 x\n102 y", "1/2:1"},
+		{"a quote out of place in the new row 0", "id,name\n" + rows.String(), "101,5\"\n102,66\n103,77\n", false, false, "col 1 col 2\n101 5\"\n102 66\n103 77", "1/3:1"},
+		{"a header still", "id,name\n" + rows.String(), labels, false, false, "id name\n101 x\n102 y", "1/2:1"},
+		{"-header", "id,name\n" + rows.String(), data, false, true, "101 55\n102 66\n103 77", "1/2:1"},
+		{"-header=false", rows.String(), labels, true, true, "col 1 col 2\nid name\n101 x\n102 y", "1/3:1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "t.csv")
+			if err := os.WriteFile(path, []byte(tc.before), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			file, err := csvindex.Open(path, csvindex.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = file.Close() })
+			for deadline := time.Now().Add(5 * time.Second); !file.Indexed(); time.Sleep(time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("t.csv never indexed")
+				}
+			}
+			m := fileModel(path, file, true, false, tc.noHeader, tc.headerSet, false)
+			t.Cleanup(func() { m.Close(context.Background()) })
+			size := tea.WindowSizeMsg{Width: 80, Height: 10}
+			press := func(k string) string {
+				m.Update(tea.KeyPressMsg{Text: k, Code: []rune(k)[0]})
+				_ = m.View()   // where a cut is found
+				m.Update(size) // and any message asks about it
+				return ansi.Strip(m.View().Content)
+			}
+			m.Update(size)
+			if err := os.WriteFile(path, []byte(tc.after), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if screen := press("G"); !strings.Contains(screen, "y: reopen") {
+				t.Fatalf("the screen doesn't ask to reopen:\n%s", screen)
+			}
+			var got []string
+			for _, line := range strings.Split(press("y"), "\n") {
+				if line = strings.Join(strings.Fields(line), " "); line != "" {
+					got = append(got, line)
+				}
+			}
+			// "1/2+:1" is the count while the file is still being indexed.
+			if len(got) == 0 || !strings.Contains(strings.Replace(got[len(got)-1], "+:", ":", 1), tc.position) {
+				t.Errorf("the footer doesn't say %s: %q", tc.position, got)
+			}
+			if grid := strings.Join(got[:max(len(got)-1, 0)], "\n"); grid != tc.grid {
+				t.Errorf("reopened, the grid is\n%s\nwant\n%s", grid, tc.grid)
+			}
+		})
 	}
 }
