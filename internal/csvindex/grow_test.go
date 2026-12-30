@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -404,24 +405,34 @@ func TestOpenGrowingFile_ReadsAFileWhoseNameIsGone(t *testing.T) {
 // rest is still being read. The rows were given only once all of them had
 // been found, seconds later for a file of gigabytes.
 func TestOpenGrowing_LargeInputThatHasEnded(t *testing.T) {
-	const rows = 10_000_000
+	const rows = 100_000
 	path := filepath.Join(t.TempDir(), "t.csv")
 	if err := os.WriteFile(path, []byte("id,name\n"+strings.Repeat("1,a\n", rows)), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// The index stops at the first rows it gives until goOn is closed.
+	goOn := make(chan struct{})
+	old := rowsPublished
+	rowsPublished = func(int) { <-goOn }
+	release := sync.OnceFunc(func() { close(goOn) })
 	ended := make(chan struct{})
 	close(ended)
 	f, err := OpenGrowing(path, ended, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = f.Close() })
-	if n := f.RowCount(); n < initialRowsAtLeast || n > rows/2 {
-		t.Errorf("opened with %d rows of %d, want the first ones only", n, rows+1)
+	t.Cleanup(func() {
+		release()
+		_ = f.Close() // waits for the index, which reads rowsPublished
+		rowsPublished = old
+	})
+	if n := f.RowCount(); n != initialRowTarget {
+		t.Errorf("opened with %d rows of %d, want the first %d", n, rows+1, initialRowTarget)
 	}
 	if row, err := f.Row(0); err != nil || strings.Join(row, "|") != "id|name" {
 		t.Errorf("row 0 is %q, %v", row, err)
 	}
+	release()
 	waitIndexed(t, f)
 	if n := f.RowCount(); n != rows+1 {
 		t.Errorf("%d rows in the end, want %d", n, rows+1)

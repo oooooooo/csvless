@@ -325,6 +325,10 @@ const growPollInterval = 100 * time.Millisecond
 // gigabytes: the viewer then starts without it.
 const endedInputWait = time.Second
 
+// rowsPublished is called by growAndIndex each time it has published rows,
+// with how many. Tests set it, to hold the index there.
+var rowsPublished = func(int) {}
+
 // OpenGrowing opens path the same way Open does, except path may still be
 // growing — e.g. a temp file a concurrent goroutine is still filling by
 // copying piped stdin into it, which can't be mmap'd all at once up front
@@ -507,6 +511,7 @@ func (f *File) growAndIndex(writerDone <-chan struct{}) {
 			if old != nil {
 				_ = old.Unmap()
 			}
+			rowsPublished(rows.len())
 		}
 		// As Open and indexFully do: the first screen's rows as soon as
 		// they are found, then the progress.
