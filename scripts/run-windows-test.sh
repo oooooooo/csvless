@@ -11,13 +11,14 @@ set -uo pipefail
 # shellcheck disable=SC1003
 cd "$(wslpath 'C:\')" || exit 1
 
+not_started=$'^<3>WSL [^\n]*UtilAcceptVsock:[^\n]*accept4 failed [0-9]+$'
 out=$(mktemp)
 trap 'rm -f "$out"' EXIT
 for _ in 1 2 3 4 5; do
   "$@" >"$out" 2>&1
   status=$?
   # The message is all there is when the program didn't start.
-  if [ "$(wc -l <"$out")" -gt 1 ] || ! grep -q 'WSL.*UtilAcceptVsock.*accept4 failed' "$out"; then
+  if [ "$status" -eq 0 ] || ! [[ $(<"$out") =~ $not_started ]]; then
     break
   fi
 done

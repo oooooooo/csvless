@@ -1171,7 +1171,7 @@ func (m *Model) preparedRow(dr int) (shownRow, error) {
 	if cached, ok := m.rowCache[dr]; ok {
 		return cached, nil
 	}
-	fields, err := m.file.RowStart(dr+m.headerRows, cellStart)
+	fields, err := rowStart(m.file, dr+m.headerRows, cellStart)
 	if !shown(err) {
 		return shownRow{}, err
 	}
@@ -4546,13 +4546,16 @@ func (m *Model) headerFields() (labels []string, malformed bool, err error) {
 	return fields, malformed, nil
 }
 
+// rowStart is a variable so tests can count the reads.
+var rowStart = (*csvindex.File).RowStart
+
 // readRow0 returns the start of each cell of file row 0, in a slice of the
 // caller's own. Whether the file still has the row is asked each time:
 // where no other row is read, that is what finds a file cut short. A read
 // that failed is tried again: the next one may not.
 func (m *Model) readRow0() ([]string, error) {
 	if m.row0.file != m.file || !shown(m.row0.err) || !m.file.HasRow(0) {
-		m.row0.fields, m.row0.err = m.file.RowStart(0, cellStart)
+		m.row0.fields, m.row0.err = rowStart(m.file, 0, cellStart)
 		m.row0.file = m.file
 	}
 	return slices.Clone(m.row0.fields), m.row0.err

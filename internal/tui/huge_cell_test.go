@@ -137,20 +137,25 @@ func TestHugeCell_CellsBesideIt(t *testing.T) {
 
 // TestHugeCell_InTheHeaderIsReadOnce is $ pressed over and over with a huge
 // column name: each press asks for the header, and none may walk over the
-// name again. The name kept of the last column is changed, so a header read
-// again shows as the file's.
+// name again.
 func TestHugeCell_InTheHeaderIsReadOnce(t *testing.T) {
-	m := newTestModel(t, "id,"+hugeCell+",after\n1,a,p\n2,b,q\n")
-	m.handleKey(key("$"))
-	if screen := viewText(t, m); !strings.Contains(screen, "after") {
-		t.Fatalf("$ doesn't show the last column:\n%s", screen)
+	read, reads := rowStart, 0
+	t.Cleanup(func() { rowStart = read })
+	rowStart = func(f *csvindex.File, i, limit int) ([]string, error) {
+		if i == 0 {
+			reads++
+		}
+		return read(f, i, limit)
 	}
-	m.row0.fields[2] = "kept"
+	m := newTestModel(t, "id,"+hugeCell+",after\n1,a,p\n2,b,q\n")
 	for range 3 {
 		m.handleKey(key("$"))
-		if screen := viewText(t, m); !strings.Contains(screen, "kept") || strings.Contains(screen, "after") {
-			t.Fatalf("$ read the header again:\n%s", screen)
+		if screen := viewText(t, m); !strings.Contains(screen, "after") {
+			t.Fatalf("$ doesn't show the last column:\n%s", screen)
 		}
+	}
+	if reads != 1 {
+		t.Errorf("the header was read %d times, want once", reads)
 	}
 }
 
