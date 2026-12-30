@@ -4,7 +4,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/charmbracelet/x/ansi"
 )
 
 // program puts an empty file named name.exe, which counts as a program, in
@@ -22,14 +25,44 @@ func program(t *testing.T, folder, name string) string {
 	return path
 }
 
+// onBuild makes this test's Windows the build given.
+func onBuild(t *testing.T, build uint32) {
+	t.Helper()
+	windowsBuild = func() uint32 { return build }
+	t.Cleanup(func() { windowsBuild = buildNumber })
+}
+
+const windows10, windows11 = 19045, 22631
+
 func TestEditorCommand_Default(t *testing.T) {
+	onBuild(t, windows10)
 	t.Setenv("PATH", t.TempDir())
 	if name, args := editorCommand(""); name != "notepad" || len(args) != 0 {
 		t.Errorf("without edit: %q %q, want notepad", name, args)
 	}
 	t.Setenv("PATH", filepath.Dir(program(t, "bin", "edit")))
-	if name, args := editorCommand(" "); name != "edit" || len(args) != 0 {
-		t.Errorf("with edit: %q %q, want edit", name, args)
+	for _, build := range []uint32{windows10, windows11} {
+		onBuild(t, build)
+		if name, args := editorCommand(" "); name != "edit" || len(args) != 0 {
+			t.Errorf("with edit: %q %q, want edit", name, args)
+		}
+	}
+}
+
+// TestEdit_NoEditor covers a Windows 11 without edit: its Notepad may end
+// at once and leave the file to a window already open, and what is typed
+// there would be lost.
+func TestEdit_NoEditor(t *testing.T) {
+	onBuild(t, windows11)
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("EDITOR", "")
+	m := newTestModel(t, "h\na\n")
+	m.width, m.height = 60, 8
+	if _, cmd := m.handleKey(key("v")); cmd != nil {
+		t.Error("v ran something")
+	}
+	if frame := ansi.Strip(m.View().Content); !strings.Contains(frame, "set EDITOR") {
+		t.Errorf("the screen doesn't say to set EDITOR:\n%s", frame)
 	}
 }
 

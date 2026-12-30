@@ -2627,7 +2627,8 @@ func (m *Model) undoCell() tea.Cmd {
 }
 
 // editorCommand splits an $EDITOR value into a command name and its
-// arguments (see splitEditor). An empty one is defaultEditor.
+// arguments (see splitEditor). An empty one is defaultEditor, which may be
+// "" too.
 func editorCommand(spec string) (name string, args []string) {
 	fields := splitEditor(spec)
 	if len(fields) == 0 {
@@ -2759,13 +2760,17 @@ func (m *Model) startExternalEdit() tea.Cmd {
 		return nil
 	}
 
+	name, args := editorCommand(os.Getenv("EDITOR"))
+	if name == "" {
+		m.setStatus(statusError, "no editor found; set EDITOR")
+		return nil
+	}
 	path, err := writeEditTempFile(value)
 	if err != nil {
 		m.setStatus(statusError, "edit failed: %v", err)
 		return nil
 	}
 
-	name, args := editorCommand(os.Getenv("EDITOR"))
 	cmd := exec.Command(name, append(args, path)...)
 
 	m.editing = true
