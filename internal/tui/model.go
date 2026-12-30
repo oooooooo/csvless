@@ -379,6 +379,7 @@ type Model struct {
 	mode  mode
 
 	expandedScroll int // first visible line within modeExpandedCell's wrapped content
+	expanded       expandedCell
 	helpScroll     int // first visible line of the help
 
 	indexingDone bool
@@ -2454,14 +2455,21 @@ func halfPage(height int) int { return max(height/2, 1) }
 // letting callers that care (renderExpandedCell) tell that apart from an
 // empty cell.
 func (m *Model) cellValue(dr, col int) (value string, ok bool) {
-	if v, ok := m.overlay.Get(dr, col); ok {
-		return m.previewOverlayValue(dr, col, v), true
-	}
-	if v, ok := m.computedValue(dr, col); ok {
+	if v, ok := m.editedValue(dr, col); ok {
 		return v, true
 	}
 	value, err := m.file.Cell(dr+m.headerRows, col)
 	return value, err == nil
+}
+
+// editedValue is what a cell reads as because of the edits: its own, or
+// those that reach the formula behind it. ok is false for a cell that
+// reads as the file has it.
+func (m *Model) editedValue(dr, col int) (value string, ok bool) {
+	if v, ok := m.overlay.Get(dr, col); ok {
+		return m.previewOverlayValue(dr, col, v), true
+	}
+	return m.computedValue(dr, col)
 }
 
 // autosave saves the sheet on screen after an edit (v, p, U), as every
@@ -2732,13 +2740,18 @@ func (m *Model) startExternalEdit() tea.Cmd {
 	}
 	dr := m.dataRow(m.row)
 	col := m.col
-	// A cell cut off the file would open empty, and saving it would
-	// write that over a value never seen.
-	if _, ok := m.cellValue(dr, col); !ok && isCut(m.file) {
-		m.setStatus(statusError, "%s", m.cutNotice())
+	// A cell that can't be read would open empty, and saving it would
+	// write that over a value never seen. It is read once: another program
+	// can cut the file at any moment.
+	value, ok := m.editSeedValue(dr, col)
+	if !ok {
+		why := m.cutNotice()
+		if why == "" {
+			why = "edit failed: cell unavailable"
+		}
+		m.setStatus(statusError, "%s", why)
 		return nil
 	}
-	value := m.editSeedValue(dr, col)
 
 	path, err := writeEditTempFile(value)
 	if err != nil {
@@ -4673,6 +4686,9 @@ func (m *Model) markSortedColumn(header []string, allocated []int) (col int, lab
 }
 
 func (m *Model) View() tea.View {
+	if m.mode != modeExpandedCell {
+		m.expanded = expandedCell{} // it can be hundreds of MB
+	}
 	if m.width == 0 {
 		return m.newView("")
 	}
@@ -6217,13 +6233,13 @@ func (m *Model) cellFormula(dr, col int) (string, bool) {
 // one, so it can actually be seen and edited — cellValue alone only ever
 // has the computed result, with no way to tell it apart from a plain value
 // cell holding that same string. Falls back to cellValue for every other
-// cell, exactly as before this existed.
-func (m *Model) editSeedValue(dr, col int) string {
+// cell, exactly as before this existed. ok is false when the cell can't be
+// read.
+func (m *Model) editSeedValue(dr, col int) (value string, ok bool) {
 	if formula, ok := m.cellFormula(dr, col); ok {
-		return formula
+		return formula, true
 	}
-	value, _ := m.cellValue(dr, col)
-	return value
+	return m.cellValue(dr, col)
 }
 
 // renderExpandedCell shows a cell's full content (per AGENTS.md, "v/Enter:
@@ -6234,9 +6250,7 @@ func (m *Model) editSeedValue(dr, col int) string {
 // dumped as one huge unbroken write, and only the current viewport window
 // of lines is joined into the rendered string.
 func (m *Model) renderExpandedCell() string {
-	dr := m.dataRow(m.row)
-
-	content, ok := m.cellValue(dr, m.col)
+	wrapped, ok := m.expandedLines()
 	if !ok {
 		width := max(m.width, 1)
 		lines := append(wrapWords("(cell unavailable)", width), "")
@@ -6244,19 +6258,16 @@ func (m *Model) renderExpandedCell() string {
 		return strings.Join(lines[:clamp(m.height, 1, len(lines))], "\n")
 	}
 
-	// ComposeVoicedKana here, not in cellValue: this is a display surface
-	// (the same renderer-width bug the grid dodges via PrepareCell applies
-	// to these lines too), but cellValue also seeds the editor and the
-	// clipboard, which must keep the file's real bytes.
-	// InertLines first: the cell's text is shown, never obeyed by the
-	// terminal, with its line breaks kept (see layout.Inert).
-	lines := layout.Wrap(layout.ComposeVoicedKana(layout.InertLines(content)), max(m.width, 1))
 	height := m.expandedViewportHeight()
-	m.expandedScroll = clamp(m.expandedScroll, 0, max(len(lines)-height, 0))
-
-	end := min(m.expandedScroll+height, len(lines))
-	view := strings.Join(lines[m.expandedScroll:end], "\n")
-	view += strings.Repeat("\n", height-(end-m.expandedScroll))
+	lines := wrapped.Lines(m.expandedScroll, height)
+	count, all := wrapped.Known()
+	if len(lines) < height { // scrolled past the end
+		m.expandedScroll = clamp(m.expandedScroll, 0, max(count-height, 0))
+		lines = wrapped.Lines(m.expandedScroll, height)
+	}
+	end := m.expandedScroll + len(lines)
+	view := strings.Join(lines, "\n")
+	view += strings.Repeat("\n", height-len(lines))
 
 	if formulaLine := m.expandedFormulaLine(); formulaLine != "" {
 		view = formulaLine + "\n" + view
@@ -6265,7 +6276,11 @@ func (m *Model) renderExpandedCell() string {
 	if m.height == 1 {
 		return view
 	}
-	position := fmt.Sprintf("line %d-%d/%d | ", m.expandedScroll+1, end, len(lines))
+	total := strconv.Itoa(count)
+	if !all {
+		total += "+" // more were not wrapped yet, as rows not indexed yet
+	}
+	position := fmt.Sprintf("line %d-%d/%s | ", m.expandedScroll+1, end, total)
 	return view + "\n" + firstFitting(m.width,
 		position+"j/k/space/ctrl-b/g/G scroll | v edit | any other key: back",
 		position+"j/k scroll | v edit | q: back",

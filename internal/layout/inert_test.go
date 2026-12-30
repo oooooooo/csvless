@@ -63,3 +63,15 @@ func TestInert_WidthAgreesWithTheRenderer(t *testing.T) {
 		t.Errorf("Inert left a control character in %q", s)
 	}
 }
+
+// TestInertLines_CopiesNoPlainText is text of several lines with nothing
+// to hide: it is given back as it is.
+func TestInertLines_CopiesNoPlainText(t *testing.T) {
+	s := strings.Repeat("abc\n日本語\n", 1000)
+	if n := testing.AllocsPerRun(5, func() { InertLines(s) }); n != 0 {
+		t.Errorf("%.0f allocations, want none", n)
+	}
+	if got := Inert("a\nb"); got != "a␊b" {
+		t.Errorf("Inert shows a line break as %q", got)
+	}
+}

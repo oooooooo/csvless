@@ -336,40 +336,138 @@ func TruncateWidth(s string, width int) (string, int) {
 // ever cut away: every rune of s appears in the output, which is what an
 // unabridged "show the whole cell" view (unlike the grid, which always
 // truncates) needs.
+//
+// The lines are parts of s, so a cell of hundreds of MB is not copied to
+// wrap it.
 func Wrap(s string, width int) []string {
-	width = max(width, 1)
 	var lines []string
-	for para := range strings.SplitSeq(s, "\n") {
-		if para == "" {
-			lines = append(lines, "")
-			continue
-		}
-		var b strings.Builder
-		w := 0
-		add := func(piece string, pw int) {
-			if w+pw > width && b.Len() > 0 {
-				lines = append(lines, b.String())
-				b.Reset()
-				w = 0
-			}
-			b.WriteString(piece)
-			w += pw
-		}
-		if strings.ContainsFunc(para, hasClusterRune) {
-			// A cluster is wrapped whole, at its grapheme width, so a
-			// VS16 emoji is neither split from its selector nor counted
-			// as the 1 cell its base alone measures.
-			for g := graphemeWidth.StringGraphemes(para); g.Next(); {
-				add(g.Value(), clusterWidth(g.Value(), g.Width()))
-			}
-		} else {
-			for _, r := range para {
-				add(string(r), runeWidth(r))
-			}
-		}
-		lines = append(lines, b.String())
+	for more := true; more; {
+		var line string
+		line, s, more = wrapLine(s, width)
+		lines = append(lines, line)
 	}
 	return lines
+}
+
+// wrapLine is the first line s wraps to at width, and the rest of s. more
+// is false when the line is the last: the rest is empty too after a line
+// break that ends s, and an empty line follows that one.
+func wrapLine(s string, width int) (line, rest string, more bool) {
+	width = max(width, 1)
+	w := 0
+	for i := 0; i < len(s); {
+		if c := s[i]; c >= 0x20 && c < 0x7f {
+			if w >= width { // more, after a character wider than the line
+				return s[:i], s[i:], true
+			}
+			w++
+			i++
+			continue
+		}
+		if s[i] == '\n' {
+			return s[:i], s[i+1:], true
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if hasClusterRune(r) || r == '\uFF9E' || r == '\uFF9F' {
+			// It may join the character before it, on this line. So does a
+			// halfwidth voiced mark, though it has a cell of its own.
+			return wrapClusters(s, width)
+		}
+		rw := runeWidth(r)
+		if w+rw > width && i > 0 {
+			return s[:i], s[i:], true
+		}
+		w += rw
+		i += size
+	}
+	return s, "", false
+}
+
+// Wrapped is a text wrapped as far as it was asked for, for one too large
+// to wrap whole before its first lines are shown. less, too, wraps from
+// the lines on screen on.
+type Wrapped struct {
+	text  string
+	width int
+	// starts is where every wrappedStep-th line starts in text: millions
+	// of short lines take little memory.
+	starts []int
+	lines  int  // wrapped so far
+	next   int  // where the line after those starts
+	all    bool // there is no such line
+}
+
+// wrappedStep is how many lines apart Wrapped notes where one starts.
+const wrappedStep = 64
+
+// NewWrapped is s, to be wrapped at width.
+func NewWrapped(s string, width int) *Wrapped { return &Wrapped{text: s, width: width} }
+
+// Lines is n lines from line from on, as Wrap gives them, or fewer at the
+// end.
+func (w *Wrapped) Lines(from, n int) []string {
+	for !w.all && w.lines-from < n {
+		w.wrapNext()
+	}
+	to := min(from+n, w.lines)
+	if from >= to {
+		return nil
+	}
+	i := from / wrappedStep * wrappedStep
+	rest := w.text[w.starts[from/wrappedStep]:]
+	lines := make([]string, 0, to-from)
+	for ; i < to; i++ {
+		var line string
+		line, rest, _ = wrapLine(rest, w.width)
+		if i >= from {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+// Known is how many lines were wrapped so far, and whether that is all.
+func (w *Wrapped) Known() (lines int, all bool) { return w.lines, w.all }
+
+// WrapStart wraps the first size bytes of the text.
+func (w *Wrapped) WrapStart(size int) {
+	for !w.all && w.next < size {
+		w.wrapNext()
+	}
+}
+
+func (w *Wrapped) wrapNext() {
+	if w.lines%wrappedStep == 0 {
+		w.starts = append(w.starts, w.next)
+	}
+	_, rest, more := wrapLine(w.text[w.next:], w.width)
+	w.lines++
+	w.next = len(w.text) - len(rest)
+	w.all = !more
+}
+
+// wrapClusters is wrapLine for a line with characters that join others. A
+// cluster is wrapped whole, at its grapheme width, so a VS16 emoji is
+// neither split from its selector nor counted as the 1 cell its base alone
+// measures.
+func wrapClusters(s string, width int) (line, rest string, more bool) {
+	w, i := 0, 0
+	for g := graphemeWidth.StringGraphemes(s); g.Next(); {
+		cluster := g.Value()
+		if cluster == "\n" {
+			return s[:i], s[i+1:], true
+		}
+		cw := clusterWidth(cluster, g.Width())
+		if w+cw > width && i > 0 {
+			return s[:i], s[i:], true
+		}
+		if cluster == "\r\n" {
+			return s[:i+1], s[i+2:], true
+		}
+		w += cw
+		i += len(cluster)
+	}
+	return s, "", false
 }
 
 // safePrefix returns a prefix of s guaranteed to contain at least `width`
