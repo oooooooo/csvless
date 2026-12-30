@@ -1095,6 +1095,10 @@
   ファイルを切り詰められないので、調べる必要が無い。空のファイルは mmap しないので、どの OS でもすぐ閉じる
 - **Windows のテスト**: WSL からは `task test-windows` で、Windows のプログラムとして全テストが動く。GitHub では `test-windows.yml` が PR ごとと
   リリース前に動かす。csvless が表示中のファイルを切り詰めるテストは、Windows では起こり得ないので飛ばす(`testenv.SkipIfMapped`)
+- **Windows で標準入力がリダイレクトされているときのキー入力**(`readKeysFromConsole`): Bubble Tea は自分でコンソールを開くが、標準入力でない
+  コンソールの読み取りは止められない(ReadConsole で待ったまま)。そのため `q` の後に別のキーを押すまで終わらず、`$EDITOR` に打ったキーを csvless が
+  読み、画面サイズの変更にも気づかなかった(Bubble Tea v2.4.1 だけの最小プログラムでも終わらない)。less と同じく `CONIN$` を開き、それを標準入力に
+  据えてから Bubble Tea を始める。テスト(`console_windows_test.go`)は擬似コンソール(ConPTY)の中で csvless を動かす
 - 標準入力(`OpenGrowing`)は、標準入力を書き写す一時ファイルを mmap しているので、同じガードで落ちずに読み続け、
   インデックス作成は `ErrCutShort` で止まる。開き直す元のファイルが無いので問いは出さない(`CutShort()` が nil)。
   xlsx(`OpenBytes`)はヒープ上のバイト列なので切り詰めの影響を受けない

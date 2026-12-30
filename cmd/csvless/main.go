@@ -621,6 +621,7 @@ func runProgram(ctx context.Context, model *tui.Model) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	readKeysFromConsole()
 	_, err := newProgram(model, tea.WithContext(ctx), tea.WithoutSignalHandler()).Run()
 	return err
 }
@@ -710,11 +711,12 @@ func runStdin(ctx context.Context, colorColumns, border, noHeader, headerSet, ca
 	// closed the handle, and the remove would fail.
 	defer func() { _ = tmp.Close() }()
 
+	piped := os.Stdin // runProgram may put the console in its place
 	writerDone := make(chan struct{})
 	var copyErr error
 	go func() {
 		defer close(writerDone)
-		_, copyErr = io.Copy(tmp, os.Stdin)
+		_, copyErr = io.Copy(tmp, piped)
 	}()
 
 	file, err := csvindex.OpenGrowingFile(ctx, src, writerDone, opts)
