@@ -1,7 +1,7 @@
 // Package sortview computes a display-order permutation over CSV data rows
 // without ever touching the rows themselves — sorting is "which order to
 // look at row indices in," not a rearrangement of the underlying data. This
-// keeps sorting cheap: only a []int32 the size of the row count is built or
+// keeps sorting cheap: only a []uint32 the size of the row count is built or
 // discarded, never a copy of the actual (possibly huge) cell content.
 package sortview
 
@@ -31,10 +31,10 @@ const numericSampleSize = 100
 // (the file's original order). Ties keep their original relative order
 // (stable), so sorting the same column twice in the same direction is a
 // no-op and toggling directions doesn't scramble equal rows.
-func Compute(n int, keys []string, dir Order, numeric bool) []int32 {
-	order := make([]int32, n)
+func Compute(n int, keys []string, dir Order, numeric bool) []uint32 {
+	order := make([]uint32, n)
 	for i := range order {
-		order[i] = int32(i)
+		order[i] = uint32(i)
 	}
 	if dir == None {
 		return order
@@ -45,7 +45,7 @@ func Compute(n int, keys []string, dir Order, numeric bool) []int32 {
 		cmp = numericCompare(keys, n)
 	}
 
-	slices.SortStableFunc(order, func(a, b int32) int {
+	slices.SortStableFunc(order, func(a, b uint32) int {
 		if dir == Asc {
 			return cmp(a, b)
 		}
@@ -93,8 +93,8 @@ func LooksNumeric(sample []string) bool {
 	return seen > 0
 }
 
-func stringCompare(keys []string) func(a, b int32) int {
-	return func(a, b int32) int {
+func stringCompare(keys []string) func(a, b uint32) int {
+	return func(a, b uint32) int {
 		return strings.Compare(keys[a], keys[b])
 	}
 }
@@ -107,7 +107,7 @@ func stringCompare(keys []string) func(a, b int32) int {
 // contract is unchanged (pinned by TestCompute_Numeric_MixedParseFailures
 // and friends): parsable values sort numerically before unparsable ones,
 // and unparsable pairs fall back to comparing the raw strings.
-func numericCompare(keys []string, n int) func(a, b int32) int {
+func numericCompare(keys []string, n int) func(a, b uint32) int {
 	vals := make([]float64, n)
 	parsed := make([]bool, n)
 	for i := range n {
@@ -115,7 +115,7 @@ func numericCompare(keys []string, n int) func(a, b int32) int {
 		vals[i] = v
 		parsed[i] = err == nil
 	}
-	return func(a, b int32) int {
+	return func(a, b uint32) int {
 		switch {
 		case parsed[a] && parsed[b]:
 			switch {

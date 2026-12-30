@@ -446,6 +446,9 @@ type Model struct {
 	// how many times it's pressed — indistinguishable from sort simply not
 	// working.
 	sorting bool
+	// maxOrderRows is the constant of that name, but in tests, which can't
+	// have a file of that many rows. int64, as int may have 32 bits.
+	maxOrderRows int64
 
 	searchQuery string         // "" = no active search; set as soon as the user confirms a query, kept across n/N presses
 	searchRe    *regexp.Regexp // compiled from searchQuery (with a (?i) prefix folded in if caseInsensitive); nil iff searchQuery == ""
@@ -1065,6 +1068,7 @@ func New(filename, savePath string, file *csvindex.File, colorColumns, border, n
 		border:          border,
 		headerRows:      headerRows,
 		caseInsensitive: caseInsensitive,
+		maxOrderRows:    maxOrderRows,
 		sortCol:         -1,
 		sumCol:          -1,
 		input:           newInput(),
@@ -1293,7 +1297,7 @@ func (m *Model) armPendingTimeout() tea.Cmd {
 // same order dataRow does: filter narrows the universe of rows (nil =
 // every data row, in original file order); sort permutes within whatever
 // that universe is (nil = original order within it). The two are composed
-// lazily on every lookup, rather than baked into one combined []int32 that
+// lazily on every lookup, rather than baked into one combined []uint32 that
 // would need rebuilding whenever either half changes — so the common (no
 // filter, no sort) case stays exactly what it was before either feature
 // existed: two nil checks, no allocation, regardless of file size.
@@ -1303,9 +1307,13 @@ func (m *Model) armPendingTimeout() tea.Cmd {
 // has indices that no longer mean anything against the new, narrower one.
 // Re-press 's' to sort within the new filtered set.
 type rowOrder struct {
-	filter []int32 // nil = identity over [0,fullN); else filter[i] = data row index of the i'th surviving row, in ascending file order
-	sort   []int32 // nil = identity over [0,len(universe)); else a permutation of indices into that universe (sortview.Compute's output)
+	filter []uint32 // nil = identity over [0,fullN); else filter[i] = data row index of the i'th surviving row, in ascending file order
+	sort   []uint32 // nil = identity over [0,len(universe)); else a permutation of indices into that universe (sortview.Compute's output)
 }
+
+// maxOrderRows is how many data rows a rowOrder can number, as many as
+// Polars allows by default. Sorting and filtering more are refused (#63).
+const maxOrderRows = math.MaxUint32 + 1
 
 // len is the number of rows in the current universe: every data row if no
 // filter is active, or however many survived it.
@@ -1748,7 +1756,7 @@ type sortResultMsg struct {
 	gen   int // viewGen when the job started
 	col   int
 	dir   sortview.Order
-	order []int32
+	order []uint32
 }
 
 // searchResultMsg reports where an async search scan (see startSearch)
@@ -3934,6 +3942,9 @@ func (m *Model) startFilterEntry() tea.Cmd {
 		m.setStatus(statusNeutral, "still indexing; can't filter yet")
 		return nil
 	}
+	if m.refuseTooManyRows("filter") {
+		return nil
+	}
 	if m.filtering {
 		m.setStatus(statusNeutral, "still filtering; please wait")
 		return nil
@@ -4011,7 +4022,7 @@ type filterResultMsg struct {
 	gen      int // sheetGen when the job started
 	query    string
 	extended bool
-	rows     []int32
+	rows     []uint32
 }
 
 // startFilterScan dispatches an async scan of the entire (unfiltered) file
@@ -4119,9 +4130,9 @@ func matchFilterOperator(field, op, operand string) bool {
 // and then matches each field either against re (regex; re != nil) or, if
 // re is nil, against a comparison expression via
 // splitFilterOperator/matchFilterOperator.
-func filterRows(file *csvindex.File, edited *edits.Overlay, n, headerRows int, query string, extended bool, re *regexp.Regexp) []int32 {
+func filterRows(file *csvindex.File, edited *edits.Overlay, n, headerRows int, query string, extended bool, re *regexp.Regexp) []uint32 {
 	if n == 0 {
-		return []int32{}
+		return []uint32{}
 	}
 
 	var op, operand string
@@ -4142,13 +4153,13 @@ func filterRows(file *csvindex.File, edited *edits.Overlay, n, headerRows int, q
 		}
 	}
 
-	results := make([][]int32, parallelWorkers(n))
+	results := make([][]uint32, parallelWorkers(n))
 	parallelChunks(n, func(w, start, end int) {
-		var local []int32
+		var local []uint32
 		for i := start; i < end; i++ {
 			if edited.HasRow(i) {
 				if editedRowMatches(file, edited, i, headerRows, fieldMatches) {
-					local = append(local, int32(i))
+					local = append(local, uint32(i))
 				}
 				continue
 			}
@@ -4164,7 +4175,7 @@ func filterRows(file *csvindex.File, edited *edits.Overlay, n, headerRows int, q
 				return true
 			})
 			if matched {
-				local = append(local, int32(i))
+				local = append(local, uint32(i))
 			}
 		}
 		results[w] = local
@@ -4176,11 +4187,22 @@ func filterRows(file *csvindex.File, edited *edits.Overlay, n, headerRows int, q
 	// stay distinguishable from that — otherwise filtering down to zero
 	// rows would look identical to no filter being active, and the full,
 	// unfiltered row count would silently come back instead.
-	rows := []int32{}
+	rows := []uint32{}
 	for _, local := range results {
 		rows = append(rows, local...)
 	}
 	return rows
+}
+
+// refuseTooManyRows says so and reports true when the file has more data
+// rows than a rowOrder can number (see maxOrderRows). An error, so that a
+// column profile on the footer line doesn't hide it (see renderFooter).
+func (m *Model) refuseTooManyRows(action string) bool {
+	if int64(m.file.RowCount()-m.headerRows) <= m.maxOrderRows {
+		return false
+	}
+	m.setStatus(statusError, "too many rows to %s", action)
+	return true
 }
 
 // toggleSort cycles the current column through ascending, descending, and
@@ -4189,6 +4211,9 @@ func filterRows(file *csvindex.File, edited *edits.Overlay, n, headerRows int, q
 func (m *Model) toggleSort() tea.Cmd {
 	if !m.file.Indexed() {
 		m.setStatus(statusNeutral, "still indexing; can't sort yet")
+		return nil
+	}
+	if m.refuseTooManyRows("sort") {
 		return nil
 	}
 	if m.sorting {
@@ -4248,7 +4273,7 @@ func (m *Model) startSort(col int, dir sortview.Order) tea.Cmd {
 // extraction is also split across worker goroutines, each owning a
 // disjoint slice of keys — see parallelChunks for the fan-out shape and
 // why one CPU is left for bubbletea's renderer.
-func extractSortKeys(file *csvindex.File, edited *edits.Overlay, universe []int32, n, col, headerRows int) []string {
+func extractSortKeys(file *csvindex.File, edited *edits.Overlay, universe []uint32, n, col, headerRows int) []string {
 	keys := make([]string, n)
 	parallelChunks(n, func(_, start, end int) {
 		for i := start; i < end; i++ {
@@ -4392,7 +4417,7 @@ func parseNumericField(field string) (float64, bool) {
 // of memory tradeoff for the project (an int per entry instead of a
 // zero-size struct{}, to support topValue/topCount below, doesn't change
 // that).
-func computeSum(file *csvindex.File, edited *edits.Overlay, universe []int32, n, col, headerRows int) sumStats {
+func computeSum(file *csvindex.File, edited *edits.Overlay, universe []uint32, n, col, headerRows int) sumStats {
 	if n == 0 {
 		return sumStats{}
 	}

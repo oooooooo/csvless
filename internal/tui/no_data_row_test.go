@@ -240,7 +240,7 @@ func TestNoDataRow_RefusedCopyCancelsAWaitingOne(t *testing.T) {
 	m.Update(editorFinishedMsg{row: 1, col: 1, original: "=B1+50", value: "=B1+999"})
 	m.row, m.col = 1, 1
 	m.Update(key("y")) // waits for the formula's result
-	m.Update(filterResultMsg{gen: m.sheetGen, query: "zzz", rows: []int32{}})
+	m.Update(filterResultMsg{gen: m.sheetGen, query: "zzz", rows: []uint32{}})
 	m.Update(key("y"))
 	if m.statusMsg != noMatchRowStatus {
 		t.Errorf("status = %q, want %q", m.statusMsg, noMatchRowStatus)

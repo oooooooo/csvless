@@ -4,32 +4,32 @@ import "testing"
 
 func TestCompute_None_IsIdentity(t *testing.T) {
 	got := Compute(4, []string{"d", "b", "a", "c"}, None, false)
-	want := []int32{0, 1, 2, 3}
+	want := []uint32{0, 1, 2, 3}
 	assertOrder(t, got, want)
 }
 
 func TestCompute_Ascending_String(t *testing.T) {
 	got := Compute(4, []string{"d", "b", "a", "c"}, Asc, false)
-	want := []int32{2, 1, 3, 0} // a,b,c,d -> original indices 2,1,3,0
+	want := []uint32{2, 1, 3, 0} // a,b,c,d -> original indices 2,1,3,0
 	assertOrder(t, got, want)
 }
 
 func TestCompute_Descending_String(t *testing.T) {
 	got := Compute(4, []string{"d", "b", "a", "c"}, Desc, false)
-	want := []int32{0, 3, 1, 2} // d,c,b,a
+	want := []uint32{0, 3, 1, 2} // d,c,b,a
 	assertOrder(t, got, want)
 }
 
 func TestCompute_Ascending_Numeric(t *testing.T) {
 	// Lexicographically "10" < "2", but numerically 2 < 10.
 	got := Compute(3, []string{"10", "2", "1"}, Asc, true)
-	want := []int32{2, 1, 0} // 1, 2, 10
+	want := []uint32{2, 1, 0} // 1, 2, 10
 	assertOrder(t, got, want)
 }
 
 func TestCompute_Descending_Numeric(t *testing.T) {
 	got := Compute(3, []string{"10", "2", "1"}, Desc, true)
-	want := []int32{0, 1, 2} // 10, 2, 1
+	want := []uint32{0, 1, 2} // 10, 2, 1
 	assertOrder(t, got, want)
 }
 
@@ -37,7 +37,7 @@ func TestCompute_StableOnTies(t *testing.T) {
 	// Two rows share key "a"; their relative order (0 before 2) must be
 	// preserved so repeated sorting doesn't shuffle equal rows around.
 	got := Compute(3, []string{"a", "b", "a"}, Asc, false)
-	want := []int32{0, 2, 1}
+	want := []uint32{0, 2, 1}
 	assertOrder(t, got, want)
 }
 
@@ -86,7 +86,7 @@ func TestLooksNumeric_TrailingSpacePadding(t *testing.T) {
 
 func TestCompute_Numeric_TrailingSpacePadding(t *testing.T) {
 	got := Compute(3, []string{"060  ", "002  ", "100  "}, Asc, true)
-	want := []int32{1, 0, 2} // 2, 60, 100
+	want := []uint32{1, 0, 2} // 2, 60, 100
 	assertOrder(t, got, want)
 }
 
@@ -103,11 +103,11 @@ func TestLooksNumeric_ThousandsSeparatorComma(t *testing.T) {
 
 func TestCompute_Numeric_ThousandsSeparatorComma(t *testing.T) {
 	got := Compute(3, []string{"1,000", "50", "666"}, Asc, true)
-	want := []int32{1, 2, 0} // 50, 666, 1000
+	want := []uint32{1, 2, 0} // 50, 666, 1000
 	assertOrder(t, got, want)
 }
 
-func assertOrder(t *testing.T, got, want []int32) {
+func assertOrder(t *testing.T, got, want []uint32) {
 	t.Helper()
 	if len(got) != len(want) {
 		t.Fatalf("got %+v, want %+v", got, want)
@@ -127,7 +127,7 @@ func TestCompute_Numeric_MixedParseFailures(t *testing.T) {
 	// optimization can't silently change it.
 	keys := []string{"banana", "10", "2", "apple", "2"}
 	got := Compute(5, keys, Asc, true)
-	want := []int32{2, 4, 1, 3, 0} // 2, 2, 10, apple, banana
+	want := []uint32{2, 4, 1, 3, 0} // 2, 2, 10, apple, banana
 	assertOrder(t, got, want)
 }
 
@@ -138,7 +138,7 @@ func TestCompute_Numeric_MixedParseFailures_Descending(t *testing.T) {
 	// independent).
 	keys := []string{"banana", "10", "2", "apple", "2"}
 	got := Compute(5, keys, Desc, true)
-	want := []int32{0, 3, 1, 2, 4} // banana, apple, 10, 2, 2
+	want := []uint32{0, 3, 1, 2, 4} // banana, apple, 10, 2, 2
 	assertOrder(t, got, want)
 }
 
@@ -147,6 +147,6 @@ func TestCompute_Numeric_StableOnEqualValues(t *testing.T) {
 	// their original relative order, same as the string-key tie test.
 	keys := []string{"1000", "5", "1,000"}
 	got := Compute(3, keys, Asc, true)
-	want := []int32{1, 0, 2} // 5, then the two equal 1000s in file order
+	want := []uint32{1, 0, 2} // 5, then the two equal 1000s in file order
 	assertOrder(t, got, want)
 }
