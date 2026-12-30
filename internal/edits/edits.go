@@ -202,6 +202,12 @@ type rawRowsSource interface {
 	RawRows() func(i int) (raw, terminator []byte, ok bool)
 }
 
+// rowWriterSource is a RawSource that can write a row without giving all of
+// it at once (see csvindex.File.RowWriter).
+type rowWriterSource interface {
+	RowWriter() func(w io.Writer, i int) (ok bool, err error)
+}
+
 // CellError is a save failing on one cell: Row is its file row (0-based,
 // the header included) and Col its column.
 type CellError struct {
@@ -242,15 +248,25 @@ func WriteCSV(w io.Writer, src RawSource, headerRows, dataRows int, overlay *Ove
 	bw := bufio.NewWriter(w)
 	var sb strings.Builder
 
-	writeVerbatim := func(fileRow int) error {
+	writeRow := func(w io.Writer, fileRow int) (bool, error) {
 		raw, term, ok := rawRow(fileRow)
+		if !ok {
+			return false, nil
+		}
+		if _, err := w.Write(raw); err != nil {
+			return true, err
+		}
+		_, err := w.Write(term)
+		return true, err
+	}
+	if rows, ok := src.(rowWriterSource); ok {
+		writeRow = rows.RowWriter()
+	}
+	writeVerbatim := func(fileRow int) error {
+		ok, err := writeRow(bw, fileRow)
 		if !ok {
 			return fmt.Errorf("row %d unavailable for save", fileRow)
 		}
-		if _, err := bw.Write(raw); err != nil {
-			return err
-		}
-		_, err := bw.Write(term)
 		return err
 	}
 
