@@ -89,14 +89,19 @@ func TestEditedRowMatch_LeavesAHugeCellWhereItIs(t *testing.T) {
 	edited := edits.New()
 	edited.Set(0, 0, "E")
 	missing := regexp.MustCompile(`NOPE`)
+	found := false
 	perRun := testing.Benchmark(func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
 			if editedRowMatch(file, edited, 0, 1, missing.Match) >= 0 {
-				b.Fatal("found it")
+				found = true // b.Fatal would only end the benchmark
+				break
 			}
 		}
 	}).AllocedBytesPerOp()
+	if found {
+		t.Error("found what is not there")
+	}
 	if perRun > size/16 {
 		t.Errorf("a search of the row took %d bytes of memory", perRun)
 	}
