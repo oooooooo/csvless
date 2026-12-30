@@ -78,12 +78,17 @@ func newTestWorkbookModel(t *testing.T, sheets map[string][][]string, order []st
 	// Sheet 0 is guaranteed ready synchronously by xlsxindex.Open, but the
 	// rest load in the background (see its doc) — wait for all of them so
 	// tests that press gt/gT right away exercise the immediate-switch
-	// path deterministically. TestUpdate_TickMsgCompletesPendingSheetSwitch
+	// path deterministically. Wait for their indexes too: a sort, a filter
+	// or a profile is refused before that. TestUpdate_TickMsgCompletesPendingSheetSwitch
 	// covers the still-loading case separately.
-	deadline := time.Now().Add(2 * time.Second)
-	for i := 1; i < wb.Len(); i++ {
+	deadline := time.Now().Add(2 * time.Second * raceSlowdown)
+	for i := range wb.Len() {
 		for {
-			if _, ready, _ := wb.Sheet(i); ready {
+			f, ready, err := wb.Sheet(i)
+			if err != nil {
+				t.Fatalf("loading sheet %d: %v", i, err)
+			}
+			if ready && f.Indexed() {
 				break
 			}
 			if time.Now().After(deadline) {
