@@ -106,6 +106,12 @@ func (c *console) after(do func(), want string) {
 	c.t.Helper()
 	from := len(c.output())
 	do()
+	c.draws(from, want)
+}
+
+// draws waits for the console to draw want past the first from bytes.
+func (c *console) draws(from int, want string) {
+	c.t.Helper()
 	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		if strings.Contains(c.output()[from:], want) {
 			return
@@ -152,9 +158,12 @@ func startChild(t *testing.T, commandLine, mode string) *console {
 		t.Fatal(err)
 	}
 	t.Setenv(consoleChildEnv, mode)
-	t.Setenv("EDITOR", program+" -test.run=TestConsoleEditor")
+	// By its name alone: EDITOR is split at spaces, and its folder may have
+	// one.
+	t.Setenv("PATH", filepath.Dir(program)+";"+os.Getenv("PATH"))
+	t.Setenv("EDITOR", filepath.Base(program)+" -test.run=TestConsoleEditor")
 	c := startConsole(t, dir, fmt.Sprintf(commandLine, `"`+program+`" -test.run=TestConsoleChild`))
-	c.after(func() {}, "[H]")
+	c.draws(0, "[H]")
 	return c
 }
 
