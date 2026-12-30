@@ -56,11 +56,15 @@ func (s *fakeSource) RawRow(i int) (raw, terminator []byte, ok bool) {
 	return []byte(s.rows[i].raw), []byte(s.rows[i].term), true
 }
 
-func (s *fakeSource) Row(i int) ([]string, error) {
+func (s *fakeSource) RowStart(i, limit int) ([]string, error) {
 	if i < 0 || i >= len(s.rows) {
 		return nil, fmt.Errorf("row %d out of range", i)
 	}
-	return append([]string(nil), s.rows[i].fields...), nil
+	fields := append([]string(nil), s.rows[i].fields...)
+	for j, f := range fields {
+		fields[j] = f[:min(limit, len(f))]
+	}
+	return fields, nil
 }
 
 func (s *fakeSource) Delimiter() rune {
@@ -70,10 +74,19 @@ func (s *fakeSource) Delimiter() rune {
 	return s.delim
 }
 
-func (s *fakeSource) Transcodes() bool                               { return false }
-func (s *fakeSource) EncodeField(v string) ([]byte, error)           { return []byte(v), nil }
-func (s *fakeSource) ReadBack(v string) string                       { return v }
-func (s *fakeSource) RawFields([]byte) (fields, separators [][]byte) { return nil, nil }
+func (s *fakeSource) Transcodes() bool                     { return false }
+func (s *fakeSource) EncodeField(v string) ([]byte, error) { return []byte(v), nil }
+func (s *fakeSource) ReadBack(v string) string             { return v }
+
+// RawFields splits at every delimiter: no row here has one inside quotes.
+func (s *fakeSource) RawFields(raw []byte) (fields, separators [][]byte) {
+	d := []byte(string(s.Delimiter()))
+	fields = bytes.Split(raw, d)
+	for range fields[1:] {
+		separators = append(separators, d)
+	}
+	return fields, separators
+}
 
 func TestWriteCSV_NoEdits_RoundTripsVerbatim(t *testing.T) {
 	// A redundantly-quoted field, spaces, CRLF endings, and a final row with
@@ -96,10 +109,9 @@ func TestWriteCSV_NoEdits_RoundTripsVerbatim(t *testing.T) {
 	}
 }
 
-func TestWriteCSV_OnlyEditedRowIsReserialized(t *testing.T) {
+func TestWriteCSV_OnlyTheEditedCellIsWrittenAnew(t *testing.T) {
 	// Both data rows are redundantly quoted. Editing a cell in the second
-	// must re-serialize (and so drop) that row's redundant quotes, while the
-	// untouched first row keeps them verbatim.
+	// drops that cell's quotes; every other cell keeps them.
 	src := &fakeSource{rows: []fakeRow{
 		{raw: "a,b", term: "\n", fields: []string{"a", "b"}},
 		{raw: `"1","2"`, term: "\n", fields: []string{"1", "2"}},
@@ -114,7 +126,7 @@ func TestWriteCSV_OnlyEditedRowIsReserialized(t *testing.T) {
 		t.Fatalf("WriteCSV: %v", err)
 	}
 
-	want := "a,b\n" + `"1","2"` + "\n" + "9,4\n"
+	want := "a,b\n" + `"1","2"` + "\n" + `9,"4"` + "\n"
 	if buf.String() != want {
 		t.Errorf("got %q, want %q", buf.String(), want)
 	}

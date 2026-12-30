@@ -989,16 +989,14 @@ func (f *File) contentNotUTF8() (at int) {
 // its codes ("ⅰ" is FA 40 and EE EF). nil if the delimiter has no code in
 // the file's encoding.
 func (f *File) RawFields(raw []byte) (fields, separators [][]byte) {
-	delimiters := [][]byte{[]byte(string(f.Delimiter()))}
-	step := func(int) int { return 1 }
-	if f.Transcodes() {
-		delimiters = sjisCodes(f.Delimiter())
-		step = func(i int) int { return sjisCharLen(raw, i) }
+	if !f.Transcodes() {
+		return splitUTF8Fields(raw, delimiterBytes(f.Delimiter()))
 	}
+	delimiters := sjisCodes(f.Delimiter())
 	if len(delimiters) == 0 {
 		return nil, nil
 	}
-	return splitFields(raw, delimiters, step)
+	return splitFields(raw, delimiters, func(i int) int { return sjisCharLen(raw, i) })
 }
 
 // delimiterAt is the length of the one of delimiters b starts with, or 0.

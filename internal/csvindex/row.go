@@ -207,7 +207,7 @@ func withoutLastCR(span []byte) []byte {
 // bytes. A field with no quote is valid; one with a quote is valid only
 // as one quoted section.
 func shownFields(span []byte, delimiter rune) (fields []string, malformed []int) {
-	raw, _ := splitFields(span, [][]byte{delimiterBytes(delimiter)}, func(int) int { return 1 })
+	raw, _ := splitUTF8Fields(span, delimiterBytes(delimiter))
 	fields = make([]string, len(raw))
 	for i, field := range raw {
 		switch {
@@ -247,6 +247,21 @@ func splitFields(raw []byte, delimiters [][]byte, step func(int) int) (fields, s
 		i += step(i)
 	}
 	return append(fields, raw[start:]), separators
+}
+
+// splitUTF8Fields is splitFields of a UTF-8 record. It looks for the next
+// quote or delimiter with fieldEnd rather than a byte at a time, which
+// for a cell of hundreds of MB took seconds.
+func splitUTF8Fields(raw, delimiter []byte) (fields, separators [][]byte) {
+	for i := 0; ; {
+		end, _ := fieldEnd(raw, i, delimiter)
+		fields = append(fields, raw[i:end])
+		if end == len(raw) {
+			return fields, separators
+		}
+		i = end + len(delimiter)
+		separators = append(separators, raw[end:i])
+	}
 }
 
 // Field decodes only column col of row, without allocating or decoding
@@ -403,6 +418,34 @@ func fieldEnd(span []byte, i int, delimiter []byte) (end int, quoted bool) {
 // File.RawFields gives them, opens a quote and never closes it.
 func QuoteNeverClosed(field []byte) bool {
 	return len(field) > 0 && field[0] == '"' && closingQuote(field, 0) < 0
+}
+
+// CheckFields reports whether fields, those of a UTF-8 record as
+// File.RawFields gives them, are valid CSV, and whether they are of one
+// record: a line break outside a quoted section ends a record, so there
+// is one only once another program has written over the file.
+func CheckFields(fields [][]byte) (valid, oneRecord bool) {
+	valid = true
+	for i, field := range fields {
+		if i == len(fields)-1 {
+			field = withoutLastCR(field)
+		}
+		from := 0 // the end of the quoted section the field starts with
+		if len(field) > 0 && field[0] == '"' {
+			if from = closingQuote(field, 0) + 1; from == 0 {
+				valid = false // never closed: the rest is quoted
+				continue
+			}
+		}
+		rest := field[from:]
+		if bytes.IndexByte(rest, '\n') >= 0 {
+			return false, false
+		}
+		if from > 0 && len(rest) > 0 || bytes.IndexByte(rest, '"') >= 0 {
+			valid = false
+		}
+	}
+	return valid, true
 }
 
 // closingQuote returns the index into span of the quote closing the
