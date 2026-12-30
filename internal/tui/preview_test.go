@@ -448,7 +448,7 @@ func TestPreview_FormulasFollowAnEdit(t *testing.T) {
 	}
 	press("s")
 	loop.until(func() bool { return m.order.sort != nil })
-	if got := m.order.sort; !slices.Equal(got, []int32{1, 2, 0}) {
+	if got := m.order.sort; !slices.Equal(got, []uint32{1, 2, 0}) {
 		t.Errorf("ascending order = %v, want [1 2 0]", got)
 	}
 
@@ -464,7 +464,7 @@ func TestPreview_FormulasFollowAnEdit(t *testing.T) {
 		t.Errorf("search for 2 went to data row %d, column %d", m.dataRow(m.row), m.col)
 	}
 	loop.update(m.startFilterScan(">=100", true, nil)())
-	if got := m.order.filter; !slices.Equal(got, []int32{0}) {
+	if got := m.order.filter; !slices.Equal(got, []uint32{0}) {
 		t.Errorf("rows >=100 = %v, want [0]", got)
 	}
 

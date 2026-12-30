@@ -722,7 +722,7 @@ func TestToggleSort_CyclesAscDescOff(t *testing.T) {
 	if m.sortCol != 1 || m.sortDir != sortview.Asc {
 		t.Fatalf("after first s: sortCol=%d sortDir=%v, want col=1 dir=Asc", m.sortCol, m.sortDir)
 	}
-	wantAsc := []int32{2, 0, 1}
+	wantAsc := []uint32{2, 0, 1}
 	if !equalOrder(m.order.sort, wantAsc) {
 		t.Errorf("ascending order = %v, want %v", m.order.sort, wantAsc)
 	}
@@ -733,7 +733,7 @@ func TestToggleSort_CyclesAscDescOff(t *testing.T) {
 	if m.sortDir != sortview.Desc {
 		t.Fatalf("after second s: sortDir=%v, want Desc", m.sortDir)
 	}
-	wantDesc := []int32{1, 0, 2}
+	wantDesc := []uint32{1, 0, 2}
 	if !equalOrder(m.order.sort, wantDesc) {
 		t.Errorf("descending order = %v, want %v", m.order.sort, wantDesc)
 	}
@@ -3377,7 +3377,7 @@ func TestHandleKey_LineStartScrollsBackToFirstColumn(t *testing.T) {
 	}
 }
 
-func equalOrder(got, want []int32) bool {
+func equalOrder(got, want []uint32) bool {
 	if len(got) != len(want) {
 		return false
 	}
