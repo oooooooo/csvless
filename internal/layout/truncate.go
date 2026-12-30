@@ -368,8 +368,9 @@ func wrapLine(s string, width int) (line, rest string, more bool) {
 			return s[:i], s[i+1:], true
 		}
 		r, size := utf8.DecodeRuneInString(s[i:])
-		if hasClusterRune(r) {
-			// It may join the character before it, on this line.
+		if hasClusterRune(r) || r == '\uFF9E' || r == '\uFF9F' {
+			// It may join the character before it, on this line. So does a
+			// halfwidth voiced mark, though it has a cell of its own.
 			return wrapClusters(s, width)
 		}
 		rw := runeWidth(r)

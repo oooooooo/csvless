@@ -141,3 +141,47 @@ func TestExpandedCell_ShowsWhatTheCellHoldsNow(t *testing.T) {
 	}
 	shows("cut short", "(cell unavailable)")
 }
+
+// TestExpandedCell_EditingReadsTheCellOnce is v in V: the screen is drawn
+// once more before the editor starts, without reading the cell again.
+func TestExpandedCell_EditingReadsTheCellOnce(t *testing.T) {
+	m := newTestModel(t, "id,text\n1,"+hugeCell+"\n")
+	m.handleKey(key("l"))
+	m.handleKey(key("V"))
+	m.View()
+	if _, cmd := m.handleKey(key("v")); cmd == nil {
+		t.Fatalf("v didn't start the editor (status %q)", m.statusMsg)
+	}
+	t.Cleanup(func() { _ = os.Remove(m.editPath) })
+	copiesNoHugeCell(t, "the draw before the editor", func() { m.View() })
+}
+
+// TestExpandedCell_ClosedWithoutAScreen closes V while the terminal has no
+// width: opened again, it shows the cell as it is then.
+func TestExpandedCell_ClosedWithoutAScreen(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeSJIS(t, "t.csv", "id,text\n1,old\n")
+	m := newTestModelOpening(t, "t.csv")
+	resize(m, 80, 6)
+	m.handleKey(key("l"))
+	m.handleKey(key("V"))
+	m.View()
+	resize(m, 0, 6)
+	m.handleKey(tea.KeyPressMsg{Code: tea.KeyEscape})
+	m.View()
+	f, err := os.OpenFile("t.csv", os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteAt([]byte("new"), int64(len("id,text\n1,"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	m.handleKey(key("V"))
+	resize(m, 80, 6)
+	if got := screenLines(m)[0]; got != "new" {
+		t.Errorf("V shows %q, want %q", got, "new")
+	}
+}

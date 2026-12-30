@@ -228,3 +228,25 @@ func TestPrompt_OpensUnshifted(t *testing.T) {
 		t.Errorf("%q, cursor at %d", line, cursor)
 	}
 }
+
+// TestPrompt_HalfwidthVoicedKanaStaysWhole: a halfwidth kana and its voiced
+// mark shift out of a narrow prompt together, with other text that joins
+// or not. Split, the mark was drawn alone and the cursor beside the text.
+func TestPrompt_HalfwidthVoicedKanaStaysWhole(t *testing.T) {
+	for _, text := range []string{"ｶﾞe\u0301", "ｶﾞab", "aｶﾞﾊﾟ"} {
+		m := newTestModel(t, "a,b\n1,2\n")
+		resize(m, 4, 10)
+		typeKeys(m, "/"+text)
+		for range len([]rune(text)) + 1 {
+			line, cursor := promptLine(t, m)
+			after := strings.TrimPrefix(line, "/")
+			if strings.HasPrefix(after, "ﾞ") || strings.HasPrefix(after, "ﾟ") {
+				t.Errorf("%q: the prompt shows %q, a mark without its kana", text, line)
+			}
+			if cursor > m.width-1 {
+				t.Errorf("%q: the cursor is at column %d of %d", text, cursor, m.width)
+			}
+			m.handleKey(tea.KeyPressMsg{Code: tea.KeyLeft})
+		}
+	}
+}

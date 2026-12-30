@@ -34,7 +34,7 @@ func wrapSlowly(s string, width int) []string {
 func TestWrap_MixedText(t *testing.T) {
 	pieces := []string{
 		"a", "b ", "hello", "\n", "\n\n", "\r\n", "日", "本語", "ア", "é", "e\u0301",
-		"👍", "👍🏽", "❤\ufe0f", "👨\u200d👩\u200d👧", "🇯🇵", "กำ", "ก็", "नि", "\u200b", "한", "각",
+		"👍", "👍🏽", "❤\ufe0f", "👨\u200d👩\u200d👧", "🇯🇵", "กำ", "ก็", "नि", "\u200b", "한", "각", "ｶﾞ", "ﾊﾟ", "ﾞ",
 	}
 	r := rand.New(rand.NewPCG(1, 2))
 	for range 20_000 {

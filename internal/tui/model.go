@@ -2764,7 +2764,6 @@ func (m *Model) startExternalEdit() tea.Cmd {
 
 	m.editing = true
 	m.editPath = path
-	m.expanded = expandedCell{} // not drawn while the editor runs
 	return tea.ExecProcess(cmd, m.editorDone(path, dr, col, value))
 }
 
@@ -4687,13 +4686,13 @@ func (m *Model) markSortedColumn(header []string, allocated []int) (col int, lab
 }
 
 func (m *Model) View() tea.View {
+	if m.mode != modeExpandedCell {
+		m.expanded = expandedCell{} // it can be hundreds of MB
+	}
 	if m.width == 0 {
 		return m.newView("")
 	}
 
-	if m.mode != modeExpandedCell {
-		m.expanded = expandedCell{} // it can be hundreds of MB
-	}
 	switch m.mode {
 	case modeHelp:
 		return m.newView(m.renderHelp())
