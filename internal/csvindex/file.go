@@ -91,7 +91,7 @@ type Options struct {
 // the rest is indexed in a background goroutine so callers never have to
 // wait for a large file to be fully read before showing something.
 type File struct {
-	osFile    *os.File
+	osFile    *os.File    // nil for OpenBytes, an empty file, and once mapped where !keepsMappedOpen
 	opened    os.FileInfo // osFile as Open found it; nil for OpenBytes/OpenGrowing (see OpenedInfo)
 	data      mmap.MMap   // nil for an empty file; the raw mapping, kept for Unmap
 	content   []byte      // decoded to UTF-8, with any leading BOM stripped; what rows are indexed against
@@ -176,9 +176,10 @@ func Open(path string, opts Options) (*File, error) {
 		return nil, err
 	}
 
-	f := &File{osFile: osFile, opened: info, path: path, opts: opts, delimiter: opts.Delimiter, cut: make(chan struct{})}
+	f := &File{opened: info, path: path, opts: opts, delimiter: opts.Delimiter, cut: make(chan struct{})}
 
 	if info.Size() == 0 {
+		_ = osFile.Close()
 		f.indexed = true
 		return f, nil
 	}
@@ -189,9 +190,16 @@ func Open(path string, opts Options) (*File, error) {
 		return nil, fmt.Errorf("mmap %s: %w", path, err)
 	}
 	f.data = data
+	if keepsMappedOpen {
+		f.osFile = osFile
+	} else {
+		_ = osFile.Close()
+	}
 	if err := f.load(opts); err != nil {
 		_ = data.Unmap()
-		_ = osFile.Close()
+		if f.osFile != nil {
+			_ = f.osFile.Close()
+		}
 		return nil, fmt.Errorf("%s %s: %w", err.op, path, err.err)
 	}
 	return f, nil
@@ -1125,8 +1133,6 @@ func (f *File) Close() error {
 	if f.data != nil {
 		err = f.data.Unmap()
 	}
-	// osFile is nil for a File built via OpenBytes, which has no backing fd
-	// to close.
 	if f.osFile != nil {
 		if cerr := f.osFile.Close(); err == nil {
 			err = cerr

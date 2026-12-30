@@ -101,6 +101,9 @@ func (f *File) findCut(end int64) {
 
 // contentSize is how much of content the file holds now.
 func (f *File) contentSize() (int64, error) {
+	if f.osFile == nil { // it can't have been cut (see keepsMappedOpen)
+		return int64(len(f.content)), nil
+	}
 	info, err := f.osFile.Stat()
 	if err != nil {
 		return 0, err
