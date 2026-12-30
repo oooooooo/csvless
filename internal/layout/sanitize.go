@@ -25,6 +25,34 @@ func Sanitize(s string) string { return inert(s, inertGrid) }
 // only a handful of characters will ever be shown would make rendering a
 // single screen scale with total cell content instead of with the terminal
 // width.
+//
+// More of s is read until it fills maxWidth cells, up to BytesPerCell for
+// each: some bytes have no cell of their own (combining marks, line breaks
+// in a row). Text cut before it filled them ends in the ellipsis, since
+// nothing after this can tell that it was cut.
 func PrepareCell(s string, maxWidth int) string {
-	return ComposeVoicedKana(Sanitize(safePrefix(s, maxWidth+1)))
+	limit := BytesPerCell * (maxWidth + 1)
+	for size := 4 * (maxWidth + 1); ; size *= 2 {
+		prefix := cutBytes(s, min(size, limit))
+		cell := ComposeVoicedKana(Sanitize(prefix))
+		// Up to 2 cells may be of a cluster cut apart, which can measure
+		// wider than the whole one.
+		if len(prefix) == len(s) || WidthCapped(cell, maxWidth+3) == maxWidth+3 {
+			return cell
+		}
+		if size >= limit {
+			return cutMarked(cell)
+		}
+	}
+}
+
+// cutMarked is cell, the start of a longer one, with the ellipsis in place
+// of its last cluster, which may have been cut apart.
+func cutMarked(cell string) string {
+	end, last := 0, 0
+	for g := graphemeWidth.StringGraphemes(cell); g.Next(); {
+		end = last
+		last += len(g.Value())
+	}
+	return cell[:end] + ellipsis
 }

@@ -48,10 +48,10 @@ func AmbiguousWide() bool {
 }
 
 // clusterByteMargin is extra cell-equivalent headroom folded into
-// TruncateWidth's safePrefix bound to cover a realistic ZWJ/skin-tone
-// cluster near the cut point (see hasClusterRune and TruncateWidth). A
-// small fixed constant, not proportional to width, so it stays cheap
-// regardless of how huge the input cell is.
+// TruncateWidth's safePrefix bound, so that a rune that joins the ones near
+// the cut point (see hasClusterRune) is seen. A small fixed constant, not
+// proportional to width, so it stays cheap regardless of how huge the input
+// cell is.
 const clusterByteMargin = 16
 
 // init settles the width of East Asian Ambiguous characters and builds
@@ -247,11 +247,49 @@ func WidthCapped(s string, maxWidth int) int {
 	if maxWidth <= 0 {
 		return 0
 	}
-	w := Width(safePrefix(s, maxWidth+1))
-	if w > maxWidth {
-		return maxWidth
+	prefix := safePrefix(s, maxWidth+1)
+	w, needsGraphemes := widthScan(prefix)
+	if needsGraphemes || w < maxWidth && len(prefix) < len(s) {
+		fits := false
+		if _, w, fits = clustersWithin(s, maxWidth, maxWidth); !fits {
+			return maxWidth
+		}
 	}
-	return w
+	return min(w, maxWidth)
+}
+
+// BytesPerCell is how many bytes of text are read for each display cell to
+// be filled, where several code points share one: enough for the longest
+// emoji (a kiss of two people with skin tones, 35 bytes in 2 cells) and for
+// the stacked letters of Indic scripts. Beyond it, as in a letter with a
+// thousand accents, a cell is cut early, with the ellipsis.
+const BytesPerCell = 32
+
+// clustersWithin measures s a grapheme cluster at a time, as far as it
+// takes to tell whether it fits in width cells, as ansi.Truncate and
+// displaywidth.TruncateString do. If it fits, w is its width. If not, s[:end]
+// is the clusters that fit in budget cells, and w their width.
+//
+// It reads twice the bytes PrepareCell keeps, so a prepared cell is always
+// measured to its end.
+func clustersWithin(s string, width, budget int) (end, w int, fits bool) {
+	whole := len(s)
+	s = cutBytes(s, 2*BytesPerCell*(max(width, 64)+1))
+	pos, total := 0, 0
+	for g := graphemeWidth.StringGraphemes(s); g.Next(); {
+		pos += len(g.Value())
+		if pos == len(s) && pos < whole {
+			return end, w, false // the cluster may go on past the cut
+		}
+		total += clusterWidth(g.Value(), g.Width())
+		if total > width {
+			return end, w, false
+		}
+		if total <= budget {
+			end, w = pos, total
+		}
+	}
+	return pos, total, true
 }
 
 // Truncate shortens s to fit within width display cells, appending an
@@ -281,34 +319,23 @@ func TruncateWidth(s string, width int) (string, int) {
 	if width <= 0 {
 		return "", 0
 	}
-	// +clusterByteMargin cells of extra headroom: a ZWJ/skin-tone cluster
-	// can span far more bytes than display cells (see hasClusterRune), so
-	// the plain width+1 bound below could otherwise slice one in half
-	// right at the cut point, before Width or Truncate ever see it whole.
-	s = safePrefix(s, width+1+clusterByteMargin)
-	rw, needsGraphemes := widthScan(s)
-	if needsGraphemes {
+	prefix := safePrefix(s, width+1+clusterByteMargin)
+	rw, needsGraphemes := widthScan(prefix)
+	if needsGraphemes || rw <= width && len(prefix) < len(s) {
 		// Cutting rune-by-rune below would risk splitting a cluster in
-		// half, leaving an orphaned modifier at the cut point, so bounded
-		// input with a trigger rune is cut a whole cluster at a time.
-		if w := clustersWidth(s); w <= width {
+		// half, leaving an orphaned modifier at the cut point, so input
+		// with a trigger rune is cut a whole cluster at a time. The prefix
+		// may hold fewer than width cells of it.
+		end, w, fits := clustersWithin(s, width, width-ellipsisWidth)
+		if fits {
 			return s, w
 		}
 		if width < ellipsisWidth {
 			return cutMark, 1
 		}
-		budget := width - ellipsisWidth
-		w, end := 0, 0
-		for g := graphemeWidth.StringGraphemes(s); g.Next(); {
-			cw := clusterWidth(g.Value(), g.Width())
-			if w+cw > budget {
-				break
-			}
-			w += cw
-			end += len(g.Value())
-		}
 		return s[:end] + ellipsis, w + ellipsisWidth
 	}
+	s = prefix
 	if rw <= width {
 		return s, rw
 	}
@@ -470,20 +497,30 @@ func wrapClusters(s string, width int) (line, rest string, more bool) {
 	return s, "", false
 }
 
-// safePrefix returns a prefix of s guaranteed to contain at least `width`
-// display cells' worth of content if s has that much, without decoding the
-// whole string. No rune is wider than 2 display cells and no rune's UTF-8
-// encoding exceeds 4 bytes, so width*4 bytes always contains at least
-// `width` cells when available. It never cuts in the middle of a rune.
+// safePrefix returns a prefix of s of 4 bytes for each of width display
+// cells, without decoding the whole string. It holds at least that many
+// cells if s does, unless some of its runes have no cell of their own (see
+// hasClusterRune); callers check for that. It never cuts in the middle of a
+// rune.
 func safePrefix(s string, width int) string {
-	maxBytes := width * 4
-	if maxBytes <= 0 || len(s) <= maxBytes {
+	if width <= 0 {
 		return s
 	}
-	for maxBytes > 0 && !utf8.RuneStart(s[maxBytes]) {
-		maxBytes--
+	return cutBytes(s, width*4)
+}
+
+// cutBytes is the first size bytes of s, or up to 3 fewer so as not to cut
+// a rune apart.
+func cutBytes(s string, size int) string {
+	if len(s) <= size {
+		return s
 	}
-	return s[:maxBytes]
+	for i := size; i > size-utf8.UTFMax && i > 0; i-- {
+		if utf8.RuneStart(s[i]) {
+			return s[:i]
+		}
+	}
+	return s[:size] // not UTF-8
 }
 
 // TruncateFront is Truncate's mirror: it shortens s to fit within width
