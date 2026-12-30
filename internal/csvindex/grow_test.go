@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -395,5 +396,37 @@ func TestOpenGrowingFile_ReadsAFileWhoseNameIsGone(t *testing.T) {
 	waitIndexed(t, g)
 	if row, err := g.Row(1); err != nil || len(row) != 2 || row[0] != "1" {
 		t.Errorf("Row(1) = %v, %v, want [1 2]", row, err)
+	}
+}
+
+// TestOpenGrowing_LargeInputThatHasEnded is a large file piped in at once:
+// it opens with its first rows, for the header to be told from, while the
+// rest is still being read. The rows were given only once all of them had
+// been found, seconds later for a file of gigabytes.
+func TestOpenGrowing_LargeInputThatHasEnded(t *testing.T) {
+	const rows = 10_000_000
+	path := filepath.Join(t.TempDir(), "t.csv")
+	if err := os.WriteFile(path, []byte("id,name\n"+strings.Repeat("1,a\n", rows)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan struct{})
+	close(ended)
+	f, err := OpenGrowing(path, ended, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	if n := f.RowCount(); n < initialRowsAtLeast || n > rows/2 {
+		t.Errorf("opened with %d rows of %d, want the first ones only", n, rows+1)
+	}
+	if row, err := f.Row(0); err != nil || strings.Join(row, "|") != "id|name" {
+		t.Errorf("row 0 is %q, %v", row, err)
+	}
+	waitIndexed(t, f)
+	if n := f.RowCount(); n != rows+1 {
+		t.Errorf("%d rows in the end, want %d", n, rows+1)
+	}
+	if row, err := f.Row(rows); err != nil || strings.Join(row, "|") != "1|a" {
+		t.Errorf("the last row is %q, %v", row, err)
 	}
 }

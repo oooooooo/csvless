@@ -483,29 +483,42 @@ func (f *File) growAndIndex(writerDone <-chan struct{}) {
 			cancelled = f.stopping()
 			return !cancelled
 		}
+		// publish shows readers the rows found so far, and first of all
+		// the mapping they are in.
+		published := false
+		publish := func() {
+			var old mmap.MMap
+			f.mu.Lock()
+			if !published {
+				old, published = f.data, true
+				f.data = newData
+				f.content = newContent
+				f.hadBOM = hadBOM
+				// Resolved once, from whatever's landed by the first
+				// successful map, then frozen for the rest of the file's
+				// lifetime — parsing itself only ever depends on the
+				// delimiter's value, not on having sniffed the complete
+				// file first. Written under the same lock as the rest of
+				// this swap so Row/FieldAt's own locked reads see it.
+				f.delimiter = delimiter
+			}
+			f.rows = rows
+			f.mu.Unlock()
+			if old != nil {
+				_ = old.Unmap()
+			}
+		}
+		// As Open and indexFully do: the first screen's rows as soon as
+		// they are found, then the progress.
 		st = scanPieces(newContent, delimiterBytes(delimiter), st, func(r Row) bool {
 			rows.add(r)
-			return rows.len()%stopCheckInterval != 0 || more()
+			if n := rows.len(); n == initialRowTarget || n%stopCheckInterval == 0 {
+				publish()
+				return more()
+			}
+			return true
 		}, rows.noteEnd, more)
-
-		f.mu.Lock()
-		old := f.data
-		f.data = newData
-		f.content = newContent
-		f.hadBOM = hadBOM
-		// Resolved once, from whatever's landed by the first successful
-		// map, then frozen for the rest of the file's lifetime — parsing
-		// itself only ever depends on the delimiter's value, not on
-		// having sniffed the complete file first. Written under the same
-		// lock as the rest of this swap so Row/FieldAt's own locked reads
-		// see it.
-		f.delimiter = delimiter
-		f.rows = rows
-		f.mu.Unlock()
-
-		if old != nil {
-			_ = old.Unmap()
-		}
+		publish()
 		mappedSize = int64(len(newData))
 		return cancelled, nil
 	}
