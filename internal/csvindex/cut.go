@@ -58,6 +58,10 @@ func (f *File) markCut() {
 			break
 		}
 	}
+	f.closeCut()
+}
+
+func (f *File) closeCut() {
 	f.cutOnce.Do(func() {
 		if f.cut != nil {
 			close(f.cut)
@@ -116,7 +120,7 @@ func (f *File) contentSize() (int64, error) {
 }
 
 // CutShort is closed once a read finds the file cut short by another
-// program. It is nil, and never closed, for a File with nothing to
+// program, or rows it can't find any more (see LostRows). It is nil, and never closed, for a File with nothing to
 // reopen: one from OpenBytes or OpenGrowing.
 func (f *File) CutShort() <-chan struct{} { return f.cut }
 
