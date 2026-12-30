@@ -352,7 +352,7 @@ func TestQuotes_SearchFilterSortAndCopySeeTheCellAsShown(t *testing.T) {
 			t.Errorf("y copied %q, want the cell as written", copied)
 		}
 		// v gives the editor the cell as written.
-		if got := m.editSeedValue(0, 0); got != `"x"y` {
+		if got, _ := m.editSeedValue(0, 0); got != `"x"y` {
 			t.Errorf("v opens the editor on %q", got)
 		}
 	})
@@ -485,7 +485,7 @@ func TestQuotes_EditsThatCantKeepTheOtherBytes(t *testing.T) {
 func TestQuotes_ClosingTheEditorUnchangedKeepsTheCell(t *testing.T) {
 	orig := "a,b\n\"x\"y,1\n"
 	m := openQuotes(t, orig, csvindex.Options{}, false)
-	seed := m.editSeedValue(0, 0)
+	seed, _ := m.editSeedValue(0, 0)
 	if cmd := edit(m, 0, 0, seed, seed); cmd != nil {
 		runCmd(t, m, cmd)
 	}

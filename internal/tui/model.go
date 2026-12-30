@@ -2732,13 +2732,18 @@ func (m *Model) startExternalEdit() tea.Cmd {
 	}
 	dr := m.dataRow(m.row)
 	col := m.col
-	// A cell cut off the file would open empty, and saving it would
-	// write that over a value never seen.
-	if _, ok := m.cellValue(dr, col); !ok && isCut(m.file) {
-		m.setStatus(statusError, "%s", m.cutNotice())
+	// A cell that can't be read would open empty, and saving it would
+	// write that over a value never seen. It is read once: another program
+	// can cut the file at any moment.
+	value, ok := m.editSeedValue(dr, col)
+	if !ok {
+		why := m.cutNotice()
+		if why == "" {
+			why = "edit failed: cell unavailable"
+		}
+		m.setStatus(statusError, "%s", why)
 		return nil
 	}
-	value := m.editSeedValue(dr, col)
 
 	path, err := writeEditTempFile(value)
 	if err != nil {
@@ -6217,13 +6222,13 @@ func (m *Model) cellFormula(dr, col int) (string, bool) {
 // one, so it can actually be seen and edited — cellValue alone only ever
 // has the computed result, with no way to tell it apart from a plain value
 // cell holding that same string. Falls back to cellValue for every other
-// cell, exactly as before this existed.
-func (m *Model) editSeedValue(dr, col int) string {
+// cell, exactly as before this existed. ok is false when the cell can't be
+// read.
+func (m *Model) editSeedValue(dr, col int) (value string, ok bool) {
 	if formula, ok := m.cellFormula(dr, col); ok {
-		return formula
+		return formula, true
 	}
-	value, _ := m.cellValue(dr, col)
-	return value
+	return m.cellValue(dr, col)
 }
 
 // renderExpandedCell shows a cell's full content (per AGENTS.md, "v/Enter:

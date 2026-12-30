@@ -793,10 +793,10 @@ func TestUpdate_EditorFinishedMsg_UnchangedXlsxFormulaCellSurvives(t *testing.T)
 func TestStartExternalEdit_SeedsFormulaForFormulaCell(t *testing.T) {
 	m := newTestWorkbookModelWithFormula(t)
 
-	if got := m.editSeedValue(1, 1); got != "=B1+50" { // B2: the formula cell
+	if got, _ := m.editSeedValue(1, 1); got != "=B1+50" { // B2: the formula cell
 		t.Errorf("editSeedValue(B2) = %q, want the formula %q", got, "=B1+50")
 	}
-	if got := m.editSeedValue(0, 0); got != "x" { // A1: a plain value cell
+	if got, _ := m.editSeedValue(0, 0); got != "x" { // A1: a plain value cell
 		t.Errorf("editSeedValue(A1) = %q, want the plain value %q", got, "x")
 	}
 }
@@ -813,7 +813,7 @@ func TestUpdate_EditorFinishedMsg_EditedFormulaSavesAsLiveFormula(t *testing.T) 
 	path := m.filename
 
 	dr, col := 1, 1 // B2: "=B1+50"
-	original := m.editSeedValue(dr, col)
+	original, _ := m.editSeedValue(dr, col)
 	if original != "=B1+50" {
 		t.Fatalf("editSeedValue(B2) = %q, want \"=B1+50\"", original)
 	}
@@ -863,7 +863,7 @@ func TestCellValue_PendingFormulaEditShowsComputedResult(t *testing.T) {
 	m := newTestWorkbookModelWithFormula(t)
 
 	dr, col := 1, 1 // B2: "=B1+50" -> edited to "=B1+999"
-	original := m.editSeedValue(dr, col)
+	original, _ := m.editSeedValue(dr, col)
 	m.Update(editorFinishedMsg{row: dr, col: col, value: "=B1+999", original: original})
 	settlePreview(t, m)
 
@@ -886,7 +886,7 @@ func TestPreparedRow_PendingFormulaEditShowsComputedResult(t *testing.T) {
 	m := newTestWorkbookModelWithFormula(t)
 
 	dr, col := 1, 1 // B2: "=B1+50" -> edited to "=B1+999"
-	original := m.editSeedValue(dr, col)
+	original, _ := m.editSeedValue(dr, col)
 	m.Update(editorFinishedMsg{row: dr, col: col, value: "=B1+999", original: original})
 	settlePreview(t, m)
 
@@ -908,10 +908,10 @@ func TestCellFormula_ReeditingShowsThePendingFormula(t *testing.T) {
 	m := newTestWorkbookModelWithFormula(t)
 
 	dr, col := 1, 1 // B2: "=B1+50" -> edited to "=B1+999"
-	original := m.editSeedValue(dr, col)
+	original, _ := m.editSeedValue(dr, col)
 	m.Update(editorFinishedMsg{row: dr, col: col, value: "=B1+999", original: original})
 
-	if got := m.editSeedValue(dr, col); got != "=B1+999" {
+	if got, _ := m.editSeedValue(dr, col); got != "=B1+999" {
 		t.Errorf("editSeedValue(B2) after edit = %q, want the pending formula %q, not the stale on-disk one", got, "=B1+999")
 	}
 
@@ -937,7 +937,7 @@ func TestUndoCell_XlsxFormulaEditLeavesOriginalUnaffectedOnSave(t *testing.T) {
 	path := m.filename
 
 	dr, col := 1, 1 // B2: "=B1+50"
-	original := m.editSeedValue(dr, col)
+	original, _ := m.editSeedValue(dr, col)
 	m.Update(editorFinishedMsg{row: dr, col: col, value: "=B1+999", original: original})
 
 	// Render the pending edit (exercising PreviewFormula's mutate/restore)

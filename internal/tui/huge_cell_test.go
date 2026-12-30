@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/oooooooo/csvless/internal/csvindex"
 )
 
 // hugeCell is a cell far larger than all the memory a screen needs, so
@@ -155,4 +157,41 @@ func TestHugeCell_InTheHeaderIsReadOnce(t *testing.T) {
 	if presses := time.Since(start); presses > reads/2 {
 		t.Errorf("%d presses took %v, and as many reads of the header %v", times, presses, reads)
 	}
+}
+
+// TestHugeCell_EditedWhileTheFileIsEmptied is v on a huge cell while
+// another program empties the file: the editor opens on the whole cell or
+// not at all. It opened empty when the file was emptied between two reads
+// of the cell, and saving that would have replaced a value never seen.
+func TestHugeCell_EditedWhileTheFileIsEmptied(t *testing.T) {
+	const tries = 24
+	opened := 0
+	for try := range tries {
+		t.Chdir(t.TempDir())
+		writeSJIS(t, "t.csv", "id,text\n1,"+hugeCell+"\n")
+		m := openWithOptions(t, "t.csv", csvindex.Options{}, false)
+		m.handleKey(key("l"))
+		emptied := make(chan error)
+		go func() {
+			time.Sleep(time.Duration(try) * time.Millisecond)
+			emptied <- os.Truncate("t.csv", 0)
+		}()
+		m.handleKey(key("v"))
+		if err := <-emptied; err != nil {
+			t.Fatal(err)
+		}
+		if !m.editing {
+			if m.statusKind != statusError || m.statusMsg == "" {
+				t.Errorf("try %d: v did nothing and gave no error (status %q)", try, m.statusMsg)
+			}
+			continue
+		}
+		opened++
+		given, err := os.ReadFile(m.editPath)
+		_ = os.Remove(m.editPath)
+		if err != nil || string(given) != hugeCell+"\n" {
+			t.Errorf("try %d: v gave the editor %d bytes, want %d and a line break (%v)", try, len(given), len(hugeCell), err)
+		}
+	}
+	t.Logf("the editor opened in %d of %d tries", opened, tries)
 }
