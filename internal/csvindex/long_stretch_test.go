@@ -88,7 +88,7 @@ func TestGrowAndIndex_StopsInsideALongStretch(t *testing.T) {
 				f.stopOnce.Do(func() { close(f.stop) })
 				return old(data)
 			}
-			f.growAndIndex(nil)
+			f.growAndIndex(nil, nil)
 			if n := f.RowCount(); n != 0 {
 				t.Errorf("%d rows found after the stop", n)
 			}

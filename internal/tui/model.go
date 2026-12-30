@@ -1914,7 +1914,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.indexingDone = m.file.Indexed()
 		m.dropStaleRefusal()
 
-		if err := m.file.IndexErr(); err != nil && !m.indexErrReported {
+		if err := m.file.IndexErr(); err != nil && !m.indexErrReported && m.inputCutOff() == "" {
 			m.indexErrReported = true
 			m.setStatus(statusError, "indexing failed: %v — rows may be missing", err)
 		}
@@ -2429,6 +2429,45 @@ func (m *Model) dispatchAction(action keymap.Action, count string) tea.Cmd {
 	return cmd
 }
 
+// inputCutOff says why piped input ended early, or is "" if it didn't (see
+// csvindex.InputError). It stays on screen as long as the file: what is
+// shown, summed and saved is only the part that came.
+func (m *Model) inputCutOff() string {
+	var cut *csvindex.InputError
+	if !errors.As(m.file.IndexErr(), &cut) {
+		return ""
+	}
+	return cut.Error()
+}
+
+// cutOffLabel is inputCutOff where there is no room for the reason, or
+// before a question about saving.
+const cutOffLabel = "input cut off"
+
+// shortCutOff is inputCutOff's footerSegment.shrink.
+func shortCutOff(w int) string {
+	if w < len(cutOffLabel) {
+		return ""
+	}
+	return cutOffLabel
+}
+
+func unsavedBefore(dirty bool, text string) string {
+	if dirty {
+		return "[+] " + text
+	}
+	return text
+}
+
+// cutOffBefore is reason, why a save asks first, with the input's being cut
+// off before it if it was.
+func (m *Model) cutOffBefore(reason string) string {
+	if m.inputCutOff() == "" {
+		return reason
+	}
+	return cutOffLabel + ", " + reason
+}
+
 // quitQuestion is the question "q" asks about edits unsaved edits, in the
 // longest wording that fits width: what the keys do matters more than the
 // count, so the count goes first (see questionFooter, whose keys get
@@ -2905,6 +2944,9 @@ func (m *Model) startSaveOrPrompt() (cmd tea.Cmd, started bool) {
 	if m.savePath == "" {
 		m.input = newInput()
 		m.input.Prompt = "save to: "
+		if m.inputCutOff() != "" {
+			m.input.Prompt = cutOffLabel + "; save to: "
+		}
 		m.mode = modeSavePrompt
 		return m.input.Focus(), true
 	}
@@ -3113,11 +3155,15 @@ func questionFooter(reason, shown, file, keys, short string, width, lines int) s
 }
 
 // reasonAndFile is "reason: shown" in room cells: shown loses its start
-// first, and the reason goes before the file name would.
+// first, and the reason goes before the file name would; of a reason with
+// cutOffBefore's, that part goes last.
 func reasonAndFile(reason, shown, file string, room int) string {
 	label := reason + ": "
 	name := layout.Width(file) + layout.Width("…")
 	if room-layout.Width(label) < min(layout.Width(shown), name) {
+		if strings.HasPrefix(reason, cutOffLabel+", ") {
+			return reasonAndFile(cutOffLabel, shown, file, room)
+		}
 		return layout.TruncateFront(shown, room)
 	}
 	return label + layout.TruncateFront(shown, room-layout.Width(label))
@@ -4967,7 +5013,7 @@ func (m *Model) View() tea.View {
 			reason, keys = questionReason(p), "y: overwrite"+breaksLink(p)+", other: cancel"
 			short = "y: overwrite" + breaksLinkShort(p) + ", other: cancel"
 		}
-		b.WriteString(questionFooter(reason, m.questionShown, m.questionFile, keys, short, m.width, m.footerLines()))
+		b.WriteString(questionFooter(m.cutOffBefore(reason), m.questionShown, m.questionFile, keys, short, m.width, m.footerLines()))
 	case m.mode == modeConfirmReopen:
 		b.WriteString(m.reopenQuestion())
 	case m.mode == modeConfirmQuit:
@@ -6065,6 +6111,9 @@ func (m *Model) footerSegments() []footerSegment {
 	if notice := m.skippedNotice(); notice != "" {
 		segs = append(segs, footerSegment{text: notice, prio: prioAlarm})
 	}
+	if notice := m.inputCutOff(); notice != "" {
+		segs = append(segs, footerSegment{text: footerText(notice, footerStatusWidth), prio: prioAlarm, shrink: shortCutOff})
+	}
 	// The rest of these are all the same shape — a bool flag paired with a
 	// fixed "still working" message, all at prioState — collapsed into one
 	// table rather than five near-identical "if flag { append(...) }"
@@ -6224,6 +6273,10 @@ func (m *Model) renderFooter(width int) string {
 		if m.anyDirty() && width >= len("[+] ") {
 			prefix = "[+] "
 		}
+		// A sum of only the part that came looks like the whole one.
+		if m.inputCutOff() != "" && width >= len(prefix+cutOffLabel)+2 {
+			prefix += cutOffLabel + "  "
+		}
 		if room := width - layout.Width(prefix) - 2; m.statusKind == statusError && m.statusMsg != "" && room > 0 {
 			errText = footerText(m.statusMsg, room)
 			prefix += errText + "  "
@@ -6258,6 +6311,14 @@ func (m *Model) renderFooter(width int) string {
 	// every width check for the rest of the line.
 	if notice := m.skippedNotice(); notice != "" {
 		line = strings.Replace(line, notice, footerErrorStyle.Render(notice), 1)
+	}
+
+	if m.inputCutOff() != "" {
+		// Where there isn't room for it and the position, it goes first.
+		if notice := unsavedBefore(m.anyDirty(), cutOffLabel); !strings.Contains(line, cutOffLabel) && len(notice) <= width {
+			line = firstFitting(width, notice+"  "+pinCore, notice)
+		}
+		line = strings.Replace(line, cutOffLabel, footerErrorStyle.Render(cutOffLabel), 1)
 	}
 
 	// m.statusMsg itself is restyled by kind (see setStatus) the same
@@ -6643,6 +6704,13 @@ func (m *Model) renderHelp() string {
 		return view
 	}
 	position := fmt.Sprintf("line %d-%d/%d | ", m.helpScroll+1, end, len(lines))
+	// Said here too: the help's own line about it scrolls away.
+	if notice := cutOffLabel + " | "; m.inputCutOff() != "" && m.width >= len(notice+"q: back") {
+		return view + "\n" + footerErrorStyle.Render(cutOffLabel) + hintStyle.Render(" | "+firstFitting(m.width-len(notice),
+			position+"j/k scroll | q: back",
+			"j/k scroll | q: back",
+			"q: back"))
+	}
 	return view + "\n" + hintStyle.Render(firstFitting(m.width,
 		position+"j/k/space/ctrl-b/g/G scroll | any other key: back",
 		position+"j/k scroll | q: back",
@@ -6681,6 +6749,9 @@ func (m *Model) helpLines() []string {
 	// this line is here. Left unstyled: TestHelp_Wraps... pins this line's raw "file:" prefix
 	// and plain width.
 	lines = append(lines, layout.Wrap("file: "+layout.Inert(m.filename), max(m.width, 1))...)
+	if notice := m.inputCutOff(); notice != "" {
+		lines = append(lines, wrapStyled(footerErrorStyle, notice, width)...)
+	}
 	// The footer shows the delimiter as a terse "d:," (footerDelimiterLabel)
 	// to save room; this is where it's spelled out for anyone wondering
 	// what that was.

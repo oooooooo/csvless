@@ -723,6 +723,7 @@ func runStdin(ctx context.Context, colorColumns, border, noHeader, headerSet, ca
 		_, copyErr = io.Copy(tmp, piped)
 	}()
 
+	opts.InputErr = func() error { return copyErr } // read once writerDone is closed
 	file, err := csvindex.OpenGrowingFile(ctx, src, writerDone, opts)
 	if err != nil {
 		return fmt.Errorf("open %s: %w", tmpPath, err)
