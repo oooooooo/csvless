@@ -3890,23 +3890,39 @@ func editedRowMatch(file *csvindex.File, edited *edits.Overlay, dr, headerRows i
 
 // editedRowMatchIn is rawRowMatchIn for a row with edits: its edited
 // values, columns [lo, hi], leftmost match forward or rightmost backward.
+// The other cells are matched where they are in the file, as
+// rawRowMatchIn does: one can be hundreds of MB.
 func editedRowMatchIn(file *csvindex.File, edited *edits.Overlay, dr, headerRows int, match func([]byte) bool, lo, hi int, forward bool) int {
-	fields, err := file.Row(dr + headerRows)
-	if !shown(err) {
+	found, width := -1, 0
+	// check matches one column and reports whether to go on to the next.
+	check := func(c int, value []byte) bool {
+		if c > hi {
+			return false
+		}
+		if v, ok := edited.Get(dr, c); ok {
+			value = []byte(v)
+		}
+		if c >= lo && match(value) {
+			found = c
+			return !forward
+		}
+		return true
+	}
+	ok := file.FieldsFunc(dr+headerRows, func(c int, value []byte) bool {
+		width = c + 1
+		return check(c, value)
+	})
+	if !ok {
 		return -1
 	}
-	fields = edited.Apply(dr, fields)
-	hi = min(hi, len(fields)-1)
-	for k := range max(hi-lo+1, 0) {
-		c := lo + k
-		if !forward {
-			c = hi - k
-		}
-		if match([]byte(fields[c])) {
-			return c
-		}
+	if forward && found >= 0 {
+		return found
 	}
-	return -1
+	// Past the row's end are the cells an edit added, with the empty ones
+	// between (see edits.Overlay.Apply).
+	for c := width; c < edited.Width(dr) && check(c, nil); c++ {
+	}
+	return found
 }
 
 // editedRowMatches is editedRowMatch for a filter, which only needs to
