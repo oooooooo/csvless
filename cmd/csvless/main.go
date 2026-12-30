@@ -168,7 +168,11 @@ func run(ctx context.Context) error {
 	headerSet := flagWasSet("header")
 	noHeader := headerSet && !*header
 
-	paths, err := selectPaths(flag.Args(), *sheet)
+	args, err := expandWildcards(flag.Args())
+	if err != nil {
+		return err
+	}
+	paths, err := selectPaths(args, *sheet)
 	if err != nil {
 		return err
 	}
