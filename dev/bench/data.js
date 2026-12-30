@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798616511550,
+  "lastUpdate": 1798623271132,
   "repoUrl": "https://github.com/oooooooo/csvless",
   "entries": {
     "csvless Go Benchmark": [
@@ -146424,6 +146424,3630 @@ window.BENCHMARK_DATA = {
             "value": 246177,
             "unit": "allocs/op",
             "extra": "93 times\n4 procs"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "60764+oooooooo@users.noreply.github.com",
+            "name": "oooooooo",
+            "username": "oooooooo"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "4ca605fd7478133402814ef13ead112ba0b2c8a5",
+          "message": "Merge pull request #83 from oooooooo/fix/refuse-sort-filter-past-int32\n\nfix: refuse to sort or filter more rows than can be numbered",
+          "timestamp": "2026-12-30T18:31:03+09:00",
+          "tree_id": "20c79b2b0068ad53454ea88627075c4b2c3a73fa",
+          "url": "https://github.com/oooooooo/csvless/commit/4ca605fd7478133402814ef13ead112ba0b2c8a5"
+        },
+        "date": 1798623270173,
+        "tool": "go",
+        "benches": [
+          {
+            "name": "BenchmarkTruncateWidth_ASCII (github.com/oooooooo/csvless/internal/layout)",
+            "value": 522.9,
+            "unit": "ns/op\t     168 B/op\t       5 allocs/op",
+            "extra": "2317320 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_ASCII (github.com/oooooooo/csvless/internal/layout) - ns/op",
+            "value": 522.9,
+            "unit": "ns/op",
+            "extra": "2317320 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_ASCII (github.com/oooooooo/csvless/internal/layout) - B/op",
+            "value": 168,
+            "unit": "B/op",
+            "extra": "2317320 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_ASCII (github.com/oooooooo/csvless/internal/layout) - allocs/op",
+            "value": 5,
+            "unit": "allocs/op",
+            "extra": "2317320 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_ASCII (github.com/oooooooo/csvless/internal/layout)",
+            "value": 516.1,
+            "unit": "ns/op\t     168 B/op\t       5 allocs/op",
+            "extra": "2317581 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_ASCII (github.com/oooooooo/csvless/internal/layout) - ns/op",
+            "value": 516.1,
+            "unit": "ns/op",
+            "extra": "2317581 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_ASCII (github.com/oooooooo/csvless/internal/layout) - B/op",
+            "value": 168,
+            "unit": "B/op",
+            "extra": "2317581 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_ASCII (github.com/oooooooo/csvless/internal/layout) - allocs/op",
+            "value": 5,
+            "unit": "allocs/op",
+            "extra": "2317581 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_ASCII (github.com/oooooooo/csvless/internal/layout)",
+            "value": 514.9,
+            "unit": "ns/op\t     168 B/op\t       5 allocs/op",
+            "extra": "2327322 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_ASCII (github.com/oooooooo/csvless/internal/layout) - ns/op",
+            "value": 514.9,
+            "unit": "ns/op",
+            "extra": "2327322 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_ASCII (github.com/oooooooo/csvless/internal/layout) - B/op",
+            "value": 168,
+            "unit": "B/op",
+            "extra": "2327322 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_ASCII (github.com/oooooooo/csvless/internal/layout) - allocs/op",
+            "value": 5,
+            "unit": "allocs/op",
+            "extra": "2327322 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_ASCII (github.com/oooooooo/csvless/internal/layout)",
+            "value": 515.4,
+            "unit": "ns/op\t     168 B/op\t       5 allocs/op",
+            "extra": "2332902 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_ASCII (github.com/oooooooo/csvless/internal/layout) - ns/op",
+            "value": 515.4,
+            "unit": "ns/op",
+            "extra": "2332902 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_ASCII (github.com/oooooooo/csvless/internal/layout) - B/op",
+            "value": 168,
+            "unit": "B/op",
+            "extra": "2332902 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_ASCII (github.com/oooooooo/csvless/internal/layout) - allocs/op",
+            "value": 5,
+            "unit": "allocs/op",
+            "extra": "2332902 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_ASCII (github.com/oooooooo/csvless/internal/layout)",
+            "value": 514.5,
+            "unit": "ns/op\t     168 B/op\t       5 allocs/op",
+            "extra": "2336690 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_ASCII (github.com/oooooooo/csvless/internal/layout) - ns/op",
+            "value": 514.5,
+            "unit": "ns/op",
+            "extra": "2336690 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_ASCII (github.com/oooooooo/csvless/internal/layout) - B/op",
+            "value": 168,
+            "unit": "B/op",
+            "extra": "2336690 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_ASCII (github.com/oooooooo/csvless/internal/layout) - allocs/op",
+            "value": 5,
+            "unit": "allocs/op",
+            "extra": "2336690 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_ASCII (github.com/oooooooo/csvless/internal/layout)",
+            "value": 515.2,
+            "unit": "ns/op\t     168 B/op\t       5 allocs/op",
+            "extra": "2312648 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_ASCII (github.com/oooooooo/csvless/internal/layout) - ns/op",
+            "value": 515.2,
+            "unit": "ns/op",
+            "extra": "2312648 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_ASCII (github.com/oooooooo/csvless/internal/layout) - B/op",
+            "value": 168,
+            "unit": "B/op",
+            "extra": "2312648 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_ASCII (github.com/oooooooo/csvless/internal/layout) - allocs/op",
+            "value": 5,
+            "unit": "allocs/op",
+            "extra": "2312648 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_CJK (github.com/oooooooo/csvless/internal/layout)",
+            "value": 687.4,
+            "unit": "ns/op\t     184 B/op\t       5 allocs/op",
+            "extra": "1721520 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_CJK (github.com/oooooooo/csvless/internal/layout) - ns/op",
+            "value": 687.4,
+            "unit": "ns/op",
+            "extra": "1721520 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_CJK (github.com/oooooooo/csvless/internal/layout) - B/op",
+            "value": 184,
+            "unit": "B/op",
+            "extra": "1721520 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_CJK (github.com/oooooooo/csvless/internal/layout) - allocs/op",
+            "value": 5,
+            "unit": "allocs/op",
+            "extra": "1721520 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_CJK (github.com/oooooooo/csvless/internal/layout)",
+            "value": 678.1,
+            "unit": "ns/op\t     184 B/op\t       5 allocs/op",
+            "extra": "1766397 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_CJK (github.com/oooooooo/csvless/internal/layout) - ns/op",
+            "value": 678.1,
+            "unit": "ns/op",
+            "extra": "1766397 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_CJK (github.com/oooooooo/csvless/internal/layout) - B/op",
+            "value": 184,
+            "unit": "B/op",
+            "extra": "1766397 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_CJK (github.com/oooooooo/csvless/internal/layout) - allocs/op",
+            "value": 5,
+            "unit": "allocs/op",
+            "extra": "1766397 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_CJK (github.com/oooooooo/csvless/internal/layout)",
+            "value": 678.7,
+            "unit": "ns/op\t     184 B/op\t       5 allocs/op",
+            "extra": "1768042 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_CJK (github.com/oooooooo/csvless/internal/layout) - ns/op",
+            "value": 678.7,
+            "unit": "ns/op",
+            "extra": "1768042 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_CJK (github.com/oooooooo/csvless/internal/layout) - B/op",
+            "value": 184,
+            "unit": "B/op",
+            "extra": "1768042 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_CJK (github.com/oooooooo/csvless/internal/layout) - allocs/op",
+            "value": 5,
+            "unit": "allocs/op",
+            "extra": "1768042 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_CJK (github.com/oooooooo/csvless/internal/layout)",
+            "value": 679.8,
+            "unit": "ns/op\t     184 B/op\t       5 allocs/op",
+            "extra": "1758742 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_CJK (github.com/oooooooo/csvless/internal/layout) - ns/op",
+            "value": 679.8,
+            "unit": "ns/op",
+            "extra": "1758742 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_CJK (github.com/oooooooo/csvless/internal/layout) - B/op",
+            "value": 184,
+            "unit": "B/op",
+            "extra": "1758742 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_CJK (github.com/oooooooo/csvless/internal/layout) - allocs/op",
+            "value": 5,
+            "unit": "allocs/op",
+            "extra": "1758742 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_CJK (github.com/oooooooo/csvless/internal/layout)",
+            "value": 680.5,
+            "unit": "ns/op\t     184 B/op\t       5 allocs/op",
+            "extra": "1759047 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_CJK (github.com/oooooooo/csvless/internal/layout) - ns/op",
+            "value": 680.5,
+            "unit": "ns/op",
+            "extra": "1759047 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_CJK (github.com/oooooooo/csvless/internal/layout) - B/op",
+            "value": 184,
+            "unit": "B/op",
+            "extra": "1759047 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_CJK (github.com/oooooooo/csvless/internal/layout) - allocs/op",
+            "value": 5,
+            "unit": "allocs/op",
+            "extra": "1759047 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_CJK (github.com/oooooooo/csvless/internal/layout)",
+            "value": 679.2,
+            "unit": "ns/op\t     184 B/op\t       5 allocs/op",
+            "extra": "1761943 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_CJK (github.com/oooooooo/csvless/internal/layout) - ns/op",
+            "value": 679.2,
+            "unit": "ns/op",
+            "extra": "1761943 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_CJK (github.com/oooooooo/csvless/internal/layout) - B/op",
+            "value": 184,
+            "unit": "B/op",
+            "extra": "1761943 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_CJK (github.com/oooooooo/csvless/internal/layout) - allocs/op",
+            "value": 5,
+            "unit": "allocs/op",
+            "extra": "1761943 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_HugeCell (github.com/oooooooo/csvless/internal/layout)",
+            "value": 519.2,
+            "unit": "ns/op\t     168 B/op\t       5 allocs/op",
+            "extra": "2289553 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_HugeCell (github.com/oooooooo/csvless/internal/layout) - ns/op",
+            "value": 519.2,
+            "unit": "ns/op",
+            "extra": "2289553 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_HugeCell (github.com/oooooooo/csvless/internal/layout) - B/op",
+            "value": 168,
+            "unit": "B/op",
+            "extra": "2289553 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_HugeCell (github.com/oooooooo/csvless/internal/layout) - allocs/op",
+            "value": 5,
+            "unit": "allocs/op",
+            "extra": "2289553 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_HugeCell (github.com/oooooooo/csvless/internal/layout)",
+            "value": 518.8,
+            "unit": "ns/op\t     168 B/op\t       5 allocs/op",
+            "extra": "2296687 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_HugeCell (github.com/oooooooo/csvless/internal/layout) - ns/op",
+            "value": 518.8,
+            "unit": "ns/op",
+            "extra": "2296687 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_HugeCell (github.com/oooooooo/csvless/internal/layout) - B/op",
+            "value": 168,
+            "unit": "B/op",
+            "extra": "2296687 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_HugeCell (github.com/oooooooo/csvless/internal/layout) - allocs/op",
+            "value": 5,
+            "unit": "allocs/op",
+            "extra": "2296687 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_HugeCell (github.com/oooooooo/csvless/internal/layout)",
+            "value": 518.8,
+            "unit": "ns/op\t     168 B/op\t       5 allocs/op",
+            "extra": "2300857 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_HugeCell (github.com/oooooooo/csvless/internal/layout) - ns/op",
+            "value": 518.8,
+            "unit": "ns/op",
+            "extra": "2300857 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_HugeCell (github.com/oooooooo/csvless/internal/layout) - B/op",
+            "value": 168,
+            "unit": "B/op",
+            "extra": "2300857 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_HugeCell (github.com/oooooooo/csvless/internal/layout) - allocs/op",
+            "value": 5,
+            "unit": "allocs/op",
+            "extra": "2300857 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_HugeCell (github.com/oooooooo/csvless/internal/layout)",
+            "value": 516,
+            "unit": "ns/op\t     168 B/op\t       5 allocs/op",
+            "extra": "2327646 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_HugeCell (github.com/oooooooo/csvless/internal/layout) - ns/op",
+            "value": 516,
+            "unit": "ns/op",
+            "extra": "2327646 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_HugeCell (github.com/oooooooo/csvless/internal/layout) - B/op",
+            "value": 168,
+            "unit": "B/op",
+            "extra": "2327646 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_HugeCell (github.com/oooooooo/csvless/internal/layout) - allocs/op",
+            "value": 5,
+            "unit": "allocs/op",
+            "extra": "2327646 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_HugeCell (github.com/oooooooo/csvless/internal/layout)",
+            "value": 516.9,
+            "unit": "ns/op\t     168 B/op\t       5 allocs/op",
+            "extra": "2323622 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_HugeCell (github.com/oooooooo/csvless/internal/layout) - ns/op",
+            "value": 516.9,
+            "unit": "ns/op",
+            "extra": "2323622 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_HugeCell (github.com/oooooooo/csvless/internal/layout) - B/op",
+            "value": 168,
+            "unit": "B/op",
+            "extra": "2323622 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_HugeCell (github.com/oooooooo/csvless/internal/layout) - allocs/op",
+            "value": 5,
+            "unit": "allocs/op",
+            "extra": "2323622 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_HugeCell (github.com/oooooooo/csvless/internal/layout)",
+            "value": 535.4,
+            "unit": "ns/op\t     168 B/op\t       5 allocs/op",
+            "extra": "2221690 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_HugeCell (github.com/oooooooo/csvless/internal/layout) - ns/op",
+            "value": 535.4,
+            "unit": "ns/op",
+            "extra": "2221690 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_HugeCell (github.com/oooooooo/csvless/internal/layout) - B/op",
+            "value": 168,
+            "unit": "B/op",
+            "extra": "2221690 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkTruncateWidth_HugeCell (github.com/oooooooo/csvless/internal/layout) - allocs/op",
+            "value": 5,
+            "unit": "allocs/op",
+            "extra": "2221690 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkWidthCapped_HugeCell (github.com/oooooooo/csvless/internal/layout)",
+            "value": 157.5,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "7737649 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkWidthCapped_HugeCell (github.com/oooooooo/csvless/internal/layout) - ns/op",
+            "value": 157.5,
+            "unit": "ns/op",
+            "extra": "7737649 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkWidthCapped_HugeCell (github.com/oooooooo/csvless/internal/layout) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "7737649 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkWidthCapped_HugeCell (github.com/oooooooo/csvless/internal/layout) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "7737649 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkWidthCapped_HugeCell (github.com/oooooooo/csvless/internal/layout)",
+            "value": 156.1,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "7714494 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkWidthCapped_HugeCell (github.com/oooooooo/csvless/internal/layout) - ns/op",
+            "value": 156.1,
+            "unit": "ns/op",
+            "extra": "7714494 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkWidthCapped_HugeCell (github.com/oooooooo/csvless/internal/layout) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "7714494 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkWidthCapped_HugeCell (github.com/oooooooo/csvless/internal/layout) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "7714494 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkWidthCapped_HugeCell (github.com/oooooooo/csvless/internal/layout)",
+            "value": 159.3,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "7398235 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkWidthCapped_HugeCell (github.com/oooooooo/csvless/internal/layout) - ns/op",
+            "value": 159.3,
+            "unit": "ns/op",
+            "extra": "7398235 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkWidthCapped_HugeCell (github.com/oooooooo/csvless/internal/layout) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "7398235 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkWidthCapped_HugeCell (github.com/oooooooo/csvless/internal/layout) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "7398235 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkWidthCapped_HugeCell (github.com/oooooooo/csvless/internal/layout)",
+            "value": 155.2,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "7562468 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkWidthCapped_HugeCell (github.com/oooooooo/csvless/internal/layout) - ns/op",
+            "value": 155.2,
+            "unit": "ns/op",
+            "extra": "7562468 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkWidthCapped_HugeCell (github.com/oooooooo/csvless/internal/layout) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "7562468 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkWidthCapped_HugeCell (github.com/oooooooo/csvless/internal/layout) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "7562468 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkWidthCapped_HugeCell (github.com/oooooooo/csvless/internal/layout)",
+            "value": 154.2,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "7631210 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkWidthCapped_HugeCell (github.com/oooooooo/csvless/internal/layout) - ns/op",
+            "value": 154.2,
+            "unit": "ns/op",
+            "extra": "7631210 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkWidthCapped_HugeCell (github.com/oooooooo/csvless/internal/layout) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "7631210 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkWidthCapped_HugeCell (github.com/oooooooo/csvless/internal/layout) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "7631210 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkWidthCapped_HugeCell (github.com/oooooooo/csvless/internal/layout)",
+            "value": 152.2,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "7829822 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkWidthCapped_HugeCell (github.com/oooooooo/csvless/internal/layout) - ns/op",
+            "value": 152.2,
+            "unit": "ns/op",
+            "extra": "7829822 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkWidthCapped_HugeCell (github.com/oooooooo/csvless/internal/layout) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "7829822 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkWidthCapped_HugeCell (github.com/oooooooo/csvless/internal/layout) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "7829822 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_NoMatch (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 6475,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "183750 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_NoMatch (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 6475,
+            "unit": "ns/op",
+            "extra": "183750 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_NoMatch (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "183750 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_NoMatch (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "183750 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_NoMatch (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 6484,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "183757 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_NoMatch (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 6484,
+            "unit": "ns/op",
+            "extra": "183757 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_NoMatch (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "183757 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_NoMatch (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "183757 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_NoMatch (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 6489,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "182840 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_NoMatch (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 6489,
+            "unit": "ns/op",
+            "extra": "182840 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_NoMatch (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "182840 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_NoMatch (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "182840 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_NoMatch (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 6508,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "185616 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_NoMatch (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 6508,
+            "unit": "ns/op",
+            "extra": "185616 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_NoMatch (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "185616 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_NoMatch (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "185616 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_NoMatch (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 6556,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "183626 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_NoMatch (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 6556,
+            "unit": "ns/op",
+            "extra": "183626 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_NoMatch (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "183626 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_NoMatch (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "183626 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_NoMatch (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 6476,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "184869 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_NoMatch (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 6476,
+            "unit": "ns/op",
+            "extra": "184869 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_NoMatch (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "184869 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_NoMatch (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "184869 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_Match (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 6492,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "182824 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_Match (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 6492,
+            "unit": "ns/op",
+            "extra": "182824 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_Match (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "182824 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_Match (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "182824 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_Match (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 6501,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "183624 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_Match (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 6501,
+            "unit": "ns/op",
+            "extra": "183624 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_Match (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "183624 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_Match (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "183624 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_Match (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 6538,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "183559 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_Match (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 6538,
+            "unit": "ns/op",
+            "extra": "183559 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_Match (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "183559 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_Match (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "183559 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_Match (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 6541,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "184552 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_Match (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 6541,
+            "unit": "ns/op",
+            "extra": "184552 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_Match (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "184552 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_Match (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "184552 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_Match (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 6492,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "184362 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_Match (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 6492,
+            "unit": "ns/op",
+            "extra": "184362 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_Match (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "184362 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_Match (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "184362 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_Match (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 6528,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "183331 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_Match (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 6528,
+            "unit": "ns/op",
+            "extra": "183331 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_Match (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "183331 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_Match (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "183331 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_HugeCell (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 533984,
+            "unit": "ns/op\t 2079780 B/op\t      23 allocs/op",
+            "extra": "3258 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_HugeCell (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 533984,
+            "unit": "ns/op",
+            "extra": "3258 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_HugeCell (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 2079780,
+            "unit": "B/op",
+            "extra": "3258 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_HugeCell (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 23,
+            "unit": "allocs/op",
+            "extra": "3258 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_HugeCell (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 696391,
+            "unit": "ns/op\t 2079769 B/op\t      23 allocs/op",
+            "extra": "1645 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_HugeCell (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 696391,
+            "unit": "ns/op",
+            "extra": "1645 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_HugeCell (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 2079769,
+            "unit": "B/op",
+            "extra": "1645 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_HugeCell (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 23,
+            "unit": "allocs/op",
+            "extra": "1645 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_HugeCell (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 674457,
+            "unit": "ns/op\t 2079765 B/op\t      23 allocs/op",
+            "extra": "1663 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_HugeCell (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 674457,
+            "unit": "ns/op",
+            "extra": "1663 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_HugeCell (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 2079765,
+            "unit": "B/op",
+            "extra": "1663 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_HugeCell (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 23,
+            "unit": "allocs/op",
+            "extra": "1663 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_HugeCell (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 590606,
+            "unit": "ns/op\t 2079780 B/op\t      23 allocs/op",
+            "extra": "2334 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_HugeCell (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 590606,
+            "unit": "ns/op",
+            "extra": "2334 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_HugeCell (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 2079780,
+            "unit": "B/op",
+            "extra": "2334 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_HugeCell (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 23,
+            "unit": "allocs/op",
+            "extra": "2334 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_HugeCell (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 582453,
+            "unit": "ns/op\t 2079781 B/op\t      23 allocs/op",
+            "extra": "2050 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_HugeCell (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 582453,
+            "unit": "ns/op",
+            "extra": "2050 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_HugeCell (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 2079781,
+            "unit": "B/op",
+            "extra": "2050 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_HugeCell (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 23,
+            "unit": "allocs/op",
+            "extra": "2050 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_HugeCell (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 639221,
+            "unit": "ns/op\t 2079775 B/op\t      23 allocs/op",
+            "extra": "2080 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_HugeCell (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 639221,
+            "unit": "ns/op",
+            "extra": "2080 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_HugeCell (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 2079775,
+            "unit": "B/op",
+            "extra": "2080 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_HugeCell (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 23,
+            "unit": "allocs/op",
+            "extra": "2080 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldAt_WideRow (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 507.2,
+            "unit": "ns/op\t       4 B/op\t       1 allocs/op",
+            "extra": "2363850 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldAt_WideRow (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 507.2,
+            "unit": "ns/op",
+            "extra": "2363850 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldAt_WideRow (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 4,
+            "unit": "B/op",
+            "extra": "2363850 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldAt_WideRow (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "2363850 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldAt_WideRow (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 507.7,
+            "unit": "ns/op\t       4 B/op\t       1 allocs/op",
+            "extra": "2362788 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldAt_WideRow (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 507.7,
+            "unit": "ns/op",
+            "extra": "2362788 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldAt_WideRow (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 4,
+            "unit": "B/op",
+            "extra": "2362788 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldAt_WideRow (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "2362788 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldAt_WideRow (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 508.4,
+            "unit": "ns/op\t       4 B/op\t       1 allocs/op",
+            "extra": "2360821 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldAt_WideRow (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 508.4,
+            "unit": "ns/op",
+            "extra": "2360821 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldAt_WideRow (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 4,
+            "unit": "B/op",
+            "extra": "2360821 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldAt_WideRow (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "2360821 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldAt_WideRow (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 512.7,
+            "unit": "ns/op\t       4 B/op\t       1 allocs/op",
+            "extra": "2322709 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldAt_WideRow (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 512.7,
+            "unit": "ns/op",
+            "extra": "2322709 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldAt_WideRow (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 4,
+            "unit": "B/op",
+            "extra": "2322709 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldAt_WideRow (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "2322709 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldAt_WideRow (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 509.5,
+            "unit": "ns/op\t       4 B/op\t       1 allocs/op",
+            "extra": "2350936 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldAt_WideRow (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 509.5,
+            "unit": "ns/op",
+            "extra": "2350936 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldAt_WideRow (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 4,
+            "unit": "B/op",
+            "extra": "2350936 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldAt_WideRow (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "2350936 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldAt_WideRow (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 509.1,
+            "unit": "ns/op\t       4 B/op\t       1 allocs/op",
+            "extra": "2352660 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldAt_WideRow (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 509.1,
+            "unit": "ns/op",
+            "extra": "2352660 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldAt_WideRow (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 4,
+            "unit": "B/op",
+            "extra": "2352660 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldAt_WideRow (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "2352660 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyRows (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 4191623,
+            "unit": "ns/op\t 2400256 B/op\t       1 allocs/op",
+            "extra": "284 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyRows (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 4191623,
+            "unit": "ns/op",
+            "extra": "284 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyRows (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 2400256,
+            "unit": "B/op",
+            "extra": "284 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyRows (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "284 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyRows (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 4220283,
+            "unit": "ns/op\t 2400257 B/op\t       1 allocs/op",
+            "extra": "283 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyRows (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 4220283,
+            "unit": "ns/op",
+            "extra": "283 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyRows (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 2400257,
+            "unit": "B/op",
+            "extra": "283 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyRows (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "283 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyRows (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 4241165,
+            "unit": "ns/op\t 2400256 B/op\t       1 allocs/op",
+            "extra": "279 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyRows (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 4241165,
+            "unit": "ns/op",
+            "extra": "279 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyRows (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 2400256,
+            "unit": "B/op",
+            "extra": "279 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyRows (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "279 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyRows (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 4223974,
+            "unit": "ns/op\t 2400256 B/op\t       1 allocs/op",
+            "extra": "279 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyRows (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 4223974,
+            "unit": "ns/op",
+            "extra": "279 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyRows (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 2400256,
+            "unit": "B/op",
+            "extra": "279 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyRows (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "279 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyRows (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 4178353,
+            "unit": "ns/op\t 2400258 B/op\t       1 allocs/op",
+            "extra": "284 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyRows (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 4178353,
+            "unit": "ns/op",
+            "extra": "284 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyRows (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 2400258,
+            "unit": "B/op",
+            "extra": "284 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyRows (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "284 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyRows (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 4153480,
+            "unit": "ns/op\t 2400256 B/op\t       1 allocs/op",
+            "extra": "288 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyRows (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 4153480,
+            "unit": "ns/op",
+            "extra": "288 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyRows (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 2400256,
+            "unit": "B/op",
+            "extra": "288 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyRows (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "288 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_SmallRows (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 471.2,
+            "unit": "ns/op\t     342 B/op\t      12 allocs/op",
+            "extra": "2534128 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_SmallRows (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 471.2,
+            "unit": "ns/op",
+            "extra": "2534128 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_SmallRows (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 342,
+            "unit": "B/op",
+            "extra": "2534128 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_SmallRows (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 12,
+            "unit": "allocs/op",
+            "extra": "2534128 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_SmallRows (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 474.3,
+            "unit": "ns/op\t     342 B/op\t      12 allocs/op",
+            "extra": "2537170 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_SmallRows (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 474.3,
+            "unit": "ns/op",
+            "extra": "2537170 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_SmallRows (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 342,
+            "unit": "B/op",
+            "extra": "2537170 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_SmallRows (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 12,
+            "unit": "allocs/op",
+            "extra": "2537170 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_SmallRows (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 470.3,
+            "unit": "ns/op\t     342 B/op\t      12 allocs/op",
+            "extra": "2552533 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_SmallRows (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 470.3,
+            "unit": "ns/op",
+            "extra": "2552533 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_SmallRows (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 342,
+            "unit": "B/op",
+            "extra": "2552533 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_SmallRows (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 12,
+            "unit": "allocs/op",
+            "extra": "2552533 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_SmallRows (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 469.8,
+            "unit": "ns/op\t     342 B/op\t      12 allocs/op",
+            "extra": "2551383 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_SmallRows (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 469.8,
+            "unit": "ns/op",
+            "extra": "2551383 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_SmallRows (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 342,
+            "unit": "B/op",
+            "extra": "2551383 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_SmallRows (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 12,
+            "unit": "allocs/op",
+            "extra": "2551383 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_SmallRows (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 470.6,
+            "unit": "ns/op\t     342 B/op\t      12 allocs/op",
+            "extra": "2529484 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_SmallRows (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 470.6,
+            "unit": "ns/op",
+            "extra": "2529484 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_SmallRows (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 342,
+            "unit": "B/op",
+            "extra": "2529484 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_SmallRows (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 12,
+            "unit": "allocs/op",
+            "extra": "2529484 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_SmallRows (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 471.7,
+            "unit": "ns/op\t     342 B/op\t      12 allocs/op",
+            "extra": "2554357 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_SmallRows (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 471.7,
+            "unit": "ns/op",
+            "extra": "2554357 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_SmallRows (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 342,
+            "unit": "B/op",
+            "extra": "2554357 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_SmallRows (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 12,
+            "unit": "allocs/op",
+            "extra": "2554357 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkField_WideRow (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 472.9,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "2536561 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkField_WideRow (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 472.9,
+            "unit": "ns/op",
+            "extra": "2536561 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkField_WideRow (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "2536561 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkField_WideRow (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "2536561 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkField_WideRow (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 473,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "2536506 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkField_WideRow (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 473,
+            "unit": "ns/op",
+            "extra": "2536506 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkField_WideRow (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "2536506 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkField_WideRow (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "2536506 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkField_WideRow (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 473.1,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "2531838 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkField_WideRow (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 473.1,
+            "unit": "ns/op",
+            "extra": "2531838 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkField_WideRow (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "2531838 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkField_WideRow (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "2531838 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkField_WideRow (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 472.9,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "2539897 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkField_WideRow (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 472.9,
+            "unit": "ns/op",
+            "extra": "2539897 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkField_WideRow (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "2539897 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkField_WideRow (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "2539897 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkField_WideRow (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 473.1,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "2534214 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkField_WideRow (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 473.1,
+            "unit": "ns/op",
+            "extra": "2534214 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkField_WideRow (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "2534214 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkField_WideRow (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "2534214 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkField_WideRow (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 473.3,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "2538330 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkField_WideRow (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 473.3,
+            "unit": "ns/op",
+            "extra": "2538330 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkField_WideRow (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "2538330 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkField_WideRow (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "2538330 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldBytes_WideRow (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 477.7,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "2534311 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldBytes_WideRow (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 477.7,
+            "unit": "ns/op",
+            "extra": "2534311 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldBytes_WideRow (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "2534311 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldBytes_WideRow (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "2534311 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldBytes_WideRow (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 470.9,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "2546563 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldBytes_WideRow (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 470.9,
+            "unit": "ns/op",
+            "extra": "2546563 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldBytes_WideRow (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "2546563 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldBytes_WideRow (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "2546563 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldBytes_WideRow (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 470.8,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "2548760 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldBytes_WideRow (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 470.8,
+            "unit": "ns/op",
+            "extra": "2548760 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldBytes_WideRow (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "2548760 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldBytes_WideRow (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "2548760 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldBytes_WideRow (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 471.7,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "2542719 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldBytes_WideRow (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 471.7,
+            "unit": "ns/op",
+            "extra": "2542719 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldBytes_WideRow (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "2542719 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldBytes_WideRow (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "2542719 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldBytes_WideRow (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 481.2,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "2438485 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldBytes_WideRow (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 481.2,
+            "unit": "ns/op",
+            "extra": "2438485 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldBytes_WideRow (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "2438485 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldBytes_WideRow (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "2438485 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldBytes_WideRow (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 471.5,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "2548807 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldBytes_WideRow (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 471.5,
+            "unit": "ns/op",
+            "extra": "2548807 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldBytes_WideRow (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "2548807 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldBytes_WideRow (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "2548807 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_WideRowScan (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 2515,
+            "unit": "ns/op\t    5321 B/op\t      24 allocs/op",
+            "extra": "445362 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 2515,
+            "unit": "ns/op",
+            "extra": "445362 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 5321,
+            "unit": "B/op",
+            "extra": "445362 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 24,
+            "unit": "allocs/op",
+            "extra": "445362 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_WideRowScan (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 2500,
+            "unit": "ns/op\t    5321 B/op\t      24 allocs/op",
+            "extra": "476187 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 2500,
+            "unit": "ns/op",
+            "extra": "476187 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 5321,
+            "unit": "B/op",
+            "extra": "476187 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 24,
+            "unit": "allocs/op",
+            "extra": "476187 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_WideRowScan (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 2522,
+            "unit": "ns/op\t    5321 B/op\t      24 allocs/op",
+            "extra": "506563 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 2522,
+            "unit": "ns/op",
+            "extra": "506563 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 5321,
+            "unit": "B/op",
+            "extra": "506563 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 24,
+            "unit": "allocs/op",
+            "extra": "506563 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_WideRowScan (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 2498,
+            "unit": "ns/op\t    5321 B/op\t      24 allocs/op",
+            "extra": "495718 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 2498,
+            "unit": "ns/op",
+            "extra": "495718 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 5321,
+            "unit": "B/op",
+            "extra": "495718 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 24,
+            "unit": "allocs/op",
+            "extra": "495718 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_WideRowScan (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 2522,
+            "unit": "ns/op\t    5321 B/op\t      24 allocs/op",
+            "extra": "492127 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 2522,
+            "unit": "ns/op",
+            "extra": "492127 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 5321,
+            "unit": "B/op",
+            "extra": "492127 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 24,
+            "unit": "allocs/op",
+            "extra": "492127 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_WideRowScan (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 2533,
+            "unit": "ns/op\t    5321 B/op\t      24 allocs/op",
+            "extra": "477730 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 2533,
+            "unit": "ns/op",
+            "extra": "477730 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 5321,
+            "unit": "B/op",
+            "extra": "477730 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRow_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 24,
+            "unit": "allocs/op",
+            "extra": "477730 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldsFunc_WideRowScan (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 544.3,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "2204203 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldsFunc_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 544.3,
+            "unit": "ns/op",
+            "extra": "2204203 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldsFunc_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "2204203 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldsFunc_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "2204203 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldsFunc_WideRowScan (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 544,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "2204882 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldsFunc_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 544,
+            "unit": "ns/op",
+            "extra": "2204882 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldsFunc_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "2204882 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldsFunc_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "2204882 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldsFunc_WideRowScan (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 543.8,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "2202895 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldsFunc_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 543.8,
+            "unit": "ns/op",
+            "extra": "2202895 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldsFunc_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "2202895 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldsFunc_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "2202895 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldsFunc_WideRowScan (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 543.2,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "2205753 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldsFunc_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 543.2,
+            "unit": "ns/op",
+            "extra": "2205753 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldsFunc_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "2205753 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldsFunc_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "2205753 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldsFunc_WideRowScan (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 544,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "2209113 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldsFunc_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 544,
+            "unit": "ns/op",
+            "extra": "2209113 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldsFunc_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "2209113 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldsFunc_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "2209113 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldsFunc_WideRowScan (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 542.4,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "2213616 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldsFunc_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 542.4,
+            "unit": "ns/op",
+            "extra": "2213616 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldsFunc_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "2213616 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldsFunc_WideRowScan (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "2213616 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyShortRows (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 2802410,
+            "unit": "ns/op\t 1605632 B/op\t       1 allocs/op",
+            "extra": "423 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyShortRows (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 2802410,
+            "unit": "ns/op",
+            "extra": "423 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyShortRows (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 1605632,
+            "unit": "B/op",
+            "extra": "423 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyShortRows (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "423 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyShortRows (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 2786356,
+            "unit": "ns/op\t 1605633 B/op\t       1 allocs/op",
+            "extra": "426 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyShortRows (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 2786356,
+            "unit": "ns/op",
+            "extra": "426 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyShortRows (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 1605633,
+            "unit": "B/op",
+            "extra": "426 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyShortRows (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "426 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyShortRows (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 2778374,
+            "unit": "ns/op\t 1605632 B/op\t       1 allocs/op",
+            "extra": "427 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyShortRows (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 2778374,
+            "unit": "ns/op",
+            "extra": "427 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyShortRows (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 1605632,
+            "unit": "B/op",
+            "extra": "427 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyShortRows (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "427 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyShortRows (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 2771202,
+            "unit": "ns/op\t 1605632 B/op\t       1 allocs/op",
+            "extra": "429 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyShortRows (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 2771202,
+            "unit": "ns/op",
+            "extra": "429 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyShortRows (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 1605632,
+            "unit": "B/op",
+            "extra": "429 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyShortRows (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "429 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyShortRows (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 2774773,
+            "unit": "ns/op\t 1605632 B/op\t       1 allocs/op",
+            "extra": "428 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyShortRows (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 2774773,
+            "unit": "ns/op",
+            "extra": "428 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyShortRows (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 1605632,
+            "unit": "B/op",
+            "extra": "428 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyShortRows (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "428 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyShortRows (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 2817349,
+            "unit": "ns/op\t 1605632 B/op\t       1 allocs/op",
+            "extra": "427 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyShortRows (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 2817349,
+            "unit": "ns/op",
+            "extra": "427 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyShortRows (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 1605632,
+            "unit": "B/op",
+            "extra": "427 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkScan_ManyShortRows (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "427 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_ShortRow (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 35.53,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "30387334 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_ShortRow (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 35.53,
+            "unit": "ns/op",
+            "extra": "30387334 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_ShortRow (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "30387334 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_ShortRow (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "30387334 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_ShortRow (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 35.11,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "33732759 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_ShortRow (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 35.11,
+            "unit": "ns/op",
+            "extra": "33732759 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_ShortRow (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "33732759 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_ShortRow (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "33732759 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_ShortRow (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 35.2,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "34144714 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_ShortRow (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 35.2,
+            "unit": "ns/op",
+            "extra": "34144714 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_ShortRow (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "34144714 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_ShortRow (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "34144714 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_ShortRow (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 35.53,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "33176620 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_ShortRow (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 35.53,
+            "unit": "ns/op",
+            "extra": "33176620 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_ShortRow (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "33176620 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_ShortRow (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "33176620 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_ShortRow (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 35.24,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "33996662 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_ShortRow (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 35.24,
+            "unit": "ns/op",
+            "extra": "33996662 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_ShortRow (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "33996662 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_ShortRow (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "33996662 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_ShortRow (github.com/oooooooo/csvless/internal/csvindex)",
+            "value": 35.06,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "34161996 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_ShortRow (github.com/oooooooo/csvless/internal/csvindex) - ns/op",
+            "value": 35.06,
+            "unit": "ns/op",
+            "extra": "34161996 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_ShortRow (github.com/oooooooo/csvless/internal/csvindex) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "34161996 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRawContains_ShortRow (github.com/oooooooo/csvless/internal/csvindex) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "34161996 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Cold (github.com/oooooooo/csvless/internal/tui)",
+            "value": 34690,
+            "unit": "ns/op\t   19522 B/op\t     240 allocs/op",
+            "extra": "33586 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Cold (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 34690,
+            "unit": "ns/op",
+            "extra": "33586 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Cold (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 19522,
+            "unit": "B/op",
+            "extra": "33586 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Cold (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 240,
+            "unit": "allocs/op",
+            "extra": "33586 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Cold (github.com/oooooooo/csvless/internal/tui)",
+            "value": 35197,
+            "unit": "ns/op\t   19522 B/op\t     240 allocs/op",
+            "extra": "34864 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Cold (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 35197,
+            "unit": "ns/op",
+            "extra": "34864 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Cold (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 19522,
+            "unit": "B/op",
+            "extra": "34864 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Cold (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 240,
+            "unit": "allocs/op",
+            "extra": "34864 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Cold (github.com/oooooooo/csvless/internal/tui)",
+            "value": 34859,
+            "unit": "ns/op\t   19521 B/op\t     240 allocs/op",
+            "extra": "32816 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Cold (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 34859,
+            "unit": "ns/op",
+            "extra": "32816 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Cold (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 19521,
+            "unit": "B/op",
+            "extra": "32816 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Cold (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 240,
+            "unit": "allocs/op",
+            "extra": "32816 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Cold (github.com/oooooooo/csvless/internal/tui)",
+            "value": 34571,
+            "unit": "ns/op\t   19522 B/op\t     240 allocs/op",
+            "extra": "34000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Cold (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 34571,
+            "unit": "ns/op",
+            "extra": "34000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Cold (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 19522,
+            "unit": "B/op",
+            "extra": "34000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Cold (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 240,
+            "unit": "allocs/op",
+            "extra": "34000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Cold (github.com/oooooooo/csvless/internal/tui)",
+            "value": 34295,
+            "unit": "ns/op\t   19521 B/op\t     240 allocs/op",
+            "extra": "34815 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Cold (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 34295,
+            "unit": "ns/op",
+            "extra": "34815 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Cold (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 19521,
+            "unit": "B/op",
+            "extra": "34815 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Cold (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 240,
+            "unit": "allocs/op",
+            "extra": "34815 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Cold (github.com/oooooooo/csvless/internal/tui)",
+            "value": 34421,
+            "unit": "ns/op\t   19522 B/op\t     240 allocs/op",
+            "extra": "34491 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Cold (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 34421,
+            "unit": "ns/op",
+            "extra": "34491 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Cold (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 19522,
+            "unit": "B/op",
+            "extra": "34491 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Cold (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 240,
+            "unit": "allocs/op",
+            "extra": "34491 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Warm (github.com/oooooooo/csvless/internal/tui)",
+            "value": 17784,
+            "unit": "ns/op\t   10168 B/op\t      62 allocs/op",
+            "extra": "67216 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Warm (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 17784,
+            "unit": "ns/op",
+            "extra": "67216 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Warm (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 10168,
+            "unit": "B/op",
+            "extra": "67216 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Warm (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 62,
+            "unit": "allocs/op",
+            "extra": "67216 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Warm (github.com/oooooooo/csvless/internal/tui)",
+            "value": 17863,
+            "unit": "ns/op\t   10168 B/op\t      62 allocs/op",
+            "extra": "64720 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Warm (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 17863,
+            "unit": "ns/op",
+            "extra": "64720 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Warm (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 10168,
+            "unit": "B/op",
+            "extra": "64720 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Warm (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 62,
+            "unit": "allocs/op",
+            "extra": "64720 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Warm (github.com/oooooooo/csvless/internal/tui)",
+            "value": 17834,
+            "unit": "ns/op\t   10168 B/op\t      62 allocs/op",
+            "extra": "65341 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Warm (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 17834,
+            "unit": "ns/op",
+            "extra": "65341 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Warm (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 10168,
+            "unit": "B/op",
+            "extra": "65341 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Warm (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 62,
+            "unit": "allocs/op",
+            "extra": "65341 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Warm (github.com/oooooooo/csvless/internal/tui)",
+            "value": 17791,
+            "unit": "ns/op\t   10168 B/op\t      62 allocs/op",
+            "extra": "66048 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Warm (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 17791,
+            "unit": "ns/op",
+            "extra": "66048 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Warm (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 10168,
+            "unit": "B/op",
+            "extra": "66048 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Warm (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 62,
+            "unit": "allocs/op",
+            "extra": "66048 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Warm (github.com/oooooooo/csvless/internal/tui)",
+            "value": 17799,
+            "unit": "ns/op\t   10168 B/op\t      62 allocs/op",
+            "extra": "67752 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Warm (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 17799,
+            "unit": "ns/op",
+            "extra": "67752 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Warm (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 10168,
+            "unit": "B/op",
+            "extra": "67752 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Warm (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 62,
+            "unit": "allocs/op",
+            "extra": "67752 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Warm (github.com/oooooooo/csvless/internal/tui)",
+            "value": 17873,
+            "unit": "ns/op\t   10168 B/op\t      62 allocs/op",
+            "extra": "65097 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Warm (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 17873,
+            "unit": "ns/op",
+            "extra": "65097 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Warm (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 10168,
+            "unit": "B/op",
+            "extra": "65097 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_SampleCSV_Warm (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 62,
+            "unit": "allocs/op",
+            "extra": "65097 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_HugeCells_Warm (github.com/oooooooo/csvless/internal/tui)",
+            "value": 10740,
+            "unit": "ns/op\t    3560 B/op\t      56 allocs/op",
+            "extra": "111926 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_HugeCells_Warm (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 10740,
+            "unit": "ns/op",
+            "extra": "111926 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_HugeCells_Warm (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 3560,
+            "unit": "B/op",
+            "extra": "111926 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_HugeCells_Warm (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 56,
+            "unit": "allocs/op",
+            "extra": "111926 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_HugeCells_Warm (github.com/oooooooo/csvless/internal/tui)",
+            "value": 10839,
+            "unit": "ns/op\t    3560 B/op\t      56 allocs/op",
+            "extra": "106914 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_HugeCells_Warm (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 10839,
+            "unit": "ns/op",
+            "extra": "106914 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_HugeCells_Warm (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 3560,
+            "unit": "B/op",
+            "extra": "106914 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_HugeCells_Warm (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 56,
+            "unit": "allocs/op",
+            "extra": "106914 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_HugeCells_Warm (github.com/oooooooo/csvless/internal/tui)",
+            "value": 10797,
+            "unit": "ns/op\t    3560 B/op\t      56 allocs/op",
+            "extra": "105630 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_HugeCells_Warm (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 10797,
+            "unit": "ns/op",
+            "extra": "105630 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_HugeCells_Warm (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 3560,
+            "unit": "B/op",
+            "extra": "105630 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_HugeCells_Warm (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 56,
+            "unit": "allocs/op",
+            "extra": "105630 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_HugeCells_Warm (github.com/oooooooo/csvless/internal/tui)",
+            "value": 10701,
+            "unit": "ns/op\t    3560 B/op\t      56 allocs/op",
+            "extra": "113024 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_HugeCells_Warm (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 10701,
+            "unit": "ns/op",
+            "extra": "113024 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_HugeCells_Warm (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 3560,
+            "unit": "B/op",
+            "extra": "113024 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_HugeCells_Warm (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 56,
+            "unit": "allocs/op",
+            "extra": "113024 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_HugeCells_Warm (github.com/oooooooo/csvless/internal/tui)",
+            "value": 10811,
+            "unit": "ns/op\t    3560 B/op\t      56 allocs/op",
+            "extra": "108574 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_HugeCells_Warm (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 10811,
+            "unit": "ns/op",
+            "extra": "108574 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_HugeCells_Warm (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 3560,
+            "unit": "B/op",
+            "extra": "108574 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_HugeCells_Warm (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 56,
+            "unit": "allocs/op",
+            "extra": "108574 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_HugeCells_Warm (github.com/oooooooo/csvless/internal/tui)",
+            "value": 11083,
+            "unit": "ns/op\t    3560 B/op\t      56 allocs/op",
+            "extra": "104719 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_HugeCells_Warm (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 11083,
+            "unit": "ns/op",
+            "extra": "104719 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_HugeCells_Warm (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 3560,
+            "unit": "B/op",
+            "extra": "104719 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkView_HugeCells_Warm (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 56,
+            "unit": "allocs/op",
+            "extra": "104719 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitTail (github.com/oooooooo/csvless/internal/tui)",
+            "value": 10416799,
+            "unit": "ns/op\t 5368257 B/op\t  225656 allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitTail (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 10416799,
+            "unit": "ns/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitTail (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 5368257,
+            "unit": "B/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitTail (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 225656,
+            "unit": "allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitTail (github.com/oooooooo/csvless/internal/tui)",
+            "value": 10384353,
+            "unit": "ns/op\t 5368132 B/op\t  225656 allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitTail (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 10384353,
+            "unit": "ns/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitTail (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 5368132,
+            "unit": "B/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitTail (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 225656,
+            "unit": "allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitTail (github.com/oooooooo/csvless/internal/tui)",
+            "value": 10364288,
+            "unit": "ns/op\t 5368343 B/op\t  225656 allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitTail (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 10364288,
+            "unit": "ns/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitTail (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 5368343,
+            "unit": "B/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitTail (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 225656,
+            "unit": "allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitTail (github.com/oooooooo/csvless/internal/tui)",
+            "value": 10377115,
+            "unit": "ns/op\t 5368215 B/op\t  225656 allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitTail (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 10377115,
+            "unit": "ns/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitTail (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 5368215,
+            "unit": "B/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitTail (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 225656,
+            "unit": "allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitTail (github.com/oooooooo/csvless/internal/tui)",
+            "value": 10386726,
+            "unit": "ns/op\t 5368088 B/op\t  225656 allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitTail (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 10386726,
+            "unit": "ns/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitTail (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 5368088,
+            "unit": "B/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitTail (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 225656,
+            "unit": "allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitTail (github.com/oooooooo/csvless/internal/tui)",
+            "value": 10380339,
+            "unit": "ns/op\t 5368217 B/op\t  225656 allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitTail (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 10380339,
+            "unit": "ns/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitTail (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 5368217,
+            "unit": "B/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitTail (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 225656,
+            "unit": "allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHead (github.com/oooooooo/csvless/internal/tui)",
+            "value": 10424749,
+            "unit": "ns/op\t 5368319 B/op\t  225666 allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHead (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 10424749,
+            "unit": "ns/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHead (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 5368319,
+            "unit": "B/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHead (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 225666,
+            "unit": "allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHead (github.com/oooooooo/csvless/internal/tui)",
+            "value": 10367631,
+            "unit": "ns/op\t 5368532 B/op\t  225666 allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHead (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 10367631,
+            "unit": "ns/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHead (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 5368532,
+            "unit": "B/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHead (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 225666,
+            "unit": "allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHead (github.com/oooooooo/csvless/internal/tui)",
+            "value": 10378044,
+            "unit": "ns/op\t 5368276 B/op\t  225666 allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHead (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 10378044,
+            "unit": "ns/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHead (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 5368276,
+            "unit": "B/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHead (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 225666,
+            "unit": "allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHead (github.com/oooooooo/csvless/internal/tui)",
+            "value": 10407556,
+            "unit": "ns/op\t 5368364 B/op\t  225666 allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHead (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 10407556,
+            "unit": "ns/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHead (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 5368364,
+            "unit": "B/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHead (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 225666,
+            "unit": "allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHead (github.com/oooooooo/csvless/internal/tui)",
+            "value": 10352151,
+            "unit": "ns/op\t 5368235 B/op\t  225666 allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHead (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 10352151,
+            "unit": "ns/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHead (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 5368235,
+            "unit": "B/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHead (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 225666,
+            "unit": "allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHead (github.com/oooooooo/csvless/internal/tui)",
+            "value": 10382632,
+            "unit": "ns/op\t 5368273 B/op\t  225666 allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHead (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 10382632,
+            "unit": "ns/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHead (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 5368273,
+            "unit": "B/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHead (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 225666,
+            "unit": "allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitMiddle (github.com/oooooooo/csvless/internal/tui)",
+            "value": 10471310,
+            "unit": "ns/op\t 5368109 B/op\t  225667 allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitMiddle (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 10471310,
+            "unit": "ns/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitMiddle (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 5368109,
+            "unit": "B/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitMiddle (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 225667,
+            "unit": "allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitMiddle (github.com/oooooooo/csvless/internal/tui)",
+            "value": 10402932,
+            "unit": "ns/op\t 5368491 B/op\t  225667 allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitMiddle (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 10402932,
+            "unit": "ns/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitMiddle (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 5368491,
+            "unit": "B/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitMiddle (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 225667,
+            "unit": "allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitMiddle (github.com/oooooooo/csvless/internal/tui)",
+            "value": 10333565,
+            "unit": "ns/op\t 5368188 B/op\t  225667 allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitMiddle (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 10333565,
+            "unit": "ns/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitMiddle (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 5368188,
+            "unit": "B/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitMiddle (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 225667,
+            "unit": "allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitMiddle (github.com/oooooooo/csvless/internal/tui)",
+            "value": 10365820,
+            "unit": "ns/op\t 5368316 B/op\t  225667 allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitMiddle (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 10365820,
+            "unit": "ns/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitMiddle (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 5368316,
+            "unit": "B/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitMiddle (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 225667,
+            "unit": "allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitMiddle (github.com/oooooooo/csvless/internal/tui)",
+            "value": 10424503,
+            "unit": "ns/op\t 5368239 B/op\t  225667 allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitMiddle (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 10424503,
+            "unit": "ns/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitMiddle (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 5368239,
+            "unit": "B/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitMiddle (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 225667,
+            "unit": "allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitMiddle (github.com/oooooooo/csvless/internal/tui)",
+            "value": 10336015,
+            "unit": "ns/op\t 5368188 B/op\t  225667 allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitMiddle (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 10336015,
+            "unit": "ns/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitMiddle (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 5368188,
+            "unit": "B/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitMiddle (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 225667,
+            "unit": "allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFindMatch_CaseInsensitive_WideRows (github.com/oooooooo/csvless/internal/tui)",
+            "value": 9222630,
+            "unit": "ns/op\t     291 B/op\t       0 allocs/op",
+            "extra": "129 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFindMatch_CaseInsensitive_WideRows (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 9222630,
+            "unit": "ns/op",
+            "extra": "129 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFindMatch_CaseInsensitive_WideRows (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 291,
+            "unit": "B/op",
+            "extra": "129 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFindMatch_CaseInsensitive_WideRows (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "129 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFindMatch_CaseInsensitive_WideRows (github.com/oooooooo/csvless/internal/tui)",
+            "value": 9294769,
+            "unit": "ns/op\t     293 B/op\t       0 allocs/op",
+            "extra": "128 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFindMatch_CaseInsensitive_WideRows (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 9294769,
+            "unit": "ns/op",
+            "extra": "128 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFindMatch_CaseInsensitive_WideRows (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 293,
+            "unit": "B/op",
+            "extra": "128 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFindMatch_CaseInsensitive_WideRows (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "128 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFindMatch_CaseInsensitive_WideRows (github.com/oooooooo/csvless/internal/tui)",
+            "value": 9216813,
+            "unit": "ns/op\t       4 B/op\t       0 allocs/op",
+            "extra": "129 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFindMatch_CaseInsensitive_WideRows (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 9216813,
+            "unit": "ns/op",
+            "extra": "129 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFindMatch_CaseInsensitive_WideRows (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 4,
+            "unit": "B/op",
+            "extra": "129 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFindMatch_CaseInsensitive_WideRows (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "129 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFindMatch_CaseInsensitive_WideRows (github.com/oooooooo/csvless/internal/tui)",
+            "value": 9395671,
+            "unit": "ns/op\t       4 B/op\t       0 allocs/op",
+            "extra": "128 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFindMatch_CaseInsensitive_WideRows (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 9395671,
+            "unit": "ns/op",
+            "extra": "128 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFindMatch_CaseInsensitive_WideRows (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 4,
+            "unit": "B/op",
+            "extra": "128 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFindMatch_CaseInsensitive_WideRows (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "128 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFindMatch_CaseInsensitive_WideRows (github.com/oooooooo/csvless/internal/tui)",
+            "value": 9352191,
+            "unit": "ns/op\t     295 B/op\t       0 allocs/op",
+            "extra": "127 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFindMatch_CaseInsensitive_WideRows (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 9352191,
+            "unit": "ns/op",
+            "extra": "127 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFindMatch_CaseInsensitive_WideRows (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 295,
+            "unit": "B/op",
+            "extra": "127 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFindMatch_CaseInsensitive_WideRows (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "127 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFindMatch_CaseInsensitive_WideRows (github.com/oooooooo/csvless/internal/tui)",
+            "value": 9211223,
+            "unit": "ns/op\t     291 B/op\t       0 allocs/op",
+            "extra": "129 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFindMatch_CaseInsensitive_WideRows (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 9211223,
+            "unit": "ns/op",
+            "extra": "129 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFindMatch_CaseInsensitive_WideRows (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 291,
+            "unit": "B/op",
+            "extra": "129 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFindMatch_CaseInsensitive_WideRows (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "129 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFilterRows_Extended_WideRows (github.com/oooooooo/csvless/internal/tui)",
+            "value": 5190644,
+            "unit": "ns/op\t    1230 B/op\t      15 allocs/op",
+            "extra": "231 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFilterRows_Extended_WideRows (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 5190644,
+            "unit": "ns/op",
+            "extra": "231 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFilterRows_Extended_WideRows (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 1230,
+            "unit": "B/op",
+            "extra": "231 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFilterRows_Extended_WideRows (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 15,
+            "unit": "allocs/op",
+            "extra": "231 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFilterRows_Extended_WideRows (github.com/oooooooo/csvless/internal/tui)",
+            "value": 5213302,
+            "unit": "ns/op\t     589 B/op\t      15 allocs/op",
+            "extra": "228 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFilterRows_Extended_WideRows (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 5213302,
+            "unit": "ns/op",
+            "extra": "228 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFilterRows_Extended_WideRows (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 589,
+            "unit": "B/op",
+            "extra": "228 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFilterRows_Extended_WideRows (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 15,
+            "unit": "allocs/op",
+            "extra": "228 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFilterRows_Extended_WideRows (github.com/oooooooo/csvless/internal/tui)",
+            "value": 5203135,
+            "unit": "ns/op\t     593 B/op\t      15 allocs/op",
+            "extra": "230 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFilterRows_Extended_WideRows (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 5203135,
+            "unit": "ns/op",
+            "extra": "230 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFilterRows_Extended_WideRows (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 593,
+            "unit": "B/op",
+            "extra": "230 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFilterRows_Extended_WideRows (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 15,
+            "unit": "allocs/op",
+            "extra": "230 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFilterRows_Extended_WideRows (github.com/oooooooo/csvless/internal/tui)",
+            "value": 5212961,
+            "unit": "ns/op\t     589 B/op\t      15 allocs/op",
+            "extra": "231 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFilterRows_Extended_WideRows (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 5212961,
+            "unit": "ns/op",
+            "extra": "231 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFilterRows_Extended_WideRows (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 589,
+            "unit": "B/op",
+            "extra": "231 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFilterRows_Extended_WideRows (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 15,
+            "unit": "allocs/op",
+            "extra": "231 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFilterRows_Extended_WideRows (github.com/oooooooo/csvless/internal/tui)",
+            "value": 5260458,
+            "unit": "ns/op\t     751 B/op\t      15 allocs/op",
+            "extra": "229 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFilterRows_Extended_WideRows (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 5260458,
+            "unit": "ns/op",
+            "extra": "229 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFilterRows_Extended_WideRows (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 751,
+            "unit": "B/op",
+            "extra": "229 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFilterRows_Extended_WideRows (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 15,
+            "unit": "allocs/op",
+            "extra": "229 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFilterRows_Extended_WideRows (github.com/oooooooo/csvless/internal/tui)",
+            "value": 5216982,
+            "unit": "ns/op\t     795 B/op\t      15 allocs/op",
+            "extra": "226 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFilterRows_Extended_WideRows (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 5216982,
+            "unit": "ns/op",
+            "extra": "226 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFilterRows_Extended_WideRows (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 795,
+            "unit": "B/op",
+            "extra": "226 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFilterRows_Extended_WideRows (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 15,
+            "unit": "allocs/op",
+            "extra": "226 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHugeRow (github.com/oooooooo/csvless/internal/tui)",
+            "value": 12044207,
+            "unit": "ns/op\t 6029752 B/op\t  246177 allocs/op",
+            "extra": "94 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHugeRow (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 12044207,
+            "unit": "ns/op",
+            "extra": "94 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHugeRow (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 6029752,
+            "unit": "B/op",
+            "extra": "94 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHugeRow (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 246177,
+            "unit": "allocs/op",
+            "extra": "94 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHugeRow (github.com/oooooooo/csvless/internal/tui)",
+            "value": 12007034,
+            "unit": "ns/op\t 6029865 B/op\t  246177 allocs/op",
+            "extra": "98 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHugeRow (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 12007034,
+            "unit": "ns/op",
+            "extra": "98 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHugeRow (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 6029865,
+            "unit": "B/op",
+            "extra": "98 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHugeRow (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 246177,
+            "unit": "allocs/op",
+            "extra": "98 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHugeRow (github.com/oooooooo/csvless/internal/tui)",
+            "value": 12430929,
+            "unit": "ns/op\t 6029863 B/op\t  246177 allocs/op",
+            "extra": "98 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHugeRow (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 12430929,
+            "unit": "ns/op",
+            "extra": "98 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHugeRow (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 6029863,
+            "unit": "B/op",
+            "extra": "98 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHugeRow (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 246177,
+            "unit": "allocs/op",
+            "extra": "98 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHugeRow (github.com/oooooooo/csvless/internal/tui)",
+            "value": 11873612,
+            "unit": "ns/op\t 6029829 B/op\t  246177 allocs/op",
+            "extra": "96 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHugeRow (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 11873612,
+            "unit": "ns/op",
+            "extra": "96 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHugeRow (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 6029829,
+            "unit": "B/op",
+            "extra": "96 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHugeRow (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 246177,
+            "unit": "allocs/op",
+            "extra": "96 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHugeRow (github.com/oooooooo/csvless/internal/tui)",
+            "value": 12013335,
+            "unit": "ns/op\t 6029936 B/op\t  246177 allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHugeRow (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 12013335,
+            "unit": "ns/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHugeRow (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 6029936,
+            "unit": "B/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHugeRow (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 246177,
+            "unit": "allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHugeRow (github.com/oooooooo/csvless/internal/tui)",
+            "value": 11918378,
+            "unit": "ns/op\t 6029907 B/op\t  246177 allocs/op",
+            "extra": "98 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHugeRow (github.com/oooooooo/csvless/internal/tui) - ns/op",
+            "value": 11918378,
+            "unit": "ns/op",
+            "extra": "98 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHugeRow (github.com/oooooooo/csvless/internal/tui) - B/op",
+            "value": 6029907,
+            "unit": "B/op",
+            "extra": "98 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreparedRow_RevisitHugeRow (github.com/oooooooo/csvless/internal/tui) - allocs/op",
+            "value": 246177,
+            "unit": "allocs/op",
+            "extra": "98 times\n4 procs"
           }
         ]
       }
