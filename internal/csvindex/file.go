@@ -87,6 +87,9 @@ type Options struct {
 	// bytes each; of a file with more it keeps some (see rowIndex). 0 is
 	// defaultMaxRows. It is a multiple of 4. A test lowers it.
 	MaxRows int
+	// InputErr says, once OpenGrowing's writerDone is closed, why the
+	// input stopped before its end, or nil if it didn't. See InputError.
+	InputErr func() error
 }
 
 // File is a memory-mapped CSV file with a progressively built row index:
@@ -397,7 +400,7 @@ func OpenGrowingFile(ctx context.Context, osFile *os.File, writerDone <-chan str
 	indexEnded := make(chan struct{})
 	f.wg.Go(func() {
 		defer close(indexEnded)
-		f.growAndIndex(writerDone)
+		f.growAndIndex(writerDone, opts.InputErr)
 	})
 
 	var waitedEnough <-chan time.Time // nil until the input has ended
@@ -443,7 +446,7 @@ func OpenGrowingFile(ctx context.Context, osFile *os.File, writerDone <-chan str
 // cut the file short at that point.
 var detectDelimiter = DetectDelimiter
 
-func (f *File) growAndIndex(writerDone <-chan struct{}) {
+func (f *File) growAndIndex(writerDone <-chan struct{}, inputErr func() error) {
 	// The file is csvless's own copy of stdin, but another program can
 	// still cut it short; the rows found before stay.
 	cut := false
@@ -581,6 +584,13 @@ func (f *File) growAndIndex(writerDone <-chan struct{}) {
 				return true
 			}, f.rows.noteEnd)
 			f.rows.trim()
+			// With indexed, under the same lock: the UI stops looking for
+			// an error once it has seen that.
+			if inputErr != nil && f.indexErr == nil {
+				if err := inputErr(); err != nil {
+					f.indexErr = &InputError{err}
+				}
+			}
 			f.indexed = true
 			return
 		case <-ticker.C:
@@ -591,6 +601,22 @@ func (f *File) growAndIndex(writerDone <-chan struct{}) {
 		}
 	}
 }
+
+// InputError is the IndexErr of input that stopped before its end, such as
+// when the disk its copy is written to filled up. What came is indexed.
+type InputError struct{ Err error }
+
+// Error leaves out the copy's file name, which the user never gave.
+func (e *InputError) Error() string {
+	err := e.Err
+	var path *fs.PathError
+	if errors.As(err, &path) {
+		err = path.Err
+	}
+	return "input cut off: " + err.Error()
+}
+
+func (e *InputError) Unwrap() error { return e.Err }
 
 // setIndexErr records err as the file's background-indexing failure; a nil
 // err (the cancelled-not-failed paths pass one) is ignored, as is any
