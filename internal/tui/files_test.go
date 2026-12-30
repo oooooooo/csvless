@@ -100,7 +100,7 @@ func TestNewFiles_FooterShowsFileNameOnly(t *testing.T) {
 // files: it has to land in the file on screen, not the first one.
 func TestNewFiles_AutosaveWritesCurrentFile(t *testing.T) {
 	paths, m := newTestFilesModel(t, "h\na\n", "h\nb\n")
-	m.switchSheet(1)
+	m.switchSheet(1, 1)
 
 	_, cmd := m.Update(editorFinishedMsg{sheet: 1, row: 0, col: 0, original: "b", value: "B"})
 	runCmd(t, m, cmd)
@@ -123,7 +123,7 @@ func TestUpdate_SaveResultClearsDirtyOfTheFileSaved(t *testing.T) {
 	m.dirty = true
 	save := m.startSave(m.savePath)
 
-	m.switchSheet(1)
+	m.switchSheet(1, 1)
 	m.overlay.Set(0, 0, "B")
 	m.dirty = true
 
@@ -164,7 +164,7 @@ func TestNewFiles_SaysFileNotSheet(t *testing.T) {
 // CSV edit.
 func TestNewFiles_DueAutosaveRunsOnReturn(t *testing.T) {
 	paths, m := newTestFilesModel(t, "h\na\n", "h\nb\n")
-	m.switchSheet(1)
+	m.switchSheet(1, 1)
 	m.Update(editorFinishedMsg{sheet: 0, row: 0, col: 0, original: "a", value: "A"})
 
 	m.handleKey(key("g"))
@@ -223,7 +223,7 @@ func TestNewFiles_OtherFileDoesNotUndoACopySavedOverIt(t *testing.T) {
 		t.Fatalf("b.csv = %q after the copy, want EDIT A", got)
 	}
 
-	m.switchSheet(1)
+	m.switchSheet(1, 1)
 	_, save = m.Update(editorFinishedMsg{sheet: 1, row: 0, col: 0, original: "b", value: "EDIT B"})
 	runCmd(t, m, save)
 	if got := readFile(t, paths[1]); got != "h\nEDIT A\n" {
@@ -244,13 +244,13 @@ func TestNewFiles_CopyChecksTheChangeItWasAllowedOver(t *testing.T) {
 	_, a := m.Update(editorFinishedMsg{row: 0, col: 0, original: "a", value: "EDIT A"})
 	runCmd(t, m, a) // refused: a.csv is conflicted
 
-	m.switchSheet(1)
+	m.switchSheet(1, 1)
 	_, b1 := m.Update(editorFinishedMsg{sheet: 1, row: 0, col: 0, original: "b", value: "EDIT B1"})
 	m.Update(editorFinishedMsg{sheet: 1, row: 0, col: 0, original: "EDIT B1", value: "EDIT B2"}) // waits
 	replaceFile(t, paths[1], "h\nEXTERNAL B1\n")
 	b2 := runCmd(t, m, b1) // refused; b.csv's waiting save starts
 
-	m.switchSheet(-1)
+	m.switchSheet(-1, 1)
 	m.handleKey(key("w"))
 	m.handleKey(key("c"))
 	m.input.SetValue(paths[1])
@@ -275,10 +275,10 @@ func TestNewFiles_CopyChecksTheChangeItWasAllowedOver(t *testing.T) {
 func TestNewFiles_CopyOverAnotherFilesOwnSave(t *testing.T) {
 	paths, m := newTestFilesModel(t, "h\na\n", "h\nb\n")
 	m.indexingDone = true
-	m.switchSheet(1)
+	m.switchSheet(1, 1)
 	_, saveB := m.Update(editorFinishedMsg{sheet: 1, row: 0, col: 0, original: "b", value: "EDIT B"})
 	runCmd(t, m, saveB)
-	m.switchSheet(-1)
+	m.switchSheet(-1, 1)
 	replaceFile(t, paths[0], "h\nEXTERNAL A\n")
 	_, saveA := m.Update(editorFinishedMsg{row: 0, col: 0, original: "a", value: "EDIT A"})
 	runCmd(t, m, saveA)
@@ -329,7 +329,7 @@ func TestNewFiles_FileOpenedAfterACopyOwnsIt(t *testing.T) {
 	_, copyA := m.handleKey(key("y"))
 	runCmd(t, m, copyA)
 
-	m.switchSheet(1)
+	m.switchSheet(1, 1)
 	deadline := time.Now().Add(2 * time.Second)
 	for m.sheetIndex != 1 || !m.file.Indexed() {
 		if time.Now().After(deadline) {
@@ -363,7 +363,7 @@ func TestNewFiles_CopyOverwrittenLeavesItsSourceUnsaved(t *testing.T) {
 	_, copyA := m.handleKey(key("y"))
 	runCmd(t, m, copyA)
 
-	m.switchSheet(1)
+	m.switchSheet(1, 1)
 	_, save = m.Update(editorFinishedMsg{sheet: 1, row: 0, col: 0, original: "b", value: "EDIT B"})
 	runCmd(t, m, save) // refused: b.csv now holds a.csv's copy
 	m.handleKey(key("w"))
@@ -406,7 +406,7 @@ func TestNewFiles_CopiesNeverCountAsSaved(t *testing.T) {
 		t.Fatalf("b.csv = %q, want the copy", got)
 	}
 	replaceFile(t, paths[1], "h\nEXTERNAL B\n")
-	m.switchSheet(1)
+	m.switchSheet(1, 1)
 	_, save = m.Update(editorFinishedMsg{sheet: 1, row: 0, col: 0, original: "b", value: "EDIT B"})
 	runCmd(t, m, save)
 	saveCopy(t, m, filepath.Join(t.TempDir(), "copy-b.csv"))
@@ -512,7 +512,7 @@ func TestNewFiles_RefusedSaveNamesThePathWhenNamesMatch(t *testing.T) {
 			t.Cleanup(func() { _ = set.Close() })
 			m := NewFiles(set, true, false, false)
 			m.width, m.height = 80, 10
-			m.switchSheet(1)
+			m.switchSheet(1, 1)
 			m.Update(saveResultMsg{path: tc.x, err: errLinkLoop})
 			want := tc.want + ": save failed: too many levels of symbolic links"
 			if m.statusMsg != want {

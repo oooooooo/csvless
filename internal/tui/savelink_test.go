@@ -502,14 +502,14 @@ func TestNewFiles_SymlinkedFileSavesToItsTarget(t *testing.T) {
 	m.width, m.height = 400, 10
 	m.indexingDone = true
 
-	m.switchSheet(1)
+	m.switchSheet(1, 1)
 	_, save := m.Update(editorFinishedMsg{sheet: 1, row: 0, col: 0, original: "b", value: "EDIT B"})
 	runCmd(t, m, save)
 	assertSymlink(t, "link.csv", target)
 	if got := readFile(t, target); got != "h\nEDIT B\n" {
 		t.Errorf("target = %q, want b's edit saved there (%s)", got, m.statusMsg)
 	}
-	m.switchSheet(-1)
+	m.switchSheet(-1, 1)
 	editAndAutosave(t, m, 0, 0, "a", "EDIT A")
 	if got := readFile(t, "a.csv"); got != "h\nEDIT A\n" {
 		t.Errorf("a.csv = %q, want a's edit (%s)", got, m.statusMsg)

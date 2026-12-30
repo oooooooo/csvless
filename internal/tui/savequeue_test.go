@@ -75,7 +75,7 @@ func TestSaveQueue_WaitingSaveOfAnotherFileSavesThatFile(t *testing.T) {
 	paths, m := newTestFilesModel(t, "h\na\n", "h\nb\n")
 	_, first := m.Update(editorFinishedMsg{row: 0, col: 0, original: "a", value: "A1"})
 	m.Update(editorFinishedMsg{row: 0, col: 0, original: "A1", value: "A2"})
-	m.switchSheet(1)
+	m.switchSheet(1, 1)
 	m.overlay.Set(0, 0, "B-UNSAVED")
 	_, next := m.Update(first())
 	if next == nil {

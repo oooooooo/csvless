@@ -1587,12 +1587,11 @@ func (m *Model) totalUnsavedEdits() int {
 	return n
 }
 
-// switchSheet moves delta sheets (+1/-1) from the current one, wrapping
-// around, in response to gt/gT (or a counted <n>gT — see handleKey, which
-// loops this delta=-1 n times rather than passing -n directly, since
-// nextVisibleSheet's single modular jump wouldn't correctly skip n hidden
-// sheets one at a time). Loading is handled by loadSheet.
-func (m *Model) switchSheet(delta int) {
+// switchSheet moves steps sheets on (delta 1, for gt) or back (delta -1,
+// for gT), wrapping around and passing over hidden ones (see
+// nextVisibleSheet). Only the sheet it ends on is loaded (see loadSheet);
+// ending where it started changes nothing.
+func (m *Model) switchSheet(delta, steps int) {
 	if m.sheets == nil {
 		m.setStatus(statusNeutral, "not a multi-sheet file")
 		return
@@ -1602,7 +1601,28 @@ func (m *Model) switchSheet(delta int) {
 		m.setStatus(statusNeutral, "only one sheet")
 		return
 	}
-	m.loadSheet(nextVisibleSheet(m.sheets, m.sheetIndex, delta, n))
+	// The first step is taken alone: it may leave a hidden sheet, which
+	// none of the others comes back to. They go around the visible ones,
+	// or all of them if none is, and whole times around are left out: a
+	// count can be trillions.
+	around := 0
+	for i := range n {
+		if m.sheets.Visible(i) {
+			around++
+		}
+	}
+	if around == 0 {
+		around = n
+	}
+	target := nextVisibleSheet(m.sheets, m.sheetIndex, delta, n)
+	for range (steps - 1) % around {
+		target = nextVisibleSheet(m.sheets, target, delta, n)
+	}
+	if target == m.sheetIndex {
+		m.pendingSheet = -1
+		return
+	}
+	m.loadSheet(target)
 }
 
 // switchToSheet jumps directly to the n-th (1-based) VISIBLE sheet — the
@@ -2373,29 +2393,16 @@ func (m *Model) dispatchAction(action keymap.Action, count string) tea.Cmd {
 		if n, err := strconv.Atoi(count); err == nil {
 			m.switchToSheet(n)
 		} else {
-			m.switchSheet(1)
+			m.switchSheet(1, 1)
 		}
 	case keymap.PrevSheet:
 		// "<n>gT": vim's own {count}gT moves backward count tab pages —
-		// relative, not an absolute jump like {count}gt — so this steps
-		// switchSheet(-1) count times rather than calling switchToSheet.
-		// If a step lands on a sheet still loading in the background,
-		// switchSheet sets pendingSheet and returns without advancing
-		// sheetIndex — stop rather than repeat the same not-yet-ready step;
-		// the tickMsg handler will complete that one step once it's ready,
-		// same as an uncounted gT would, but any remaining steps are lost
-		// rather than silently replayed against a sheetIndex that hasn't
-		// moved yet.
+		// relative, not an absolute jump like {count}gt.
 		steps := 1
 		if n, err := strconv.Atoi(count); err == nil && n > 1 {
 			steps = n
 		}
-		for range steps {
-			m.switchSheet(-1)
-			if m.pendingSheet >= 0 {
-				break
-			}
-		}
+		m.switchSheet(-1, steps)
 	case keymap.Quit:
 		if m.savesPending() > 0 {
 			m.quitWhenSaved = true

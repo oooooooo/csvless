@@ -270,9 +270,9 @@ func TestPreview_VisitingASheetCalculatesNothing(t *testing.T) {
 	m.Update(editorFinishedMsg{row: 0, col: 0, original: "1", value: "=1+1"})
 	settlePreview(t, m)
 	gen := m.previewGen
-	m.switchSheet(1)
+	m.switchSheet(1, 1)
 	m.Update(tea.WindowSizeMsg{Width: 80, Height: 10})
-	m.switchSheet(-1)
+	m.switchSheet(-1, 1)
 	m.Update(tea.WindowSizeMsg{Width: 80, Height: 10})
 	if m.previewGen != gen {
 		t.Errorf("visiting another sheet requested %d previews", m.previewGen-gen)
@@ -468,11 +468,11 @@ func TestPreview_FormulasFollowAnEdit(t *testing.T) {
 		t.Errorf("rows >=100 = %v, want [0]", got)
 	}
 
-	m.switchSheet(1)
+	m.switchSheet(1, 1)
 	if got, _ := m.cellValue(0, 0); got != "50.5" {
 		t.Errorf("the other sheet's formula reads %q, want 50.5", got)
 	}
-	m.switchSheet(-1)
+	m.switchSheet(-1, 1)
 	m.row, m.col = 0, 0
 	press("U")
 	loop.until(m.previewReady)
