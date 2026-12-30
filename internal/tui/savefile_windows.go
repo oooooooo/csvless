@@ -1,9 +1,9 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"os"
-	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -13,19 +13,19 @@ import (
 const pathSeparators = "\\/:"
 
 // hardLinked reports whether the file at path has another name. Windows's
-// FileInfo carries no link count, so it is read from the file, opened
-// through os so a long path works as it does for the rest of the save.
-// A count that can't be read (no access, a share that refuses the
-// handle, a sharing violation) counts as linked: the user is then asked,
-// where "not linked" would split the names without a word.
+// FileInfo carries no link count, so it is read from the file, opened for
+// its attributes only, which works while another program keeps the file to
+// itself. A count that can't be read (no access, a share that refuses the
+// handle) counts as linked: the user is then asked, where "not linked"
+// would split the names without a word.
 func hardLinked(path string, _ os.FileInfo) bool {
-	f, err := os.Open(path)
+	h, err := openFor(path, windows.FILE_READ_ATTRIBUTES)
 	if err != nil {
 		return true
 	}
-	defer func() { _ = f.Close() }()
-	var d syscall.ByHandleFileInformation
-	if syscall.GetFileInformationByHandle(syscall.Handle(f.Fd()), &d) != nil {
+	defer func() { _ = windows.CloseHandle(h) }()
+	var d windows.ByHandleFileInformation
+	if windows.GetFileInformationByHandle(h, &d) != nil {
 		return true
 	}
 	return d.NumberOfLinks > 1
@@ -42,7 +42,7 @@ func readOnly(_ string, cur os.FileInfo) bool {
 // is what else could not be kept: the save goes ahead without it. The
 // attributes come last, as a read-only file takes no streams.
 func copyMetadata(tmp *os.File, path string, cur os.FileInfo) (warn, err error) {
-	if err := copyACL(tmp, path); err != nil {
+	if err := copyACL(tmp.Name(), path); err != nil {
 		return nil, err
 	}
 	if err := copyStreams(tmp, path); err != nil {
@@ -110,4 +110,58 @@ func makeReplaceable(path string, cur os.FileInfo) (restore func(), err error) {
 		return nil, err
 	}
 	return func() { _ = os.Chmod(path, 0o444) }, nil
+}
+
+// replacesMapped is volumeReplacesMapped, for tests to replace.
+var replacesMapped = volumeReplacesMapped
+
+// posixRename is FILE_SUPPORTS_POSIX_UNLINK_RENAME, not in x/sys/windows.
+const posixRename = 0x400
+
+// volumeReplacesMapped reports whether a file at path can be replaced while
+// it is mapped: with the POSIX rename of NTFS on Windows 10 and later, but
+// not on exFAT or a share, whose server may say it has one and still refuse.
+func volumeReplacesMapped(path string) bool {
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return false
+	}
+	root := make([]uint16, windows.MAX_LONG_PATH)
+	if windows.GetVolumePathName(p, &root[0], uint32(len(root))) != nil ||
+		windows.GetDriveType(&root[0]) == windows.DRIVE_REMOTE {
+		return false
+	}
+	h, err := openFor(path, windows.FILE_READ_ATTRIBUTES)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = windows.CloseHandle(h) }()
+	return volumeHas(h, posixRename)
+}
+
+// busy reports whether a rename failed with err as it does while another
+// program has the file open. A file this user may not replace fails with
+// the same error, and is only found out by trying again.
+func busy(err error) bool {
+	return errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_SHARING_VIOLATION)
+}
+
+// follow returns what gives the FileInfo of the file at path, info now,
+// after a rename. On exFAT a file is identified by its place in the folder,
+// which a name of another length can change. It is read from a handle kept
+// over the rename: the file at the new path may be another program's by
+// then. The handle, for attributes only, is in no one's way.
+func follow(path string, info os.FileInfo) func() os.FileInfo {
+	h, err := openFor(path, windows.FILE_READ_ATTRIBUTES)
+	if err != nil {
+		return func() os.FileInfo { return info }
+	}
+	f := os.NewFile(uintptr(h), path)
+	return func() os.FileInfo {
+		defer func() { _ = f.Close() }()
+		if now, err := f.Stat(); err == nil {
+			return now
+		}
+		return info
+	}
 }

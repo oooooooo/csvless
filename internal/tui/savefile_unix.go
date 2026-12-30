@@ -76,3 +76,17 @@ func createTemp(name string, perm os.FileMode, _ string) (*os.File, error) {
 
 // removeTemp removes the temp file of a save that failed.
 func removeTemp(name string) { _ = os.Remove(name) }
+
+// busy is false: here a rename replaces a file whoever has it open.
+func busy(error) bool { return false }
+
+// replacesMapped is true: a mapped file is no different.
+func replacesMapped(string) bool { return true }
+
+// copyACL isn't needed: it is for a save that waited for a busy file.
+func copyACL(string, string) error { return nil }
+
+// follow is info: a rename doesn't change it.
+func follow(_ string, info os.FileInfo) func() os.FileInfo {
+	return func() os.FileInfo { return info }
+}

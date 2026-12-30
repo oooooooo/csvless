@@ -1359,6 +1359,16 @@
   一時ファイルは rename の前に fsync し、rename の後にディレクトリを fsync する(しないと電源断で空のファイルや
   古いファイルが残りうる。Windows ではディレクトリを fsync しない)。制限: xattr はパスから読むので、確かめた
   版と読むまでの間に外部で置き換えられると別のファイルから写る
+- **Windows で置き換えを拒まれたとき**: rename が `ERROR_ACCESS_DENIED` か `ERROR_SHARING_VIOLATION` で失敗したら、間隔を延ばしながら
+  約 2 秒まで試し直す(cmd/go の robustio と同じ)。ウイルス対策ソフトなどが一瞬開いているだけで保存が失敗していた。試すたびに、
+  版・リンク・読み取り専用を確かめ直し、ACL を写し直す。待つ間は `saveOrder.mu` を放す(画面側が使う)。
+  - NTFS は mmap 中のファイルも置き換えられるが、exFAT や WSL の共有は拒む。そこでは対象を mmap している自分の `csvindex.File` を
+    `Detach` で切り離す: 中身を一時フォルダーへ写し、`f.mu` の下で mmap をそちらに差し替えてから、もう一度 rename する。
+    ファイルごとに最初の保存の一度だけで、ファイルと同じ大きさの空きが一時フォルダーに要る(Shift_JIS は変換済みの内容を読んでいるので要らない)。
+    別のタブのファイルへコピーを保存するときは、そのタブの分を切り離す。
+  - exFAT のファイル ID はフォルダー内の位置で、長さの違う名前への rename で変わる。rename をまたいで開いておいたハンドルから取り直さないと、
+    次の保存が自分のファイルを「他で変更された」と拒否する(`follow`)
+  - 実際のファイルシステムで試すには、`CSVLESS_TEST_DIR` にそこのフォルダーを入れて `TestSave_WhereAMappedFileCannotBeReplaced` を動かす
 - **Windows で引き継ぐもの**(`savemeta_windows.go`、Vim に倣う): ACL(DACL)、代替ストリーム(インターネットから来た印 `Zone.Identifier` など)、
   隠し・システム・読み取り専用・索引対象外の属性、作成日時。所有者は引き継がない。
   - ACL は一時ファイルの**作成時**に `SECURITY_ATTRIBUTES` で付ける。後から付けると、その前に開いたプログラムの権限が残る。
