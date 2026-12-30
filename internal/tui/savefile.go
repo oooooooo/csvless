@@ -104,7 +104,8 @@ func dirOf(path string) string {
 // so the kernel applies the umask (or the directory's default ACL) as for
 // any new file; os.CreateTemp's 0600 is what every new file got before.
 // Over a file it is 0600 while it is written, as the file's contents may
-// be private, and replace gives it the file's mode and owner.
+// be private (Windows: with the file's ACL, see createTemp), and replace
+// gives it the file's mode and owner.
 func createSaveTemp(path string) (*os.File, error) {
 	perm := os.FileMode(0o600)
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
@@ -113,10 +114,11 @@ func createSaveTemp(path string) (*os.File, error) {
 	dir := rawDir(path)
 	for range 10000 {
 		name := dir + ".csvless-save-" + strconv.FormatUint(rand.Uint64(), 36)
-		f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, perm)
-		if !errors.Is(err, fs.ErrExist) {
-			return f, err
+		f, err := createTemp(name, perm, path)
+		if errors.Is(err, fs.ErrExist) {
+			continue
 		}
+		return f, err
 	}
 	return nil, &fs.PathError{Op: "createtemp", Path: path, Err: fs.ErrExist}
 }
