@@ -1990,6 +1990,31 @@ func newGrowingTestModel(t *testing.T, content string) (m *Model, finishIndexing
 	}
 }
 
+// newIndexingTestModel is newGrowingTestModel for a test that saves over
+// the file: once indexed, the model holds it as Open does. A growing file,
+// in the program only ever the temporary copy of piped input, stays open,
+// and Windows doesn't replace an open file.
+func newIndexingTestModel(t *testing.T, content string) (m *Model, finishIndexing func()) {
+	t.Helper()
+	m, finish := newGrowingTestModel(t, content)
+	return m, func() {
+		t.Helper()
+		finish()
+		f, err := csvindex.Open(m.savePath, csvindex.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = f.Close() })
+		for deadline := time.Now().Add(2 * time.Second); !f.Indexed(); time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("never finished indexing")
+			}
+		}
+		_ = m.file.Close()
+		m.file = f
+	}
+}
+
 // TestStartSaveOrPrompt_StdinRefusesWhileIndexing covers piped stdin (no
 // default save path): "w" used to open the path prompt without the
 // indexing check a file-backed save gets, so Enter wrote only the rows
@@ -4948,7 +4973,7 @@ func TestScans_SeeEditedValues(t *testing.T) {
 // finished: the edit stayed only in memory until another edit or "w",
 // unlike every other edit to a CSV file.
 func TestUpdate_EditsBeforeIndexingAreSavedWhenItFinishes(t *testing.T) {
-	m, finishIndexing := newGrowingTestModel(t, "h\na\n")
+	m, finishIndexing := newIndexingTestModel(t, "h\na\n")
 	if _, cmd := m.Update(editorFinishedMsg{row: 0, col: 0, original: "a", value: "A"}); cmd != nil {
 		t.Fatal("autosaved before indexing finished")
 	}
@@ -4981,7 +5006,7 @@ func TestUpdate_EditsBeforeIndexingAreSavedWhenItFinishes(t *testing.T) {
 func TestUpdate_IndexingFinishedDuringQuitPromptHoldsTheSave(t *testing.T) {
 	setup := func(t *testing.T) (string, *Model) {
 		t.Helper()
-		m, finishIndexing := newGrowingTestModel(t, "h\na\n")
+		m, finishIndexing := newIndexingTestModel(t, "h\na\n")
 		if _, cmd := m.Update(editorFinishedMsg{row: 0, col: 0, original: "a", value: "A"}); cmd != nil {
 			t.Fatal("autosaved before indexing finished")
 		}
@@ -5043,7 +5068,7 @@ func TestUpdate_IndexingFinishedDuringQuitPromptHoldsTheSave(t *testing.T) {
 // after indexing finished but before the next tick noticed: the edit's own
 // autosave wrote the file, then the tick saved the same edits again.
 func TestUpdate_EditRightAfterIndexingFinishesSavesOnce(t *testing.T) {
-	m, finishIndexing := newGrowingTestModel(t, "h\na\nb\n")
+	m, finishIndexing := newIndexingTestModel(t, "h\na\nb\n")
 	m.Update(editorFinishedMsg{row: 0, col: 0, original: "a", value: "A"})
 	finishIndexing()
 	_, save := m.Update(editorFinishedMsg{row: 1, col: 0, original: "b", value: "B"})

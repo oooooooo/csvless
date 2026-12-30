@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/oooooooo/csvless/internal/csvindex"
+	"github.com/oooooooo/csvless/internal/testenv"
 )
 
 // openWith opens path as `csvless path` does with -encoding set to enc.
@@ -434,6 +435,7 @@ func testSaveAfterTheFileWasCutShort(t *testing.T, row string) {
 	for name, spoil := range map[string]func(t *testing.T){
 		"cut short": func(t *testing.T) {
 			if err := os.Truncate("t.csv", 0); err != nil {
+				testenv.SkipIfMapped(t, err)
 				t.Fatal(err)
 			}
 		},

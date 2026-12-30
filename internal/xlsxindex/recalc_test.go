@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"runtime/debug"
 	"slices"
 	"strconv"
@@ -12,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/xuri/excelize/v2"
+
+	"github.com/oooooooo/csvless/internal/testenv"
 )
 
 // recalcCase edits a workbook holding cells and checks what every cell a
@@ -527,7 +528,7 @@ func TestPreviewer_FollowsNamesTablesAndSheets(t *testing.T) {
 func TestPreviewer_LongChainsDoNotOverflow(t *testing.T) {
 	const rows = 3000
 	if os.Getenv("CSVLESS_CHAIN") == "" {
-		cmd := exec.Command(os.Args[0], "-test.run=^TestPreviewer_LongChainsDoNotOverflow$", "-test.timeout=60s")
+		cmd := testenv.Command("-test.run=^TestPreviewer_LongChainsDoNotOverflow$", "-test.timeout=60s")
 		cmd.Env = append(os.Environ(), "CSVLESS_CHAIN=1")
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%v\n%.2000s", err, out)

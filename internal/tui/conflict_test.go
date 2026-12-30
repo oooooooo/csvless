@@ -24,6 +24,22 @@ func replaceFile(t *testing.T, path, content string) {
 	}
 }
 
+// writeInPlace writes content over the start of the file at path without
+// emptying it first, which Windows refuses for a file that is mapped.
+func writeInPlace(t *testing.T, path, content string) {
+	t.Helper()
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(content); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func readFile(t *testing.T, path string) string {
 	t.Helper()
 	b, err := os.ReadFile(path)
@@ -43,9 +59,7 @@ func TestStartSave_RefusesAFileChangedOnDisk(t *testing.T) {
 	cases := map[string]func(t *testing.T, path string){
 		"replaced": func(t *testing.T, path string) { replaceFile(t, path, "h\nOTHER\n") },
 		"written in place, same size": func(t *testing.T, path string) {
-			if err := os.WriteFile(path, []byte("h\nb\n"), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			writeInPlace(t, path, "h\nb\n")
 			later := time.Now().Add(time.Hour)
 			if err := os.Chtimes(path, later, later); err != nil {
 				t.Fatal(err)

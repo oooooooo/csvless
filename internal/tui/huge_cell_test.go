@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/oooooooo/csvless/internal/csvindex"
+	"github.com/oooooooo/csvless/internal/testenv"
 )
 
 // hugeCell is a cell far larger than all the memory a screen needs, so
@@ -135,27 +136,26 @@ func TestHugeCell_CellsBesideIt(t *testing.T) {
 }
 
 // TestHugeCell_InTheHeaderIsReadOnce is $ pressed over and over with a huge
-// column name: each press asks for the header, and one that walked over
-// the name again would take at least as long as reading the row does.
+// column name: each press asks for the header, and none may walk over the
+// name again.
 func TestHugeCell_InTheHeaderIsReadOnce(t *testing.T) {
+	read, reads := rowStart, 0
+	t.Cleanup(func() { rowStart = read })
+	rowStart = func(f *csvindex.File, i, limit int) ([]string, error) {
+		if i == 0 {
+			reads++
+		}
+		return read(f, i, limit)
+	}
 	m := newTestModel(t, "id,"+hugeCell+",after\n1,a,p\n2,b,q\n")
-	m.handleKey(key("$"))
-
-	// As many of each: one read is too short for the clock on Windows.
-	const times = 100
-	start := time.Now()
-	for range times {
-		if _, err := m.file.RowStart(0, cellStart); err != nil {
-			t.Fatal(err)
+	for range 3 {
+		m.handleKey(key("$"))
+		if screen := viewText(t, m); !strings.Contains(screen, "after") {
+			t.Fatalf("$ doesn't show the last column:\n%s", screen)
 		}
 	}
-	reads := time.Since(start)
-	start = time.Now()
-	for range times {
-		m.handleKey(key("$"))
-	}
-	if presses := time.Since(start); presses > reads/2 {
-		t.Errorf("%d presses took %v, and as many reads of the header %v", times, presses, reads)
+	if reads != 1 {
+		t.Errorf("the header was read %d times, want once", reads)
 	}
 }
 
@@ -177,7 +177,9 @@ func TestHugeCell_EditedWhileTheFileIsEmptied(t *testing.T) {
 			emptied <- os.Truncate("t.csv", 0)
 		}()
 		m.handleKey(key("v"))
+		t.Cleanup(func() { _ = os.Remove(m.editPath) })
 		if err := <-emptied; err != nil {
+			testenv.SkipIfMapped(t, err)
 			t.Fatal(err)
 		}
 		if !m.editing {

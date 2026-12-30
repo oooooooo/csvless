@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/oooooooo/csvless/internal/csvindex"
+	"github.com/oooooooo/csvless/internal/testenv"
 	"github.com/oooooooo/csvless/internal/tui"
 )
 
@@ -68,6 +69,7 @@ func TestProgram_AsksToReopenAFileCutShort(t *testing.T) {
 	cut := func(content string) {
 		t.Helper()
 		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			testenv.SkipIfMapped(t, err)
 			t.Fatal(err)
 		}
 	}
@@ -162,6 +164,7 @@ func TestProgram_ReopenGuessesTheHeaderAgain(t *testing.T) {
 			}
 			m.Update(size)
 			if err := os.WriteFile(path, []byte(tc.after), 0o644); err != nil {
+				testenv.SkipIfMapped(t, err)
 				t.Fatal(err)
 			}
 			if screen := press("G"); !strings.Contains(screen, "y: reopen") {

@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/oooooooo/csvless/internal/testenv"
 )
 
 // cutFile is content opened with opts and indexed, then cut to size bytes.
@@ -19,6 +21,7 @@ func cutFile(t *testing.T, content string, opts Options, size int64) *File {
 	t.Cleanup(func() { _ = f.Close() })
 	waitIndexed(t, f)
 	if err := os.Truncate(path, size); err != nil {
+		testenv.SkipIfMapped(t, err)
 		t.Fatal(err)
 	}
 	return f

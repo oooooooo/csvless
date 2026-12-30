@@ -13,6 +13,7 @@ import (
 
 	"github.com/oooooooo/csvless/internal/csvindex"
 	"github.com/oooooooo/csvless/internal/fileset"
+	"github.com/oooooooo/csvless/internal/testenv"
 )
 
 // cutShortRows is a file of 40000 data rows, about 600 KB: many pages
@@ -33,6 +34,7 @@ func cutTo(t *testing.T, path, content string) {
 	t.Helper()
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
 	if err != nil {
+		testenv.SkipIfMapped(t, err)
 		t.Fatal(err)
 	}
 	if _, err := f.WriteString(content); err != nil {
@@ -528,6 +530,7 @@ func TestCutShort_WhileIndexing(t *testing.T) {
 	// One truncate, as the file was up to there: cutTo empties the file
 	// before writing, and the indexer may find it empty.
 	if err := os.Truncate("t.csv", 2+8*5); err != nil {
+		testenv.SkipIfMapped(t, err)
 		t.Fatal(err)
 	}
 	awaitReopenQuestion(t, m, "t.csv", 0)

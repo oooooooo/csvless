@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/oooooooo/csvless/internal/testenv"
 )
 
 func TestFile_RawRow_Terminators(t *testing.T) {
@@ -209,6 +211,7 @@ func TestFile_ShiftJISRawRowSurvivesTheFileShrinking(t *testing.T) {
 		t.Fatalf("%d exceptions, copy of %d bytes; want exceptions and no copy", len(f.sjisExceptions), len(f.sjisRaw))
 	}
 	if err := os.Truncate(path, 0); err != nil {
+		testenv.SkipIfMapped(t, err)
 		t.Fatal(err)
 	}
 	for i := range f.RowCount() {

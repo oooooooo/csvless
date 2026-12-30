@@ -289,8 +289,8 @@ func TestOpenGrowing_SurfacesMidGrowthError(t *testing.T) {
 	// failure where callers can see it rather than silently stopping —
 	// the UI otherwise keeps waiting on an index that will never finish.
 	_ = g.osFile.Close()
-	if err := os.WriteFile(path, []byte("a,b\n1,2\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
+	if _, err := w.WriteString("1,2\n"); err != nil {
+		t.Fatalf("WriteString: %v", err)
 	}
 
 	deadline := time.Now().Add(5 * time.Second)

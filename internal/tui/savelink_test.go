@@ -175,6 +175,9 @@ func TestSave_SymlinkSavesToItsTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// On Windows its identity is otherwise read when first compared, from
+	// the file that is there by then.
+	os.SameFile(opened, opened)
 
 	editAndAutosave(t, m, 0, 0, "a", "EDIT")
 	assertSymlink(t, link, target)
@@ -1091,9 +1094,7 @@ func TestSave_HardLinkedThenChangedOnDisk(t *testing.T) {
 	m := newTestModelOpening(t, "test.csv")
 	hardLink(t, "test.csv", "other.csv")
 	editAndAutosave(t, m, 0, 0, "a", "EDIT")
-	if err := os.WriteFile("other.csv", []byte("h\nEXTERNAL CHANGE\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeInPlace(t, "other.csv", "h\nEXTERNAL CHANGE\n")
 	if m.handleKey(key("w")); m.mode != modeConfirmConflict {
 		t.Fatalf("w didn't ask (mode %v)", m.mode)
 	}
@@ -1121,9 +1122,7 @@ func TestSave_ChangedAgainAfterTheQuestion(t *testing.T) {
 	m := newTestModelOpening(t, "test.csv")
 	hardLink(t, "test.csv", "other.csv")
 	editAndAutosave(t, m, 0, 0, "a", "EDIT")
-	if err := os.WriteFile("other.csv", []byte("h\nFIRST CHANGE\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeInPlace(t, "other.csv", "h\nFIRST CHANGE\n")
 	m.handleKey(key("w"))
 	replaceFile(t, "test.csv", "h\nSECOND CHANGE\n")
 	_, save := m.handleKey(key("o"))

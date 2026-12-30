@@ -37,6 +37,12 @@ tasks:
     cmds:
       - go test ./...
 
+  # -p 1: WSL starts Windows programs unreliably when several start at once.
+  test-windows:
+    desc: Run all tests as Windows programs, from WSL
+    cmds:
+      - GOOS=windows CGO_ENABLED=0 go test -p 1 -exec '"{{.ROOT_DIR}}/scripts/run-windows-test.sh"' {{.CLI_ARGS | default "./..."}}
+
   vet:
     desc: Run go vet
     cmds:

@@ -101,7 +101,7 @@ func questionVariants() []questionVariant {
 		}
 	}
 	via := func(link string) func(path string) string {
-		return func(path string) string { return link + " → " + path }
+		return func(path string) string { return link + " → " + filepath.FromSlash(path) }
 	}
 	const longLink = "a-very-long-link-name-to-the-sales-file.csv"
 	changedPrompt := func(after func(*testing.T, string)) func(t *testing.T, path string) *Model {

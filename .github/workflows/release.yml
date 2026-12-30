@@ -31,8 +31,11 @@ jobs:
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.6.0 ./...
       - run: go test ./... -race
 
+  test-windows:
+    uses: ./.github/workflows/test-windows.yml
+
   release:
-    needs: test
+    needs: [test, test-windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1

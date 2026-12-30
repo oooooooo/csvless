@@ -3,6 +3,7 @@ package tui
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -114,6 +115,9 @@ func TestSaveQueue_RefusedEditStaysUnsavedAfterUndo(t *testing.T) {
 // them as one path took a file never saved to for one this session had
 // saved, and replaced it without asking.
 func TestSaveQueue_SymlinkedDirectoriesAreDistinctPaths(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows applies .. before symlinks: the two paths are one file")
+	}
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "other", "sub"), 0o755); err != nil {
 		t.Fatal(err)
