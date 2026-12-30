@@ -31,6 +31,7 @@ Movement and paging follow `less`/`vi`.
 | `&` | Filter rows (`Tab`: `>`, `<`, `=`, regex) |
 | `s` | Sort: ascending → descending → off |
 | `S` | Column sum/avg/min/max |
+| `Esc` / `Ctrl-c` | Stop a running search, filter, sort or `S` |
 | `v` | Edit cell in `$EDITOR` |
 | `y` / `p` | Copy / paste (Linux: `xclip`, `xsel` or `wl-clipboard`) |
 | `U` | Restore cell |

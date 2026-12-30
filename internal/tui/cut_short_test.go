@@ -418,10 +418,12 @@ func TestCutShort_OneOfSeveralFiles(t *testing.T) {
 	_, m := newTestFilesModel(t, cutShortRows(), cutShortRows())
 	m.Init()
 	cutTo(t, "a.csv", "id,name\n1,new-a\n")
-	// A search on a.csv still running when b.csv is shown finds the cut.
+	// A search on a.csv finds the cut, and b.csv is shown before the
+	// program hears of it.
 	m.handleKey(key("/"))
 	m.input.SetValue("name39999")
 	_, search := m.handleSearchKey(keyEnter())
+	found := search()
 	switchTo(t, m, 1)
 	// An edit to b.csv its save leaves unsaved: b.csv is read-only. A
 	// save that landed would put a new b.csv in place of the one shown,
@@ -434,7 +436,7 @@ func TestCutShort_OneOfSeveralFiles(t *testing.T) {
 	if !m.dirty {
 		t.Fatalf("b.csv's edit was saved (%s)", m.statusMsg)
 	}
-	m.Update(search())
+	m.Update(found)
 	deliverCutNotice(t, m)
 	if m.mode != modeNormal {
 		t.Fatalf("mode %v on b.csv after a.csv's notice, want the grid", m.mode)
