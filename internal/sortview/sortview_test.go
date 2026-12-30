@@ -170,6 +170,9 @@ func TestCompute_Stopped(t *testing.T) {
 		for _, at := range []int{0, n / 2, n + 1, 3 * n} {
 			asked := 0
 			order := Compute(n, keys, Asc, numeric, func() bool { asked++; return asked > at })
+			if asked <= at {
+				t.Errorf("numeric %v: never told to stop at %d, asked %d times", numeric, at, asked)
+			}
 			if limit := at + 5*n; asked > limit {
 				t.Errorf("numeric %v, stopped at %d: asked %d times, want at most %d", numeric, at, asked, limit)
 			}
