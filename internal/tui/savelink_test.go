@@ -176,6 +176,9 @@ func TestSave_SymlinkSavesToItsTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// On Windows its identity is otherwise read when first compared, from
+	// the file that is there by then.
+	os.SameFile(opened, opened)
 
 	editAndAutosave(t, m, 0, 0, "a", "EDIT")
 	assertSymlink(t, link, target)
