@@ -177,6 +177,7 @@ func TestHugeCell_EditedWhileTheFileIsEmptied(t *testing.T) {
 			emptied <- os.Truncate("t.csv", 0)
 		}()
 		m.handleKey(key("v"))
+		t.Cleanup(func() { _ = os.Remove(m.editPath) })
 		if err := <-emptied; err != nil {
 			testenv.SkipIfMapped(t, err)
 			t.Fatal(err)
