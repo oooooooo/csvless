@@ -194,7 +194,7 @@ func TestOverwrite_OtherFileOnScreenWhenItLands(t *testing.T) {
 	editAndAutosave(t, m, 0, 0, "a", "EDIT")
 	save := overwrite(t, m)
 	edit(m, 1, 0, "b", "WHILE")
-	m.switchSheet(1)
+	m.switchSheet(1, 1)
 	next := deliver(m, save())
 	if next == nil {
 		t.Fatalf("nothing saved a.csv's edit made while o ran: %s", m.statusMsg)
@@ -245,7 +245,7 @@ func TestOverwrite_RefusedEditStaysUnsavedUntilAsked(t *testing.T) {
 	steps := []func() tea.Cmd{
 		func() tea.Cmd { _, c := m.handleKey(key("q")); _, d := m.handleKey(key("x")); return tea.Batch(c, d) },
 		func() tea.Cmd { m.handleKey(key("w")); _, c := m.handleKey(key("x")); return c },
-		func() tea.Cmd { m.switchSheet(1); m.switchSheet(-1); return nil },
+		func() tea.Cmd { m.switchSheet(1, 1); m.switchSheet(-1, 1); return nil },
 		func() tea.Cmd { _, c := m.Update(tickMsg{}); return c },
 	}
 	for _, step := range steps {

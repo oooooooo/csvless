@@ -563,7 +563,7 @@ func TestQuotes_PipedInputReadsAQuoteInsideAField(t *testing.T) {
 // ";" opens a quoted section across a line break.
 func TestQuotes_SwitchingToAnotherFileReadsItsQuotes(t *testing.T) {
 	_, m := newTestFilesModel(t, "a,b\n1,2\n", "a;b\n5\" x;tv\n7;\"q\nr\"\n")
-	m.switchSheet(1)
+	m.switchSheet(1, 1)
 	view := viewText(t, m)
 	assertLine(t, view, 1, `5" x`, "tv")
 	assertLine(t, view, 2, "7", "q")

@@ -476,7 +476,7 @@ func TestSwitchSheet_ResetsPerSheetViewState(t *testing.T) {
 		t.Fatalf("sortCol = %d, want 0 before switching", m.sortCol)
 	}
 
-	m.switchSheet(1)
+	m.switchSheet(1, 1)
 	if m.sheetIndex != 1 {
 		t.Fatalf("sheetIndex = %d, want 1", m.sheetIndex)
 	}
@@ -497,7 +497,7 @@ func TestSwitchSheet_PreservesOverlayAcrossSwitchAndBack(t *testing.T) {
 	m.overlay.Set(0, 0, "edited")
 	m.dirty = true
 
-	m.switchSheet(1)
+	m.switchSheet(1, 1)
 	if m.sheetIndex != 1 {
 		t.Fatalf("sheetIndex = %d, want 1", m.sheetIndex)
 	}
@@ -505,7 +505,7 @@ func TestSwitchSheet_PreservesOverlayAcrossSwitchAndBack(t *testing.T) {
 		t.Error("sheet two's fresh overlay unexpectedly already has an edit")
 	}
 
-	m.switchSheet(-1)
+	m.switchSheet(-1, 1)
 	if m.sheetIndex != 0 {
 		t.Fatalf("sheetIndex = %d, want 0", m.sheetIndex)
 	}
@@ -522,7 +522,7 @@ func TestAnyDirty_ReflectsEditsOnOtherSheets(t *testing.T) {
 
 	m.overlay.Set(0, 0, "edited")
 	m.dirty = true
-	m.switchSheet(1) // banks sheet one's dirty=true into sheetDirty
+	m.switchSheet(1, 1) // banks sheet one's dirty=true into sheetDirty
 
 	if m.dirty {
 		t.Fatal("current sheet (two) should not itself be dirty")
@@ -540,7 +540,7 @@ func TestHandleKey_QuitAsksForConfirmationForEditOnAnotherSheet(t *testing.T) {
 
 	m.overlay.Set(0, 0, "edited")
 	m.dirty = true
-	m.switchSheet(1)
+	m.switchSheet(1, 1)
 
 	_, cmd := m.handleKey(key("q"))
 	if cmd != nil {
@@ -615,7 +615,7 @@ func TestHandleConfirmQuitKey_WSavesEveryDirtySheetThenQuits(t *testing.T) {
 	// two sheets each with a banked/live unsaved edit.
 	m.overlay.Set(0, 0, "one-edit")
 	m.dirty = true
-	m.switchSheet(1)
+	m.switchSheet(1, 1)
 	m.overlay.Set(0, 0, "two-edit")
 	m.dirty = true
 
@@ -990,7 +990,7 @@ func TestTotalUnsavedEdits_CountsAcrossSheets(t *testing.T) {
 
 	m.overlay.Set(0, 0, "edited")
 	m.dirty = true
-	m.switchSheet(1) // banks sheet one's 1-edit overlay
+	m.switchSheet(1, 1) // banks sheet one's 1-edit overlay
 
 	if got := m.totalUnsavedEdits(); got != 1 {
 		t.Errorf("totalUnsavedEdits() = %d, want 1 (sheet one's banked edit)", got)
@@ -1785,8 +1785,8 @@ func TestTotalUnsavedEdits_RevisitedSheetCountedOnce(t *testing.T) {
 
 	m.overlay.Set(0, 0, "edited")
 	m.dirty = true
-	m.switchSheet(1)
-	m.switchSheet(-1)
+	m.switchSheet(1, 1)
+	m.switchSheet(-1, 1)
 
 	if got := m.totalUnsavedEdits(); got != 1 {
 		t.Errorf("totalUnsavedEdits() = %d, want 1", got)
@@ -1841,7 +1841,7 @@ func TestUpdate_ResultFromPreviousSheetIsIgnored(t *testing.T) {
 			if cmd == nil {
 				t.Fatal("expected the job to start")
 			}
-			m.switchSheet(1)
+			m.switchSheet(1, 1)
 			m.Update(cmd())
 			tc.check(t, m)
 
@@ -1866,7 +1866,7 @@ func TestEditorDone_RecordsTheSheetEdited(t *testing.T) {
 		"one": {{"h"}, {"a"}},
 		"two": {{"h"}, {"b"}},
 	}, []string{"one", "two"})
-	m.switchSheet(1)
+	m.switchSheet(1, 1)
 
 	path, err := writeEditTempFile("b")
 	if err != nil {
@@ -1889,14 +1889,14 @@ func TestUpdate_EditorResultAfterSwitchStaysOnItsSheet(t *testing.T) {
 		"one": {{"h"}, {"a"}},
 		"two": {{"h"}, {"b"}},
 	}, []string{"one", "two"})
-	m.switchSheet(1)
+	m.switchSheet(1, 1)
 
 	m.Update(editorFinishedMsg{sheet: 0, row: 0, col: 0, original: "a", value: "EDIT"})
 
 	if m.overlay.Len() != 0 || m.dirty {
 		t.Errorf("edit made on sheet one landed on sheet two: overlay len=%d dirty=%v", m.overlay.Len(), m.dirty)
 	}
-	m.switchSheet(-1)
+	m.switchSheet(-1, 1)
 	if v, ok := m.overlay.Get(0, 0); !ok || v != "EDIT" || !m.dirty {
 		t.Errorf("sheet one after switching back: (0,0)=%q,%v dirty=%v, want the edit kept and unsaved", v, ok, m.dirty)
 	}
@@ -2197,9 +2197,9 @@ func TestWorkbook_FormulaPreviewSeesOtherSheetsEdits(t *testing.T) {
 		"one": {{"h"}, {"x"}},
 		"two": {{"h"}, {"1"}},
 	}, []string{"one", "two"})
-	m.switchSheet(1)
+	m.switchSheet(1, 1)
 	m.Update(editorFinishedMsg{sheet: 1, row: 0, col: 0, original: "1", value: "5"})
-	m.switchSheet(-1)
+	m.switchSheet(-1, 1)
 	m.Update(editorFinishedMsg{sheet: 0, row: 0, col: 0, original: "x", value: "=two!A2*2"})
 	settlePreview(t, m)
 	if got, _ := m.cellValue(0, 0); got != "10" {

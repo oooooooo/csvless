@@ -167,7 +167,7 @@ func TestEmptyFile_SheetWithNoCell(t *testing.T) {
 		"empty": {},
 	}, []string{"data", "empty"})
 	m.View()
-	m.switchSheet(1)
+	m.switchSheet(1, 1)
 	if m.sheetIndex != 1 {
 		t.Fatalf("on sheet %d: %s", m.sheetIndex, m.statusMsg)
 	}
