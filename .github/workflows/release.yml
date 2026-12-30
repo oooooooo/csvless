@@ -12,6 +12,13 @@ on:
         required: false
         default: ""
 
+# One release at a time, in the order of the pushes: two at once collided
+# pushing the Homebrew formula, and an older one ending last would point it
+# back. queue: max keeps every waiting run, not only the newest.
+concurrency:
+  group: ${{ github.workflow }}
+  queue: max
+
 permissions:
   contents: write
 
