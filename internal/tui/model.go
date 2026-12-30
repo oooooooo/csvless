@@ -3472,14 +3472,14 @@ func (m *Model) runSave(req saveRequest) tea.Cmd {
 		if preamble := file.Preamble(); preamble != nil {
 			if _, err = tmp.Write(preamble); err != nil {
 				_ = tmp.Close()
-				_ = os.Remove(tmpPath)
+				removeTemp(tmpPath)
 				return saveResultMsg{path: path, req: req, saved: saved, err: err}
 			}
 		}
 		err = edits.WriteCSV(tmp, file, headerRows, n, overlay)
 		if err != nil {
 			_ = tmp.Close()
-			_ = os.Remove(tmpPath)
+			removeTemp(tmpPath)
 			// The rows past the cut can't be read: WriteCSV says only
 			// which one it stopped at. It can stop at an edited row before
 			// the cut too, one written over so that it splits differently,
@@ -3492,7 +3492,7 @@ func (m *Model) runSave(req saveRequest) tea.Cmd {
 		}
 		found, warn, landed, err := saves.replace(tmp, dest, job)
 		if err != nil {
-			_ = os.Remove(tmpPath)
+			removeTemp(tmpPath)
 			return saveResultMsg{path: path, req: req, saved: saved, err: err, found: found}
 		}
 		return saveResultMsg{path: path, req: req, saved: saved, warn: warn, written: landed}
@@ -3583,12 +3583,12 @@ func (m *Model) runSaveWorkbook(req saveRequest) tea.Cmd {
 		tmpPath := tmp.Name()
 		if err := wb.Save(tmp, overlays, headerRows); err != nil {
 			_ = tmp.Close()
-			_ = os.Remove(tmpPath)
+			removeTemp(tmpPath)
 			return saveResultMsg{path: path, req: req, saved: overlays, err: err}
 		}
 		found, warn, landed, err := saves.replace(tmp, dest, job)
 		if err != nil {
-			_ = os.Remove(tmpPath)
+			removeTemp(tmpPath)
 			return saveResultMsg{path: path, req: req, saved: overlays, err: err, found: found}
 		}
 		return saveResultMsg{path: path, req: req, workbook: true, saved: overlays, warn: warn, written: landed}

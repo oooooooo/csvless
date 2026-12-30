@@ -68,3 +68,11 @@ func syncDirectory(dir string) error {
 
 // makeReplaceable is a no-op: a rename may replace a read-only file.
 func makeReplaceable(string, os.FileInfo) (restore func(), err error) { return func() {}, nil }
+
+// createTemp creates the file name, which must not exist.
+func createTemp(name string, perm os.FileMode, _ string) (*os.File, error) {
+	return os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, perm)
+}
+
+// removeTemp removes the temp file of a save that failed.
+func removeTemp(name string) { _ = os.Remove(name) }
