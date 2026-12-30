@@ -438,31 +438,23 @@ func decodeQuotedFieldBytes(raw []byte) []byte {
 
 // unescape is decodeQuotedFieldBytes of what is between the quotes.
 func unescape(inner []byte) []byte {
-	return replacePairs(replacePairs(inner, '"', '"', '"'), '\r', '\n', '\n')
+	return replacePairs(replacePairs(inner, `""`, '"'), "\r\n", '\n')
 }
 
-// replacePairs is s with each first followed by second made into one with:
-// s itself if it has no first. Unlike bytes.ReplaceAll, which counts the
-// pairs and then looks for that many, it goes through s once: s can be a
-// mapped file that another program is writing over, and a pair gone after
-// it was counted made ReplaceAll panic.
-func replacePairs(s []byte, first, second, with byte) []byte {
-	i := bytes.IndexByte(s, first)
+// replacePairs is s with each pair of bytes made into the one byte with:
+// s itself if it has none. Unlike bytes.ReplaceAll, which counts the pairs
+// and then looks for that many, it goes through s once: s can be a mapped
+// file that another program is writing over, and a pair gone after it was
+// counted made ReplaceAll panic.
+func replacePairs(s []byte, pair string, with byte) []byte {
+	i := bytes.Index(s, []byte(pair))
 	if i < 0 {
 		return s
 	}
 	out := make([]byte, 0, len(s))
-	for i >= 0 {
-		out = append(out, s[:i]...)
-		s = s[i:]
-		if len(s) > 1 && s[1] == second {
-			out = append(out, with)
-			s = s[2:]
-		} else {
-			out = append(out, first)
-			s = s[1:]
-		}
-		i = bytes.IndexByte(s, first)
+	for ; i >= 0; i = bytes.Index(s, []byte(pair)) {
+		out = append(append(out, s[:i]...), with)
+		s = s[i+len(pair):]
 	}
 	return append(out, s...)
 }
