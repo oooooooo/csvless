@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/oooooooo/csvless/internal/testenv"
 )
 
 // openContent opens content as a file, every row indexed.
@@ -143,6 +145,7 @@ func writeOver(t *testing.T, f *File, content string, size int64) {
 		t.Fatal(err)
 	}
 	if err := w.Truncate(size); err != nil {
+		testenv.SkipIfMapped(t, err)
 		t.Fatal(err)
 	}
 }
