@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
@@ -45,10 +46,10 @@ const indexPollInterval = 100 * time.Millisecond
 // still reachable via the ExpandCell action.
 const maxColWidth = 40
 
-// cellStart is how many bytes of a cell the grid reads: twice what
-// layout.PrepareCell looks at for maxColWidth cells (4 bytes each and one
-// more cell), so what it draws is what it would draw of the whole cell.
-const cellStart = 2 * 4 * (maxColWidth + 1)
+// cellStart is how many bytes of a cell the grid reads: more than
+// layout.PrepareCell looks at for maxColWidth cells, by a rune, so it draws
+// what it would draw of the whole cell, and knows when there is more.
+const cellStart = layout.BytesPerCell*(maxColWidth+1) + utf8.UTFMax
 
 const (
 	separator = " "
