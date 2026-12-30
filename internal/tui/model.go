@@ -186,7 +186,7 @@ func (m *Model) setStatus(kind statusKind, format string, args ...any) {
 	m.statusKind = kind
 }
 
-// endBusyNotice clears notice, a "still …; please wait" refusal of a
+// endBusyNotice clears notice, a "still …; Esc stops it" refusal of a
 // second scan, once the scan it waited on is done, so the footer does
 // not go on saying it is busy.
 func (m *Model) endBusyNotice(notice string) {
@@ -449,6 +449,8 @@ type Model struct {
 	// how many times it's pressed — indistinguishable from sort simply not
 	// working.
 	sorting bool
+	// jobs are the runs those four guard, to stop them by (see stopJob).
+	jobs [jobKinds]*job
 	// maxOrderRows is the constant of that name, but in tests, which can't
 	// have a file of that many rows. int64, as int may have 32 bits.
 	maxOrderRows int64
@@ -1788,11 +1790,10 @@ func (m *Model) resetView() {
 	m.viewportLeft = 0
 	m.order = rowOrder{}
 	m.sumCol = -1
-	m.summing = false
+	m.stopJob(sumJob)
 	m.filterQuery = ""
 	m.filterExtended = false
-	m.filtering = false
-	m.endBusyNotice("still filtering; please wait")
+	m.stopJob(filterJob)
 	m.columnsDrawn = 0
 	m.colWidthSeen = nil
 	m.widthCacheRows = nil
@@ -1814,12 +1815,14 @@ func (m *Model) resetView() {
 // dropped, so nothing is left waiting on them.
 func (m *Model) rowsChanged() {
 	m.viewGen++
-	m.sorting = false
-	m.searching = false
-	m.summing = false
-	m.endBusyNotice("still sorting; please wait")
-	m.endBusyNotice("still searching; please wait")
-	m.endBusyNotice("still summing; please wait")
+	m.stopRowScans()
+}
+
+// stopRowScans stops the scans over the rows shown.
+func (m *Model) stopRowScans() {
+	m.stopJob(sortJob)
+	m.stopJob(searchJob)
+	m.stopJob(sumJob)
 }
 
 // resetSortAndCursor invalidates any active sort and returns the cursor
@@ -1841,6 +1844,7 @@ func (m *Model) resetSortAndCursor() {
 
 type sortResultMsg struct {
 	gen   int // viewGen when the job started
+	job   *job
 	col   int
 	dir   sortview.Order
 	order []uint32
@@ -1857,6 +1861,7 @@ type sortResultMsg struct {
 // the whole file", which call for different messages (see Update).
 type searchResultMsg struct {
 	gen                int // viewGen when the job started
+	job                *job
 	query              string
 	foundRow, foundCol int
 	wrapped            bool
@@ -1945,11 +1950,11 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, pollIndex()
 
 	case sortResultMsg:
-		if msg.gen != m.viewGen {
+		if msg.gen != m.viewGen || msg.job.stopped() {
 			return m, nil
 		}
 		m.sorting = false
-		m.endBusyNotice("still sorting; please wait")
+		m.endBusyNotice(busySorting)
 		m.sortCol = msg.col
 		m.sortDir = msg.dir
 		m.order.sort = msg.order
@@ -1957,11 +1962,11 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case filterResultMsg:
-		if msg.gen != m.sheetGen {
+		if msg.gen != m.sheetGen || msg.job.stopped() {
 			return m, nil
 		}
 		m.filtering = false
-		m.endBusyNotice("still filtering; please wait")
+		m.endBusyNotice(busyFiltering)
 		m.rowsChanged()
 		m.filterQuery = msg.query
 		m.filterExtended = msg.extended
@@ -1974,11 +1979,11 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case sumResultMsg:
-		if msg.gen != m.viewGen {
+		if msg.gen != m.viewGen || msg.job.stopped() {
 			return m, nil
 		}
 		m.summing = false
-		m.endBusyNotice("still summing; please wait")
+		m.endBusyNotice(busySumming)
 		m.sumCol = msg.col
 		m.sumResult = msg.stats
 		return m, nil
@@ -2073,7 +2078,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.copyDone(msg)
 
 	case searchResultMsg:
-		if msg.gen != m.viewGen {
+		if msg.gen != m.viewGen || msg.job.stopped() {
 			return m, nil
 		}
 		m.searching = false
@@ -2367,6 +2372,8 @@ func (m *Model) dispatchAction(action keymap.Action, count string) tea.Cmd {
 		cmd = m.undoCell()
 	case keymap.Save:
 		cmd, _ = m.startSaveOrPrompt()
+	case keymap.Cancel:
+		m.cancelScans()
 	case keymap.ToggleSort:
 		cmd = m.toggleSort()
 	case keymap.Search:
@@ -3731,7 +3738,7 @@ func (m *Model) startSearchEntry(forward bool) tea.Cmd {
 		return nil
 	}
 	if m.searching {
-		m.setStatus(statusNeutral, "still searching; please wait")
+		m.setStatus(statusNeutral, busySearching)
 		return nil
 	}
 	m.searchPending = false
@@ -3762,6 +3769,7 @@ func (m *Model) handleSearchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		forward := m.searchEntryForward
+		m.startJob(searchJob)
 		m.searching = true
 		m.searchQuery = query
 		m.searchRe = re
@@ -3785,9 +3793,10 @@ func (m *Model) searchAgain(forward bool) tea.Cmd {
 		return nil
 	}
 	if m.searching {
-		m.setStatus(statusNeutral, "still searching; please wait")
+		m.setStatus(statusNeutral, busySearching)
 		return nil
 	}
+	m.startJob(searchJob)
 	m.searching = true
 	return m.startSearch(m.searchRe, m.searchQuery, forward)
 }
@@ -3830,6 +3839,7 @@ func isPlainLiteral(pattern string) bool {
 // edits.Overlay isn't safe for concurrent access from this background
 // goroutine while the main loop can mutate it via 'e'.
 func (m *Model) startSearch(re *regexp.Regexp, query string, forward bool) tea.Cmd {
+	j := m.jobs[searchJob]
 	file := m.file
 	n := m.dataRowCount()
 	order := m.order
@@ -3838,12 +3848,12 @@ func (m *Model) startSearch(re *regexp.Regexp, query string, forward bool) tea.C
 	fromRow, fromCol := m.row, m.col
 	edited, ready := m.scanEdits()
 	if !ready {
-		return m.waitForPreview(m.viewGen, func() tea.Cmd { return m.startSearch(re, query, forward) })
+		return m.waitForPreview(m.viewGen, unlessStopped(j, func() tea.Cmd { return m.startSearch(re, query, forward) }))
 	}
 	gen := m.viewGen
 	return func() tea.Msg {
-		row, col, wrapped := findMatch(file, edited, n, order, headerRows, re, query, plain, forward, fromRow, fromCol)
-		return searchResultMsg{gen: gen, query: query, foundRow: row, foundCol: col, wrapped: wrapped, fromRow: fromRow, fromCol: fromCol}
+		row, col, wrapped := findMatch(j, file, edited, n, order, headerRows, re, query, plain, forward, fromRow, fromCol)
+		return searchResultMsg{gen: gen, job: j, query: query, foundRow: row, foundCol: col, wrapped: wrapped, fromRow: fromRow, fromCol: fromCol}
 	}
 }
 
@@ -3866,7 +3876,7 @@ func (m *Model) startSearch(re *regexp.Regexp, query string, forward bool) tea.C
 // has regex metacharacters, or the search is case-insensitive), there's no
 // way to pre-filter on raw bytes at all, so every row goes straight to a
 // full decode.
-func findMatch(file *csvindex.File, edited *edits.Overlay, n int, order rowOrder, headerRows int, re *regexp.Regexp, query string, plain bool, forward bool, fromRow, fromCol int) (row, col int, wrapped bool) {
+func findMatch(j *job, file *csvindex.File, edited *edits.Overlay, n int, order rowOrder, headerRows int, re *regexp.Regexp, query string, plain bool, forward bool, fromRow, fromCol int) (row, col int, wrapped bool) {
 	if n == 0 {
 		return -1, -1, false
 	}
@@ -3883,7 +3893,7 @@ func findMatch(file *csvindex.File, edited *edits.Overlay, n int, order rowOrder
 	// in the search direction: the rest of the start row, every other row,
 	// then the start row again up to and including the starting cell, so a
 	// search whose only match is the cursor's own cell ends back on it.
-	for step := 0; step <= n; step++ {
+	for step := 0; step <= n && !j.stopped(); step++ {
 		pos := wrapIndex(start+step*dir, n)
 		lo, hi := 0, math.MaxInt
 		switch {
@@ -4087,7 +4097,7 @@ func (m *Model) startFilterEntry() tea.Cmd {
 		return nil
 	}
 	if m.filtering {
-		m.setStatus(statusNeutral, "still filtering; please wait")
+		m.setStatus(statusNeutral, busyFiltering)
 		return nil
 	}
 	m.input = newInput()
@@ -4148,6 +4158,9 @@ func (m *Model) handleFilterKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				}
 			}
 		}
+		// The filter would drop their results (see filterResultMsg).
+		m.stopRowScans()
+		m.startJob(filterJob)
 		m.filtering = true
 		return m, m.startFilterScan(query, extended, re)
 	}
@@ -4161,6 +4174,7 @@ func (m *Model) handleFilterKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // alongside query (see filterPrompt).
 type filterResultMsg struct {
 	gen      int // sheetGen when the job started
+	job      *job
 	query    string
 	extended bool
 	rows     []uint32
@@ -4177,17 +4191,18 @@ type filterResultMsg struct {
 // query itself is being matched as a regex rather than a comparison
 // expression (see handleFilterKey).
 func (m *Model) startFilterScan(query string, extended bool, re *regexp.Regexp) tea.Cmd {
+	j := m.jobs[filterJob]
 	file := m.file
 	headerRows := m.headerRows
 	n := max(m.file.RowCount()-headerRows, 0)
 	edited, ready := m.scanEdits()
 	if !ready {
-		return m.waitForPreview(-1, func() tea.Cmd { return m.startFilterScan(query, extended, re) })
+		return m.waitForPreview(-1, unlessStopped(j, func() tea.Cmd { return m.startFilterScan(query, extended, re) }))
 	}
 	gen := m.sheetGen
 	return func() tea.Msg {
-		rows := filterRows(file, edited, n, headerRows, query, extended, re)
-		return filterResultMsg{gen: gen, query: query, extended: extended, rows: rows}
+		rows := filterRows(j, file, edited, n, headerRows, query, extended, re)
+		return filterResultMsg{gen: gen, job: j, query: query, extended: extended, rows: rows}
 	}
 }
 
@@ -4271,7 +4286,7 @@ func matchFilterOperator(field, op, operand string) bool {
 // and then matches each field either against re (regex; re != nil) or, if
 // re is nil, against a comparison expression via
 // splitFilterOperator/matchFilterOperator.
-func filterRows(file *csvindex.File, edited *edits.Overlay, n, headerRows int, query string, extended bool, re *regexp.Regexp) []uint32 {
+func filterRows(j *job, file *csvindex.File, edited *edits.Overlay, n, headerRows int, query string, extended bool, re *regexp.Regexp) []uint32 {
 	if n == 0 {
 		return []uint32{}
 	}
@@ -4297,7 +4312,7 @@ func filterRows(file *csvindex.File, edited *edits.Overlay, n, headerRows int, q
 	results := make([][]uint32, parallelWorkers(n))
 	parallelChunks(n, func(w, start, end int) {
 		var local []uint32
-		for i := start; i < end; i++ {
+		for i := start; i < end && !j.stopped(); i++ {
 			if edited.HasRow(i) {
 				if editedRowMatches(file, edited, i, headerRows, fieldMatches) {
 					local = append(local, uint32(i))
@@ -4358,7 +4373,7 @@ func (m *Model) toggleSort() tea.Cmd {
 		return nil
 	}
 	if m.sorting {
-		m.setStatus(statusNeutral, "still sorting; please wait")
+		m.setStatus(statusNeutral, busySorting)
 		return nil
 	}
 
@@ -4380,25 +4395,27 @@ func (m *Model) toggleSort() tea.Cmd {
 		m.row, m.viewportTop = 0, 0
 		return nil
 	}
+	m.startJob(sortJob)
 	m.sorting = true
 	return m.startSort(col, next)
 }
 
 func (m *Model) startSort(col int, dir sortview.Order) tea.Cmd {
+	j := m.jobs[sortJob]
 	file := m.file
 	n := m.dataRowCount()
 	headerRows := m.headerRows
 	universe := m.order.filter
 	edited, ready := m.scanEdits()
 	if !ready {
-		return m.waitForPreview(m.viewGen, func() tea.Cmd { return m.startSort(col, dir) })
+		return m.waitForPreview(m.viewGen, unlessStopped(j, func() tea.Cmd { return m.startSort(col, dir) }))
 	}
 	gen := m.viewGen
 	return func() tea.Msg {
-		keys := extractSortKeys(file, edited, universe, n, col, headerRows)
+		keys := extractSortKeys(j, file, edited, universe, n, col, headerRows)
 		numeric := sortview.LooksNumeric(keys)
-		order := sortview.Compute(n, keys, dir, numeric)
-		return sortResultMsg{gen: gen, col: col, dir: dir, order: order}
+		order := sortview.Compute(n, keys, dir, numeric, j.stopped)
+		return sortResultMsg{gen: gen, job: j, col: col, dir: dir, order: order}
 	}
 }
 
@@ -4414,10 +4431,10 @@ func (m *Model) startSort(col int, dir sortview.Order) tea.Cmd {
 // extraction is also split across worker goroutines, each owning a
 // disjoint slice of keys — see parallelChunks for the fan-out shape and
 // why one CPU is left for bubbletea's renderer.
-func extractSortKeys(file *csvindex.File, edited *edits.Overlay, universe []uint32, n, col, headerRows int) []string {
+func extractSortKeys(j *job, file *csvindex.File, edited *edits.Overlay, universe []uint32, n, col, headerRows int) []string {
 	keys := make([]string, n)
 	parallelChunks(n, func(_, start, end int) {
-		for i := start; i < end; i++ {
+		for i := start; i < end && !j.stopped(); i++ {
 			dr := universeRow(universe, i)
 			if v, ok := edited.Get(dr, col); ok {
 				keys[i] = v
@@ -4465,6 +4482,7 @@ type sumStats struct {
 // sumResultMsg reports an async column-sum scan's outcome for col.
 type sumResultMsg struct {
 	gen   int // viewGen when the job started
+	job   *job
 	col   int
 	stats sumStats
 }
@@ -4486,9 +4504,10 @@ func (m *Model) toggleSum() tea.Cmd {
 		return nil
 	}
 	if m.summing {
-		m.setStatus(statusNeutral, "still summing; please wait")
+		m.setStatus(statusNeutral, busySumming)
 		return nil
 	}
+	m.startJob(sumJob)
 	m.summing = true
 	return m.startSum(m.col)
 }
@@ -4501,17 +4520,18 @@ func (m *Model) toggleSum() tea.Cmd {
 // nothing for a sort permutation to usefully contribute here, unlike
 // filter which actually changes which rows are included at all.
 func (m *Model) startSum(col int) tea.Cmd {
+	j := m.jobs[sumJob]
 	file := m.file
 	n := m.dataRowCount()
 	headerRows := m.headerRows
 	universe := m.order.filter
 	edited, ready := m.scanEdits()
 	if !ready {
-		return m.waitForPreview(m.viewGen, func() tea.Cmd { return m.startSum(col) })
+		return m.waitForPreview(m.viewGen, unlessStopped(j, func() tea.Cmd { return m.startSum(col) }))
 	}
 	gen := m.viewGen
 	return func() tea.Msg {
-		return sumResultMsg{gen: gen, col: col, stats: computeSum(file, edited, universe, n, col, headerRows)}
+		return sumResultMsg{gen: gen, job: j, col: col, stats: computeSum(j, file, edited, universe, n, col, headerRows)}
 	}
 }
 
@@ -4558,7 +4578,7 @@ func parseNumericField(field string) (float64, bool) {
 // of memory tradeoff for the project (an int per entry instead of a
 // zero-size struct{}, to support topValue/topCount below, doesn't change
 // that).
-func computeSum(file *csvindex.File, edited *edits.Overlay, universe []uint32, n, col, headerRows int) sumStats {
+func computeSum(j *job, file *csvindex.File, edited *edits.Overlay, universe []uint32, n, col, headerRows int) sumStats {
 	if n == 0 {
 		return sumStats{}
 	}
@@ -4572,7 +4592,7 @@ func computeSum(file *csvindex.File, edited *edits.Overlay, universe []uint32, n
 	parallelChunks(n, func(w, start, end int) {
 		p := partial{freq: make(map[string]int)}
 		haveNumeric := false
-		for i := start; i < end; i++ {
+		for i := start; i < end && !j.stopped(); i++ {
 			dr := universeRow(universe, i)
 			v, ok := edited.Get(dr, col)
 			if !ok {
@@ -4623,6 +4643,9 @@ func computeSum(file *csvindex.File, edited *edits.Overlay, universe []uint32, n
 			}
 		}
 		for v, c := range p.freq {
+			if j.stopped() {
+				return sumStats{}
+			}
 			freq[v] += c
 		}
 	}
@@ -6625,6 +6648,7 @@ func HelpSections(editEntry, saveEntry HelpEntry) []HelpSection {
 			{"S", "sum/avg/min/max (S again: off; H: full precision)"},
 		}},
 		{"Other", []HelpEntry{
+			{"Esc / C-c", "stop a search, filter, sort or S"},
 			{"q", "quit"},
 			{"H", "this help"},
 		}},

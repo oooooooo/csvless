@@ -3044,7 +3044,7 @@ func TestHandleKey_CtrlDAndCtrlUHalfPage(t *testing.T) {
 // for a long time without ever being bound in keymap.Vi().
 func TestHelpSections_EveryAdvertisedKeyIsBound(t *testing.T) {
 	named := map[string]string{
-		"SPACE": "space", "CR": "enter",
+		"SPACE": "space", "CR": "enter", "Esc": "esc",
 		"←": "left", "→": "right", "↑": "up", "↓": "down",
 	}
 	km := keymap.Vi()

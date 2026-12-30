@@ -39,6 +39,7 @@ const (
 	PasteCell
 	NextSheet
 	PrevSheet
+	Cancel
 )
 
 // Map binds key strings (as reported by bubbletea's key.String(), e.g. "h",
@@ -98,6 +99,8 @@ func Vi() Map {
 		"H":      Help, // capitalized since "?" now means SearchBackward, not help
 		"y":      CopyCell,
 		"p":      PasteCell,
+		"esc":    Cancel,
+		"ctrl+c": Cancel, // less: ^C stops a search
 	}
 }
 

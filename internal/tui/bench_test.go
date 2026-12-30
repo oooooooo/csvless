@@ -213,7 +213,7 @@ func BenchmarkFindMatch_CaseInsensitive_WideRows(b *testing.B) {
 	n := m.dataRowCount()
 	b.ReportAllocs()
 	for b.Loop() {
-		row, _, _ := findMatch(m.file, edits.New(), n, rowOrder{}, m.headerRows, re, "needle", false, true, 0, -1)
+		row, _, _ := findMatch(nil, m.file, edits.New(), n, rowOrder{}, m.headerRows, re, "needle", false, true, 0, -1)
 		if row != rows-1 {
 			b.Fatalf("row = %d, want %d", row, rows-1)
 		}
@@ -234,7 +234,7 @@ func BenchmarkFilterRows_Extended_WideRows(b *testing.B) {
 	n := m.dataRowCount()
 	b.ReportAllocs()
 	for b.Loop() {
-		got := filterRows(m.file, edits.New(), n, m.headerRows, "needle", true, re)
+		got := filterRows(nil, m.file, edits.New(), n, m.headerRows, "needle", true, re)
 		if len(got) != 1 || got[0] != rows-1 {
 			b.Fatalf("filterRows = %v, want [%d]", got, rows-1)
 		}

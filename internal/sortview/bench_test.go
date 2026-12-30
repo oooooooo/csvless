@@ -58,7 +58,7 @@ func BenchmarkCompute(b *testing.B) {
 			b.Run(fmt.Sprintf("%s/%d", label, n), func(b *testing.B) {
 				b.ReportAllocs()
 				for b.Loop() {
-					Compute(n, keys, Asc, numeric)
+					Compute(n, keys, Asc, numeric, never)
 				}
 			})
 		}

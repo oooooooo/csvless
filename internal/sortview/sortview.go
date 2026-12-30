@@ -31,7 +31,10 @@ const numericSampleSize = 100
 // (the file's original order). Ties keep their original relative order
 // (stable), so sorting the same column twice in the same direction is a
 // no-op and toggling directions doesn't scramble equal rows.
-func Compute(n int, keys []string, dir Order, numeric bool) []uint32 {
+//
+// Once stopped reports true, the order is of no use and comes soon: with
+// every two rows equal, little of the sort is left.
+func Compute(n int, keys []string, dir Order, numeric bool, stopped func() bool) []uint32 {
 	order := make([]uint32, n)
 	for i := range order {
 		order[i] = uint32(i)
@@ -42,10 +45,13 @@ func Compute(n int, keys []string, dir Order, numeric bool) []uint32 {
 
 	cmp := stringCompare(keys)
 	if numeric {
-		cmp = numericCompare(keys, n)
+		cmp = numericCompare(keys, n, stopped)
 	}
 
 	slices.SortStableFunc(order, func(a, b uint32) int {
+		if stopped() {
+			return 0
+		}
 		if dir == Asc {
 			return cmp(a, b)
 		}
@@ -107,10 +113,13 @@ func stringCompare(keys []string) func(a, b uint32) int {
 // contract is unchanged (pinned by TestCompute_Numeric_MixedParseFailures
 // and friends): parsable values sort numerically before unparsable ones,
 // and unparsable pairs fall back to comparing the raw strings.
-func numericCompare(keys []string, n int) func(a, b uint32) int {
+func numericCompare(keys []string, n int, stopped func() bool) func(a, b uint32) int {
 	vals := make([]float64, n)
 	parsed := make([]bool, n)
 	for i := range n {
+		if stopped() {
+			break
+		}
 		v, err := strconv.ParseFloat(normalizeNumeric(keys[i]), 64)
 		vals[i] = v
 		parsed[i] = err == nil
