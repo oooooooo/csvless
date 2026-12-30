@@ -3473,7 +3473,10 @@ func (m *Model) runSave(req saveRequest) tea.Cmd {
 			_ = tmp.Close()
 			_ = os.Remove(tmpPath)
 			// The rows past the cut can't be read: WriteCSV says only
-			// which one it stopped at.
+			// which one it stopped at. It can stop at an edited row before
+			// the cut too, one written over so that it splits differently,
+			// so look for the cut first.
+			file.HasRow(file.RowCount() - 1)
 			if isCut(file) {
 				err = &fs.PathError{Op: "save", Path: path, Err: csvindex.ErrCutShort}
 			}

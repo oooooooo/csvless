@@ -207,7 +207,7 @@ func withoutLastCR(span []byte) []byte {
 // bytes. A field with no quote is valid; one with a quote is valid only
 // as one quoted section.
 func shownFields(span []byte, delimiter rune) (fields []string, malformed []int) {
-	raw, _ := splitFields(span, [][]byte{delimiterBytes(delimiter)}, func(int) int { return 1 })
+	raw, _ := splitUTF8Fields(span, delimiterBytes(delimiter))
 	fields = make([]string, len(raw))
 	for i, field := range raw {
 		switch {
@@ -247,6 +247,21 @@ func splitFields(raw []byte, delimiters [][]byte, step func(int) int) (fields, s
 		i += step(i)
 	}
 	return append(fields, raw[start:]), separators
+}
+
+// splitUTF8Fields is splitFields of a UTF-8 record. It looks for the next
+// quote or delimiter with fieldEnd rather than a byte at a time, which
+// for a cell of hundreds of MB took seconds.
+func splitUTF8Fields(raw, delimiter []byte) (fields, separators [][]byte) {
+	for i := 0; ; {
+		end, _ := fieldEnd(raw, i, delimiter)
+		fields = append(fields, raw[i:end])
+		if end == len(raw) {
+			return fields, separators
+		}
+		i = end + len(delimiter)
+		separators = append(separators, raw[end:i])
+	}
 }
 
 // Field decodes only column col of row, without allocating or decoding

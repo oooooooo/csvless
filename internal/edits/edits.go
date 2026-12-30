@@ -166,26 +166,21 @@ func (o *Overlay) Apply(row int, fields []string) []string {
 }
 
 // RawSource supplies, for a minimal-diff save, each row's original raw bytes
-// (so an unmodified row can be copied back verbatim) and its decoded fields
-// (needed only for a row that actually has an edit and so must be
-// re-serialized). It's the subset of *csvindex.File that WriteCSV depends on,
+// (so whatever wasn't edited can be copied back verbatim) and how it splits
+// into fields. It's the subset of *csvindex.File that WriteCSV depends on,
 // as an interface so the write logic stays testable without a real file.
 type RawSource interface {
 	// RawRow returns file row i's raw record bytes (excluding its terminating
 	// line break) and that terminator ("\r\n", "\n", or nil for a final row
 	// with no trailing newline). ok is false if i is out of range.
 	RawRow(i int) (raw, terminator []byte, ok bool)
-	// Row returns file row i's decoded fields. A row that isn't valid CSV
-	// comes back with its fields as they are shown and an error that is
-	// csvindex.ErrMalformed; WriteCSV writes such a row as writeSpliced
-	// does.
-	Row(i int) ([]string, error)
-	// Delimiter returns the field separator to re-serialize an edited row
-	// with, matching the one the source was read with.
+	// RowStart returns file row i's fields as they are shown, each cut to
+	// its first limit bytes, with an error that is csvindex.ErrMalformed
+	// for a row that isn't valid CSV. A save needs only how many there are.
+	RowStart(i, limit int) ([]string, error)
+	// Delimiter returns the field separator the source was read with.
 	Delimiter() rune
-	// Transcodes reports whether RawRow's bytes are not UTF-8 (Shift_JIS):
-	// an edited row then keeps its other cells' bytes from RawFields and
-	// writes only its edited cells, through EncodeField.
+	// Transcodes reports whether RawRow's bytes are not UTF-8 (Shift_JIS).
 	Transcodes() bool
 	// ReadBack returns s as EncodeField writes it and the source then
 	// reads it back, which a look-alike can change ("〜" as "～").
@@ -226,18 +221,15 @@ func (e *CellError) Unwrap() error { return e.Err }
 // only the cells actually changed and leaves everything else byte-identical
 // (the whole point: a re-serialize-everything save reflows quotes and line
 // endings on every row, turning one edit into a diff against the entire
-// file). Only a row that has an edit is decoded, overlaid, and re-serialized
-// through encoding/csv, and even then it keeps its original line terminator;
-// a row that isn't valid CSV keeps the bytes of the cells not edited too
-// (see writeSpliced), since re-serializing them would change them.
+// file). A row that has an edit keeps its other cells' bytes too, and its
+// line terminator (see writeSpliced).
 //
 // The overlay is keyed by data-row index (0-based, excluding the header), so
 // header rows are always written verbatim and data row i maps to overlay row
-// i. w receives the source's own encoding: for a source that Transcodes,
-// an edited row is its original bytes with only the edited cells replaced
-// (see writeSpliced), so a character with more than one Shift_JIS code,
-// or bytes that decode to no character, stay as they were. The caller
-// writes any BOM (see csvindex.File.Preamble).
+// i. w receives the source's own encoding, so a character with more than
+// one Shift_JIS code, or bytes that decode to no character, stay as they
+// were outside the edited cells. The caller writes any BOM (see
+// csvindex.File.Preamble).
 func WriteCSV(w io.Writer, src RawSource, headerRows, dataRows int, overlay *Overlay) error {
 	rawRow := src.RawRow
 	if rows, ok := src.(rawRowsSource); ok {
@@ -248,7 +240,6 @@ func WriteCSV(w io.Writer, src RawSource, headerRows, dataRows int, overlay *Ove
 
 	bw := bufio.NewWriter(w)
 	var sb strings.Builder
-	delimiter := src.Delimiter()
 
 	writeVerbatim := func(fileRow int) error {
 		raw, term, ok := rawRow(fileRow)
@@ -262,33 +253,6 @@ func WriteCSV(w io.Writer, src RawSource, headerRows, dataRows int, overlay *Ove
 		return err
 	}
 
-	writeEdited := func(fileRow, dataRow int) error {
-		fields, err := src.Row(fileRow)
-		if src.Transcodes() || errors.Is(err, csvindex.ErrMalformed) {
-			return writeSpliced(bw, src, rawRow, fileRow, dataRow, fields, err, overlay, &sb)
-		}
-		if err != nil {
-			return err
-		}
-		fields = overlay.Apply(dataRow, fields)
-		if err := checkEncodable(src, fileRow, fields, func(col int) bool { return overlay.Has(dataRow, col) }); err != nil {
-			return err
-		}
-		record, err := serializeRecord(&sb, fields, delimiter)
-		if err != nil {
-			return err
-		}
-		_, term, ok := rawRow(fileRow)
-		if !ok {
-			return fmt.Errorf("row %d unavailable for save", fileRow)
-		}
-		if _, err := bw.WriteString(record); err != nil {
-			return err
-		}
-		_, err = bw.Write(term)
-		return err
-	}
-
 	for fileRow := range headerRows {
 		if err := writeVerbatim(fileRow); err != nil {
 			return err
@@ -297,7 +261,7 @@ func WriteCSV(w io.Writer, src RawSource, headerRows, dataRows int, overlay *Ove
 	for dataRow := range dataRows {
 		fileRow := dataRow + headerRows
 		if editedRows[dataRow] {
-			if err := writeEdited(fileRow, dataRow); err != nil {
+			if err := writeSpliced(bw, src, rawRow, fileRow, dataRow, overlay, &sb); err != nil {
 				return err
 			}
 		} else if err := writeVerbatim(fileRow); err != nil {
@@ -307,16 +271,14 @@ func WriteCSV(w io.Writer, src RawSource, headerRows, dataRows int, overlay *Ove
 	return bw.Flush()
 }
 
-// ErrBytesNotKept is a save of an edited row of a source that Transcodes
-// that couldn't keep the original bytes of the cells, or the separators,
-// the user didn't edit, refused rather than writing them anew.
+// ErrBytesNotKept is a save of an edited row that couldn't keep the
+// original bytes of the cells, or the separators, the user didn't edit,
+// refused rather than writing them anew.
 var ErrBytesNotKept = errors.New("its original bytes can't be kept in the edited row")
 
-// writeSpliced writes an edited row of a source that Transcodes, or a row
-// that isn't valid CSV, from fields and rowErr, what src.Row returned for
-// it: each cell the user didn't edit, and each separator, as its
-// original bytes, each
-// edited cell quoted as serializeRecord would quote it and encoded with
+// writeSpliced writes an edited row: each cell the user didn't edit, and
+// each separator, as its original bytes, each edited cell quoted as
+// serializeRecord would quote it and encoded with
 // EncodeField, a separator for a new column as the row's last one (or the
 // encoded delimiter in a row of one cell), and the row's own terminator.
 // A row whose bytes can't be split as it decodes, or whose kept cells
@@ -328,13 +290,17 @@ var ErrBytesNotKept = errors.New("its original bytes can't be kept in the edited
 // when the delimiter has no code) is written anew (see writeWhole). A
 // cell EncodeField can't encode fails the save with a *CellError naming
 // it, rather than writing something else.
-func writeSpliced(bw *bufio.Writer, src RawSource, rawRow func(int) ([]byte, []byte, bool), fileRow, dataRow int, fields []string, rowErr error, overlay *Overlay, sb *strings.Builder) error {
+func writeSpliced(bw *bufio.Writer, src RawSource, rawRow func(int) ([]byte, []byte, bool), fileRow, dataRow int, overlay *Overlay, sb *strings.Builder) error {
+	fields, rowErr := src.RowStart(fileRow, 0)
+	if rowErr != nil && !errors.Is(rowErr, csvindex.ErrMalformed) {
+		return rowErr
+	}
+	// The pieces of a row of valid UTF-8 CSV can't read differently side by
+	// side; those of any other row are checked below.
+	safe := rowErr == nil && !src.Transcodes()
 	raw, term, ok := rawRow(fileRow)
 	if !ok {
 		return fmt.Errorf("row %d unavailable for save", fileRow)
-	}
-	if rowErr != nil && !errors.Is(rowErr, csvindex.ErrMalformed) {
-		return rowErr
 	}
 	width := max(len(fields), overlay.Width(dataRow))
 	if width > len(fields) {
@@ -348,7 +314,11 @@ func writeSpliced(bw *bufio.Writer, src RawSource, rawRow func(int) ([]byte, []b
 	// otherwise would check a whole UTF-8 file for a non-ASCII delimiter
 	// (see csvindex.File.EncodeField) for nothing.
 	var delimiter []byte
-	if width > 1 && (len(separators) == 0 || len(rawFields) != len(fields)) {
+	switch {
+	case width == 1 || len(separators) > 0 && len(rawFields) == len(fields):
+	case safe:
+		delimiter = []byte(string(src.Delimiter()))
+	default:
 		var err error
 		if delimiter, err = encodedDelimiter(src); err != nil {
 			return fmt.Errorf("the delimiter %w", err)
@@ -360,19 +330,20 @@ func writeSpliced(bw *bufio.Writer, src RawSource, rawRow func(int) ([]byte, []b
 		}
 		return writeWhole(bw, src, fileRow, overlay.Apply(dataRow, fields), term, sb)
 	}
-	var row []byte
+	// Pieces of raw, so that a huge cell isn't copied again.
+	var pieces [][]byte
 	for col := range width {
 		switch {
 		case col == 0:
 		case col-1 < len(separators):
-			row = append(row, separators[col-1]...)
+			pieces = append(pieces, separators[col-1])
 		default:
-			row = append(row, newSeparator(separators, delimiter)...)
+			pieces = append(pieces, newSeparator(separators, delimiter))
 		}
 		cell, edited := overlay.Get(dataRow, col)
 		if !edited {
 			if col < len(rawFields) {
-				row = append(row, rawFields[col]...)
+				pieces = append(pieces, rawFields[col])
 			}
 			continue
 		}
@@ -384,8 +355,17 @@ func writeSpliced(bw *bufio.Writer, src RawSource, rawRow func(int) ([]byte, []b
 		if err != nil {
 			return &CellError{Row: fileRow, Col: col, Err: err}
 		}
-		row = append(row, encoded...)
+		pieces = append(pieces, encoded)
 	}
+	if safe {
+		for _, piece := range append(pieces, term) {
+			if _, err := bw.Write(piece); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	row := bytes.Join(pieces, nil)
 	// A kept cell's bytes can read differently next to new ones: a cell
 	// ending in a lone Shift_JIS lead byte, followed by a new '|' (7C),
 	// reads back as one character with it (83 7C is "ポ") and shifts every
@@ -504,9 +484,9 @@ func checkEncodable(src RawSource, fileRow int, fields []string, check func(col 
 }
 
 // writeWhole writes fields as one re-serialized record in the source's
-// encoding, and term: how an edited row of a source that Transcodes is
-// written when its cells' original bytes can't be kept. A cell EncodeField
-// can't encode fails the save with a *CellError naming it.
+// encoding, and term: how an edited row is written when it has no
+// original bytes to keep. A cell EncodeField can't encode fails the save
+// with a *CellError naming it.
 func writeWhole(bw *bufio.Writer, src RawSource, fileRow int, fields []string, term []byte, sb *strings.Builder) error {
 	if err := checkEncodable(src, fileRow, fields, func(int) bool { return true }); err != nil {
 		return err

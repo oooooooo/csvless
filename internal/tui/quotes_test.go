@@ -412,7 +412,7 @@ func TestQuotes_AnEditSavesOnlyTheEditedCell(t *testing.T) {
 			csvindex.Options{Encoding: csvindex.EncodingShiftJIS, Delimiter: '|'}, false,
 			0, 1, "z", "Z", "h|x\n\x83\x7c\"q|Z\n7|ok\n"},
 		{"a valid row next to one", "a,b\nx\"y,1\n\"7\",\"phone\"\n", csvindex.Options{}, false,
-			1, 1, "phone", "X", "a,b\nx\"y,1\n7,X\n"},
+			1, 1, "phone", "X", "a,b\nx\"y,1\n\"7\",X\n"},
 		{"the only cell, emptied, at the end of the file", "a,b,c\nx\"y", csvindex.Options{}, false,
 			0, 0, `x"y`, "", "a,b,c\n\"\""},
 		{"a new column after an empty one, at the end of the file", "a,b,c\nx\"y", csvindex.Options{}, false,
