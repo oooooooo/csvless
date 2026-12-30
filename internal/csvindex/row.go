@@ -93,9 +93,9 @@ func fieldsOf(span []byte, delimiter rune) ([]string, error) {
 
 // fieldStartsOf is fieldsOf with each field cut to its first limit bytes,
 // for the grid, which draws only the start of a cell. As less reads a
-// chopped line, it copies only what is drawn; the rest of a field is
-// walked over to find where the next one starts, and to tell whether it
-// is valid CSV.
+// chopped line, it copies only what is drawn; the rest of a field is only
+// looked through, for where the next one starts and whether it is valid
+// CSV.
 func fieldStartsOf(span []byte, delimiter rune, limit int) ([]string, error) {
 	span = withoutLastCR(span)
 	if len(span) == 0 {
@@ -106,12 +106,9 @@ func fieldStartsOf(span []byte, delimiter rune, limit int) ([]string, error) {
 		return nil, err
 	}
 
-	d := delimiterBytes(delimiter)
 	var buf []byte
 	var ends, malformed []int
-	for i := 0; ; {
-		end, quoted := fieldEnd(span, i, d)
-		field := span[i:end]
+	recordFields(span, delimiterBytes(delimiter), func(field []byte, quoted bool) bool {
 		if quoted {
 			buf = append(buf, quotedFieldStart(field, limit)...)
 		} else {
@@ -121,11 +118,8 @@ func fieldStartsOf(span []byte, delimiter rune, limit int) ([]string, error) {
 			buf = append(buf, field[:min(limit, len(field))]...)
 		}
 		ends = append(ends, len(buf))
-		if end >= len(span) {
-			break
-		}
-		i = end + len(d)
-	}
+		return true
+	})
 
 	// One string shared by the fields, as encoding/csv makes them.
 	all := string(buf)
@@ -141,9 +135,63 @@ func fieldStartsOf(span []byte, delimiter rune, limit int) ([]string, error) {
 	return fields, nil
 }
 
+// cellOf is the whole value of field col of fieldStartsOf(span), "" if
+// span has fewer fields.
+func cellOf(span []byte, col int, delimiter rune) (value string) {
+	span = withoutLastCR(span)
+	if col < 0 || len(span) == 0 {
+		return ""
+	}
+	n := 0
+	recordFields(span, delimiterBytes(delimiter), func(field []byte, quoted bool) bool {
+		if n < col {
+			n++
+			return true
+		}
+		if quoted {
+			field = decodeQuotedFieldBytes(field)
+		}
+		value = string(field)
+		return false
+	})
+	return value
+}
+
+// recordFields calls yield with the bytes of each field of span, not
+// empty and without its last CR, and whether it is one quoted section (see
+// fieldEnd), until yield returns false.
+//
+// A record as indexed has no line break outside a quoted section. One is
+// there once another program has moved the file's rows by writing over
+// it: the record ends at it, as encoding/csv ends it, so that a cell
+// doesn't run into the next row.
+func recordFields(span, delimiter []byte, yield func(field []byte, quoted bool) bool) {
+	for i := 0; ; {
+		end, quoted := fieldEnd(span, i, delimiter)
+		field := span[i:end]
+		last := end >= len(span)
+		if !quoted {
+			from := 0 // the end of the quoted section the field starts with
+			if len(field) > 0 && field[0] == '"' {
+				if from = closingQuote(field, 0) + 1; from == 0 {
+					from = len(field) // never closed
+				}
+			}
+			if n := bytes.IndexByte(field[from:], '\n'); n >= 0 {
+				field, last = withoutLastCR(field[:from+n]), true
+				quoted = from > 0 && len(field) == from
+			}
+		}
+		if !yield(field, quoted) || last {
+			return
+		}
+		i = end + len(delimiter)
+	}
+}
+
 // withoutLastCR is span, a record's bytes, without the CR it ends in, if
 // any: the last row of a file with no final LF, or a row ending in CR CR
-// LF. encoding/csv drops that one CR, so the grid doesn't show it, and
+// LF. encoding/csv drops that one CR, so no cell shows it, and
 // everything else that reads a row's fields must not see it either.
 func withoutLastCR(span []byte) []byte {
 	if n := len(span); n > 0 && span[n-1] == '\r' {
@@ -390,13 +438,25 @@ func decodeQuotedFieldBytes(raw []byte) []byte {
 
 // unescape is decodeQuotedFieldBytes of what is between the quotes.
 func unescape(inner []byte) []byte {
-	if bytes.IndexByte(inner, '"') >= 0 {
-		inner = bytes.ReplaceAll(inner, []byte(`""`), []byte(`"`))
+	return replacePairs(replacePairs(inner, `""`, '"'), "\r\n", '\n')
+}
+
+// replacePairs is s with each pair of bytes made into the one byte with:
+// s itself if it has none. Unlike bytes.ReplaceAll, which counts the pairs
+// and then looks for that many, it goes through s once: s can be a mapped
+// file that another program is writing over, and a pair gone after it was
+// counted made ReplaceAll panic.
+func replacePairs(s []byte, pair string, with byte) []byte {
+	i := bytes.Index(s, []byte(pair))
+	if i < 0 {
+		return s
 	}
-	if bytes.IndexByte(inner, '\r') >= 0 {
-		inner = bytes.ReplaceAll(inner, []byte("\r\n"), []byte("\n"))
+	out := make([]byte, 0, len(s))
+	for ; i >= 0; i = bytes.Index(s, []byte(pair)) {
+		out = append(append(out, s[:i]...), with)
+		s = s[i+len(pair):]
 	}
-	return inner
+	return append(out, s...)
 }
 
 // quotedFieldStart is the first limit bytes of decodeQuotedFieldBytes(raw).

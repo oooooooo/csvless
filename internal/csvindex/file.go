@@ -687,29 +687,38 @@ func (f *File) HasRow(i int) (ok bool) {
 // Row decodes and returns the fields of row i. Only that row's bytes are
 // re-parsed, so this stays cheap regardless of file size.
 func (f *File) Row(i int) (fields []string, err error) {
-	return f.decodeRow(i, func(span []byte) ([]string, error) { return fieldsOf(span, f.delimiter) })
+	return readRow(f, i, func(span []byte) ([]string, error) { return fieldsOf(span, f.delimiter) })
 }
 
 // RowStart is Row with each field cut to its first limit bytes: what the
 // grid draws of a row, without copying a cell of hundreds of MB to draw
 // its first few characters. The cut may fall inside a character.
 func (f *File) RowStart(i, limit int) (fields []string, err error) {
-	return f.decodeRow(i, func(span []byte) ([]string, error) { return fieldStartsOf(span, f.delimiter, limit) })
+	return readRow(f, i, func(span []byte) ([]string, error) { return fieldStartsOf(span, f.delimiter, limit) })
 }
 
-func (f *File) decodeRow(i int, decode func(span []byte) ([]string, error)) (fields []string, err error) {
+// Cell is the whole value of the cell in column col of row i, as RowStart
+// starts it, and "" if the row has fewer columns. The error is of a row
+// that can't be read: one out of range, or cut short.
+func (f *File) Cell(i, col int) (value string, err error) {
+	return readRow(f, i, func(span []byte) (string, error) { return cellOf(span, col, f.delimiter), nil })
+}
+
+// readRow decodes row i of f from its bytes.
+func readRow[T any](f *File, i int, decode func(span []byte) (T, error)) (row T, err error) {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
+	var none T
 	if f.closed {
-		return nil, errors.New("file is closed")
+		return none, errors.New("file is closed")
 	}
 	if i < 0 || i >= f.rows.len() {
-		return nil, fmt.Errorf("row %d out of range (have %d)", i, f.rows.len())
+		return none, fmt.Errorf("row %d out of range (have %d)", i, f.rows.len())
 	}
 	defer endGuard(f, guard(), &err, ErrCutShort)
 	span, ok := f.span(i)
 	if !ok {
-		return nil, ErrCutShort
+		return none, ErrCutShort
 	}
 	return decode(span)
 }

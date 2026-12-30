@@ -31,7 +31,8 @@ line"|plain|`,
 
 // TestFile_FieldsSplitWhereTheGridDoes is issue #2: with a delimiter of
 // more than one byte, FieldAt (sort and profile) and FieldsFunc (search
-// and filter) split a row where Row (the grid) does, for every column.
+// and filter) split a row where Row does, and RowStart (the grid) with it
+// (see TestRowStart_IsRowCut), for every column.
 func TestFile_FieldsSplitWhereTheGridDoes(t *testing.T) {
 	for _, tc := range []struct {
 		name      string

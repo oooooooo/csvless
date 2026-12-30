@@ -264,6 +264,9 @@ func TestCutShort_YOnAFileNowEmptyOrGone(t *testing.T) {
 			t.Errorf("mode %v, %d rows; want the grid of the empty file", m.mode, m.dataRowCount())
 		}
 		m.View()
+		if m.row0.file != nil {
+			t.Error("the header row still holds the file closed, and its row index in memory")
+		}
 	})
 	t.Run("gone", func(t *testing.T) {
 		m := openCutShort(t)

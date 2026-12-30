@@ -2,7 +2,7 @@ package tui
 
 import (
 	"context"
-	"math"
+	"os"
 	"runtime"
 	"strings"
 	"testing"
@@ -62,22 +62,32 @@ func TestHugeCell_InTheHeader(t *testing.T) {
 	m.width, m.height = 60, 8
 	var lines []string
 	copiesNoHugeCell(t, "the first draw", func() { lines = screenLines(m) })
-	if !strings.HasPrefix(lines[0], "id xxxx") || !strings.HasSuffix(lines[0], "… after") {
-		t.Errorf("the header is drawn as %q", lines[0])
+	checkDrawn := func(when string) {
+		t.Helper()
+		if !strings.HasPrefix(lines[0], "id xxxx") || !strings.HasSuffix(lines[0], "… after") {
+			t.Errorf("%s, the header is drawn as %q", when, lines[0])
+		}
+		for i, want := range []string{"1 a p", "2 b q"} {
+			if got := strings.Join(strings.Fields(lines[1+i]), " "); got != want {
+				t.Errorf("%s, row %d is drawn as %q, want %q", when, i, got, want)
+			}
+		}
 	}
+	checkDrawn("at first")
 	copiesNoHugeCell(t, "moving to the last column and drawing it", func() {
 		m.handleKey(key("$"))
 		lines = screenLines(m)
 	})
-	if m.col != 2 {
-		t.Errorf("$ moved to column %d, want the last, 2", m.col)
+	checkDrawn("after $")
+	if m.col != 2 || !strings.Contains(lines[len(lines)-1], "1/2:3") {
+		t.Errorf("$ moved to column %d, and the footer says %q; want the last, 2", m.col, lines[len(lines)-1])
 	}
 }
 
 // TestHugeCell_CellsBesideIt is V and y on the small cells of a row with a
 // huge one: each shows or copies its own cell and takes no memory for the
-// huge one. y on the huge cell itself copies all of it, not the start the
-// grid reads.
+// huge one. y and v on the huge cell itself take all of it, not the start
+// the grid reads.
 func TestHugeCell_CellsBesideIt(t *testing.T) {
 	m := newTestModel(t, "id,text,after\n1,a,p\n2,"+hugeCell+",q\n3,c\n")
 	m.width, m.height = 60, 8
@@ -112,6 +122,14 @@ func TestHugeCell_CellsBesideIt(t *testing.T) {
 	if copied != hugeCell {
 		t.Errorf("y on the huge cell copied %d bytes, want %d", len(copied), len(hugeCell))
 	}
+
+	// v too: what the editor is given is what the autosave writes back.
+	t.Setenv("EDITOR", "true")
+	m.handleKey(key("v"))
+	t.Cleanup(func() { _ = os.Remove(m.editPath) })
+	if given, err := os.ReadFile(m.editPath); err != nil || string(given) != hugeCell+"\n" { // its last line is ended
+		t.Errorf("v on the huge cell gave the editor %d bytes, want %d and a line break (%v)", len(given), len(hugeCell), err)
+	}
 }
 
 // TestHugeCell_InTheHeaderIsReadOnce is $ pressed over and over with a huge
@@ -121,20 +139,20 @@ func TestHugeCell_InTheHeaderIsReadOnce(t *testing.T) {
 	m := newTestModel(t, "id,"+hugeCell+",after\n1,a,p\n2,b,q\n")
 	m.handleKey(key("$"))
 
-	const presses = 100
-	read := time.Duration(math.MaxInt64) // the fastest of a few
-	for range 5 {
-		start := time.Now()
+	// As many of each: one read is too short for the clock on Windows.
+	const times = 100
+	start := time.Now()
+	for range times {
 		if _, err := m.file.RowStart(0, cellStart); err != nil {
 			t.Fatal(err)
 		}
-		read = min(read, time.Since(start))
 	}
-	start := time.Now()
-	for range presses {
+	reads := time.Since(start)
+	start = time.Now()
+	for range times {
 		m.handleKey(key("$"))
 	}
-	if took := time.Since(start); took > presses*read/2 {
-		t.Errorf("%d presses took %v, and reading the header once %v", presses, took, read)
+	if presses := time.Since(start); presses > reads/2 {
+		t.Errorf("%d presses took %v, and as many reads of the header %v", times, presses, reads)
 	}
 }
