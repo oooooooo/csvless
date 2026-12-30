@@ -1795,6 +1795,11 @@ func (m *Model) resetView() {
 // dropped, so nothing is left waiting on them.
 func (m *Model) rowsChanged() {
 	m.viewGen++
+	m.stopRowScans()
+}
+
+// stopRowScans stops the scans over the rows shown.
+func (m *Model) stopRowScans() {
 	m.stopJob(sortJob)
 	m.stopJob(searchJob)
 	m.stopJob(sumJob)
@@ -4084,6 +4089,8 @@ func (m *Model) handleFilterKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				}
 			}
 		}
+		// The filter would drop their results (see filterResultMsg).
+		m.stopRowScans()
 		m.startJob(filterJob)
 		m.filtering = true
 		return m, m.startFilterScan(query, extended, re)

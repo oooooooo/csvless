@@ -144,6 +144,7 @@ func TestScans_StopReading(t *testing.T) {
 func TestScans_StopWhenTheRowsChange(t *testing.T) {
 	for name, change := range map[string]func(m *Model){
 		"filter":         func(m *Model) { m.Update(m.startFilterScan("a", false, nil)()) },
+		"filter started": func(m *Model) { typed(m, "&", "a") },
 		"filter removed": func(m *Model) { typed(m, "&", "") },
 		"sheet":          func(m *Model) { m.applySheet(1, openTestFile(t, "h\nz\n"), nil) },
 	} {
