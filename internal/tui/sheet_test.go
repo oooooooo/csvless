@@ -84,7 +84,11 @@ func newTestWorkbookModel(t *testing.T, sheets map[string][][]string, order []st
 	deadline := time.Now().Add(2 * time.Second * raceSlowdown)
 	for i := range wb.Len() {
 		for {
-			if f, ready, _ := wb.Sheet(i); ready && f.Indexed() {
+			f, ready, err := wb.Sheet(i)
+			if err != nil {
+				t.Fatalf("loading sheet %d: %v", i, err)
+			}
+			if ready && f.Indexed() {
 				break
 			}
 			if time.Now().After(deadline) {
