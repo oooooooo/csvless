@@ -2137,13 +2137,6 @@ func TestHandleKey_SlashWhileIndexingDoesNotHijackOtherModeOnceReady(t *testing.
 // of that boundary: the pure helpers, and Update's handling of the
 // editorFinishedMsg an editor session eventually produces.
 
-func TestEditorCommand_FallsBackToVi(t *testing.T) {
-	name, args := editorCommand("")
-	if name != "vi" || len(args) != 0 {
-		t.Errorf("editorCommand(\"\") = %q, %v; want \"vi\", []", name, args)
-	}
-}
-
 func TestEditorCommand_SplitsArgs(t *testing.T) {
 	name, args := editorCommand("code --wait")
 	if name != "code" || len(args) != 1 || args[0] != "--wait" {

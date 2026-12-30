@@ -2694,14 +2694,12 @@ func (m *Model) undoCell() tea.Cmd {
 }
 
 // editorCommand splits an $EDITOR value into a command name and its
-// argument list, the same simple whitespace split git/crontab/etc. use for
-// $EDITOR (not a full shell parse — e.g. quoted spaces in a path aren't
-// supported). An empty spec falls back to "vi", present on essentially
-// every Unix system and consistent with this project's vi-style keymap.
+// arguments (see splitEditor). An empty one is defaultEditor, which may be
+// "" too.
 func editorCommand(spec string) (name string, args []string) {
-	fields := strings.Fields(spec)
+	fields := splitEditor(spec)
 	if len(fields) == 0 {
-		return "vi", nil
+		return defaultEditor(), nil
 	}
 	return fields[0], fields[1:]
 }
@@ -2792,7 +2790,7 @@ func readEditTempFile(path, original string) (string, error) {
 	return trimEditorOutput(content, original), nil
 }
 
-// startExternalEdit opens the current cell in $EDITOR (or "vi" if unset):
+// startExternalEdit opens the current cell in $EDITOR (or defaultEditor if unset):
 // its value is written to a temp file, the editor runs with the terminal
 // handed over via tea.ExecProcess (which blocks the Program's event loop
 // for the duration, so there's no risk of a second edit racing this one),
@@ -2829,13 +2827,17 @@ func (m *Model) startExternalEdit() tea.Cmd {
 		return nil
 	}
 
+	name, args := editorCommand(os.Getenv("EDITOR"))
+	if name == "" {
+		m.setStatus(statusError, "no editor found; set EDITOR")
+		return nil
+	}
 	path, err := writeEditTempFile(value)
 	if err != nil {
 		m.setStatus(statusError, "edit failed: %v", err)
 		return nil
 	}
 
-	name, args := editorCommand(os.Getenv("EDITOR"))
 	cmd := exec.Command(name, append(args, path)...)
 
 	m.editing = true

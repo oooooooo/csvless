@@ -1133,7 +1133,7 @@
 - mmap した `csvindex.File` は実質読み取り専用(編集で長さが変わると以降の行オフセットが全部ズレるため、その場書き換えはしない)
 - 編集は `edits.Overlay`(`map[{row,col}]string`)への上書きとして保持するだけで、ファイルには一切触れない。表示時は
   Overlay を優先して描画
-- `v` で `$EDITOR`(未設定なら `vi`)を起動して編集する(`internal/tui` の `startExternalEdit`)。セルの
+- `v` で `$EDITOR`(未設定なら `vi`。Windows では、あれば `edit`、無ければ Windows 10 までは `notepad`)を起動して編集する(`internal/tui` の `startExternalEdit`)。セルの
   現在値を一時ファイルに書き出し、`tea.ExecProcess` で端末を明け渡してエディタを実行、終了後のファイル内容を Overlay に確定する。
   一時ファイルには値の末尾に改行を 1 個付けて書き、読み戻すときにその 1 個を取り除く(`trimEditorOutput`)。改行で終わる
   ファイルにはエディタ(vim の `fixeol`、nano)が改行を足さないので、利用者が末尾に足した改行と見分けられる(値をそのまま書くと、
@@ -1144,6 +1144,13 @@
   閉じて戻る。Esc は特別扱いしない(エディタ自身の操作に委ねる。保存せず終了すれば元の内容のままなので実質キャンセルと同じ)。キーは元々 `e` だったが
   、less のページング/検索キーを重ねた際に `v` へ移し、代わりに全体表示(旧 `v`/`Enter`)を読み取り専用の `V` に分け、
   `Enter` はセルではなく `less` 同様に1行下へ移動するキーに変えた(`keymap.Vi`)
+- **Windows の `$EDITOR`**(`editor_windows.go`): `vi` が無いので、未設定なら Windows 11 の端末用エディタ `edit`(less の Windows 版の既定も
+  `edit`)、無ければ `notepad`(ov の既定)。ただし Windows 11 で `edit` が無いときは `notepad` を使わず、`EDITOR` を設定するよう表示する。
+  Windows 11 のメモ帳は 1 つのウィンドウにタブで開くので、閉じる前に起動したプロセスが終わり、入力が失われるおそれがある(実機では未確認)。値は Windows のコマンドラインの規則で分けるので、`"C:\Program Files\...\x.exe" --wait` と
+  書ける。値全体がそのまま実行できるファイルなら、引用符が無くても分けない。ov の `shlex` は `\` を消すので使わない
+- **Windows のワイルドカード**(`expandWildcards`): cmd.exe も PowerShell も `*.csv` を展開しないので、less と同じく `FindFirstFile` で自分で
+  展開する。ov の `filepath.Glob` は大文字小文字を区別し、Windows のファイル名に使える `[` を特別扱いするので使わない。何にも合わなければ、
+  その引数を示してエラーにする
 - $EDITOR での編集が確定するたび、デフォルトパス(元ファイルパス)へ自動保存する。エディタ自身の保存操作(`:wq` 等、これは $EDITOR 自身
   のコマンドで csvless のものではない)がすでに「確定させたい」という意思表示になっているため。インデックス未完了時は自動保存をスキップし、
   Overlay にだけ残す
