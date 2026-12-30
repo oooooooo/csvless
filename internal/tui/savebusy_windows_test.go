@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -142,13 +143,7 @@ func hold(t *testing.T, path string, share uint32) (release func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	released := false
-	release = func() {
-		if !released {
-			released = true
-			_ = windows.CloseHandle(h)
-		}
-	}
+	release = sync.OnceFunc(func() { _ = windows.CloseHandle(h) })
 	t.Cleanup(release)
 	return release
 }
