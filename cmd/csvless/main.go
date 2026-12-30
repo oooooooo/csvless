@@ -591,12 +591,15 @@ func sampleRows(file *csvindex.File, n int) [][]string {
 
 // withoutColumns is row without the columns cols, in increasing order.
 func withoutColumns(row []string, cols []int) []string {
-	for _, col := range slices.Backward(cols) {
-		if col < len(row) {
-			row = slices.Delete(row, col, col+1)
+	kept := row[:0]
+	for col, field := range row {
+		if len(cols) > 0 && cols[0] == col {
+			cols = cols[1:]
+			continue
 		}
+		kept = append(kept, field)
 	}
-	return row
+	return kept
 }
 
 // runProgram runs a fully-constructed model to completion — the one tail

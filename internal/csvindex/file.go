@@ -320,6 +320,11 @@ func (f *File) startIndexing(delimiter rune) {
 // sooner.
 const growPollInterval = 100 * time.Millisecond
 
+// endedInputWait is how long OpenGrowing waits for rows once the input has
+// ended. Reading them takes milliseconds, except where a row goes on for
+// gigabytes: the viewer then starts without it.
+const endedInputWait = time.Second
+
 // OpenGrowing opens path the same way Open does, except path may still be
 // growing — e.g. a temp file a concurrent goroutine is still filling by
 // copying piped stdin into it, which can't be mmap'd all at once up front
@@ -331,10 +336,12 @@ const growPollInterval = 100 * time.Millisecond
 // arrived on disk, rather than waiting for the whole stream to be buffered
 // first — the same tradeoff a naive Open-after-full-copy would force.
 //
-// OpenGrowing blocks until either the first row (ordinarily the header) is
-// available or writerDone fires, whichever comes first, so callers always
-// have at least a header to show on the very first render — mirroring how
-// Open's synchronous quick pass guarantees the same for a static file.
+// OpenGrowing blocks until the first row (ordinarily the header) is
+// available, so callers have at least a header to show on the very first
+// render — mirroring how Open's synchronous quick pass guarantees the same
+// for a static file. Once writerDone has fired, no more input will come,
+// and it waits for the two rows header detection needs, or for the end of
+// the index of a file with fewer, but no longer than endedInputWait.
 //
 // opts.Delimiter is honored the same way Open honors it (auto-detected
 // from the first mapped bytes if left 0, then frozen for the file's
@@ -366,11 +373,28 @@ func OpenGrowing(path string, writerDone <-chan struct{}, opts Options) (*File, 
 func OpenGrowingFile(ctx context.Context, osFile *os.File, writerDone <-chan struct{}, opts Options) (*File, error) {
 	f := &File{osFile: osFile, delimiter: opts.Delimiter}
 	f.stop = make(chan struct{})
-	f.wg.Go(func() { f.growAndIndex(writerDone) })
+	indexEnded := make(chan struct{})
+	f.wg.Go(func() {
+		defer close(indexEnded)
+		f.growAndIndex(writerDone)
+	})
 
-	for f.RowCount() == 0 {
+	var waitedEnough <-chan time.Time // nil until the input has ended
+	for {
+		if waitedEnough == nil {
+			select {
+			case <-writerDone:
+				waitedEnough = time.After(endedInputWait)
+			default:
+			}
+		}
+		if n := f.RowCount(); n >= initialRowsAtLeast || n > 0 && waitedEnough == nil {
+			return f, nil
+		}
 		select {
-		case <-writerDone:
+		case <-indexEnded:
+			return f, nil
+		case <-waitedEnough:
 			return f, nil
 		case <-ctx.Done():
 			_ = f.Close()
@@ -378,7 +402,6 @@ func OpenGrowingFile(ctx context.Context, osFile *os.File, writerDone <-chan str
 		case <-time.After(growPollInterval / 10):
 		}
 	}
-	return f, nil
 }
 
 // growAndIndex is OpenGrowing's background goroutine: it polls path's size,

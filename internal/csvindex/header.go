@@ -46,8 +46,9 @@ var headerKeywords = map[string]struct{}{
 //
 // A pure-numeric-or-empty rows[0] (+50 against, since a header made only
 // of numbers is implausible) is the one signal that counts against a
-// header. A score of 50 or more is treated as "has a header"; ties are
-// deliberately biased toward "no header", since misdetecting a real
+// header. A score of 50 or more is treated as "has a header", which
+// neither a keyword nor a length reaches alone: a doubtful row is
+// deliberately taken for "no header", since misdetecting a real
 // header as data only pins one extra (visible, scrollable) row, while
 // misdetecting real data as a header silently hides it from every
 // row-count and row-index the rest of the session reports.
