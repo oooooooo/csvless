@@ -1750,6 +1750,11 @@
   前に足し、`expandedViewportHeight` の予算もこの行の分だけ余分に1行減らす(数式でないセル・CSV セッションではレイアウトは今まで
   通り変わらない)。数式の参照は現在 `Model.cellFormula` に集約されており、未保存の overlay 編集があればそちらを優先する
   (`=` 始まりなら数式、それ以外なら「数式ではない」)。overlay が無ければ `Workbook.FormulaAt` に落ちる
+- **32,767 文字を超える文字列は保存を断る**(`checkLengths`、`TooLongError`)。Excel のセルの上限で、excelize の `SetCellStr` は
+  超えた分を黙って切り捨てるため、以前は `saved to` と出して残りを失った。openpyxl も黙って切り捨て、XlsxWriter は切り捨てて
+  戻り値で知らせるが、Apache POI と rust_xlsxwriter に倣ってエラーにする。数え方は Excel・excelize と同じ UTF-16 の単位
+  (絵文字は 2)。断るのは編集の確定時ではなく `w` のとき: 確定時に断ると、エディタで書いた文章が一時ファイルごと消える。
+  フッターにセル(画面と別のシートなら `シート名!A2`)を出し、編集は残す
 - **数式セルを `v` で編集すると、計算結果ではなく数式そのものを `$EDITOR` に渡す**(`editSeedValue`、
   `cellFormula` を使う)。以前は計算結果しか渡せず、何も変えずにエディタを閉じただけで計算結果が新しい値として確定し、`w` の時点で数式が数値
   に置き換わっていた。数式のまま保存すれば `Workbook.Save` が `SetCellFormula` で書き戻す(前述)。何も変えずに閉じた場合

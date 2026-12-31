@@ -3730,6 +3730,7 @@ func (m *Model) runSaveWorkbook(req saveRequest) tea.Cmd {
 		overlays[i] = ov.Clone()
 	}
 	overlays[m.sheetIndex] = m.overlay.Clone()
+	shown, names := m.sheetIndex, m.sheetNames
 	job := saveJob{key: req.key, owner: -1, permit: req.permit, writeReadOnly: m.writeReadOnly[req.key], writeLinked: m.writeLinked[req.key], requested: req.path}
 	if req.toOpened {
 		job.opened = wb.OpenedInfo()
@@ -3753,6 +3754,10 @@ func (m *Model) runSaveWorkbook(req saveRequest) tea.Cmd {
 		if err := wb.Save(tmp, overlays, headerRows); err != nil {
 			_ = tmp.Close()
 			removeTemp(tmpPath)
+			var tooLong *xlsxindex.TooLongError
+			if errors.As(err, &tooLong) && tooLong.Sheet != shown {
+				tooLong.Ref = names[tooLong.Sheet] + "!" + tooLong.Ref
+			}
 			return saveResultMsg{path: path, req: req, saved: overlays, err: err}
 		}
 		found, warn, landed, err := saves.replace(tmp, dest, job)
