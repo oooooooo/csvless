@@ -40,6 +40,7 @@ const (
 	NextSheet
 	PrevSheet
 	Cancel
+	Suspend
 )
 
 // Map binds key strings (as reported by bubbletea's key.String(), e.g. "h",
@@ -101,6 +102,7 @@ func Vi() Map {
 		"p":      PasteCell,
 		"esc":    Cancel,
 		"ctrl+c": Cancel, // less: ^C stops a search
+		"ctrl+z": Suspend,
 	}
 }
 

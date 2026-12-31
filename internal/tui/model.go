@@ -2181,6 +2181,12 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (m *Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
 
+	// On every screen, and leaving it as it is: in less it is the terminal
+	// that suspends.
+	if action, ok := m.keys[key]; ok && action == keymap.Suspend {
+		return m, suspend()
+	}
+
 	switch m.mode {
 	case modeHelp:
 		// A digit jumps straight to that sheet (see sheetJumpDigit) when
@@ -6677,6 +6683,7 @@ func HelpSections(editEntry, saveEntry HelpEntry) []HelpSection {
 		}},
 		{"Other", []HelpEntry{
 			{"Esc / C-c", "stop a search, filter, sort or S"},
+			{"C-z", "suspend; fg in the shell goes on (not on Windows)"},
 			{"q", "quit"},
 			{"H", "this help"},
 		}},

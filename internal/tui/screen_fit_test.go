@@ -241,7 +241,7 @@ func TestHelp_LastLineSaysHowToGoBack(t *testing.T) {
 	m := newTestModel(t, "a,b\n1,2\n")
 	resize(m, 80, 24)
 	m.handleKey(key("H"))
-	if got, want := screenLines(m)[23], "line 1-23/45 | j/k/space/ctrl-b/g/G scroll | any other key: back"; got != want {
+	if got, want := screenLines(m)[23], "line 1-23/46 | j/k/space/ctrl-b/g/G scroll | any other key: back"; got != want {
 		t.Errorf("80 columns: %q, want %q", got, want)
 	}
 	for width := len("q: back"); width <= 160; width++ {

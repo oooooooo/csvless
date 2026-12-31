@@ -1351,6 +1351,12 @@
   - 待つ間に終了のシグナルが来たら、すぐ kill して返る。`Close` はシグナルを扱わず、`context` で待ちを
     打ち切る(net/http の `Server.Shutdown(ctx)` と同じ形)。その `context` は、次に述べる終了の
     `context`
+- `Ctrl-Z`(`suspend_unix.go`)は、less・ov と同じく、パイプの相手も含めたプロセスグループに SIGTSTP を送る。Bubble Tea の `tea.Suspend` は、
+  SIGCONT が来るまで戻らない。再開させるシェルがいないとき(`tmux new-session csvless` など)は OS が SIGTSTP を無視するので、端末を手放した
+  まま固まる。そのため `tea.Exec` で端末を手放し、止まらなければ 0.2 秒で戻る(less も待たずに戻る)。less では端末が SIGTSTP を送るので
+  どの画面でも効く。それに合わせ、キーの処理の最初で扱う
+- 標準出力が端末でないとき(`csvless a.csv | head`)は、less・ov と同じく中身をバイト単位でそのまま書き出す(`writeOut`)。以前は画面の制御
+  文字をパイプへ流し、見えない画面でキーを待った。xlsx は文字として書き出せないので断る。引数の誤りは端末のときと同じく先に知らせる
 - 終了のシグナル(SIGINT・SIGTERM・SIGHUP)は、crush(Charm、Bubble Tea v2.4.1)と同じ形で扱う(#4)。
   main の最初で `notifyContext` が `context` を作り、シグナルを受けると、そのシグナルを cause に入れて
   終わらせる。この `context` を `tea.WithContext` で Bubble Tea に、`Close` にも渡す。

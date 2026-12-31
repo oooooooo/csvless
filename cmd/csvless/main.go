@@ -20,6 +20,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/term"
 
 	"github.com/oooooooo/csvless/internal/csvindex"
 	"github.com/oooooooo/csvless/internal/fileset"
@@ -176,7 +177,11 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	piped := !term.IsTerminal(os.Stdout.Fd())
 	if len(paths) > 1 {
+		if piped {
+			return writeOut(os.Stdout, paths)
+		}
 		return runFiles(ctx, paths, *color, *border, noHeader, headerSet, *caseInsensitive, opts)
 	}
 	if len(paths) == 1 {
@@ -191,10 +196,16 @@ func run(ctx context.Context) error {
 				// silent for a real CSV either (see AGENTS.md).
 				return errors.New("-d and -encoding don't apply to .xlsx/.xlsm files")
 			}
+			if piped {
+				return writeOut(os.Stdout, paths)
+			}
 			return runXLSXFile(ctx, path, *sheet, *color, *border, noHeader, headerSet, *caseInsensitive)
 		}
 		if *sheet != "" {
 			return errors.New("-sheet only applies to .xlsx/.xlsm files")
+		}
+		if piped {
+			return writeOut(os.Stdout, paths)
 		}
 		return runFile(ctx, path, *color, *border, noHeader, headerSet, *caseInsensitive, opts)
 	}
@@ -210,7 +221,44 @@ func run(ctx context.Context) error {
 	if err := checkStdinOptions(opts); err != nil {
 		return err
 	}
+	if piped {
+		_, err := io.Copy(os.Stdout, os.Stdin)
+		return err
+	}
 	return runStdin(ctx, *color, *border, noHeader, headerSet, *caseInsensitive, opts)
+}
+
+// writeOut writes the files at paths to w as they are, one after the other:
+// what less and ov do when their output is no terminal (csvless a.csv |
+// head). A workbook isn't text, so it is refused.
+func writeOut(w io.Writer, paths []string) error {
+	for _, path := range paths {
+		if err := copyFile(w, path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func copyFile(w io.Writer, path string) error {
+	// Before opening it: that waits for a FIFO's writer.
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return &fs.PathError{Op: "open", Path: path, Err: csvindex.NotRegular(info.Mode())}
+	}
+	if isXLSX(path) {
+		return fmt.Errorf("%s: .xlsx/.xlsm files can only be shown on a terminal", path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	_, err = io.Copy(w, f)
+	return err
 }
 
 // checkStdinOptions rejects flags piped input can't honor. Piped input is
