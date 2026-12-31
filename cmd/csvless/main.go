@@ -180,7 +180,7 @@ func run(ctx context.Context) error {
 	piped := !term.IsTerminal(os.Stdout.Fd())
 	if len(paths) > 1 {
 		if piped {
-			return writeOut(os.Stdout, paths)
+			return untilSignal(ctx, func() error { return writeOut(os.Stdout, paths) })
 		}
 		return runFiles(ctx, paths, *color, *border, noHeader, headerSet, *caseInsensitive, opts)
 	}
@@ -197,7 +197,7 @@ func run(ctx context.Context) error {
 				return errors.New("-d and -encoding don't apply to .xlsx/.xlsm files")
 			}
 			if piped {
-				return writeOut(os.Stdout, paths)
+				return untilSignal(ctx, func() error { return writeOut(os.Stdout, paths) })
 			}
 			return runXLSXFile(ctx, path, *sheet, *color, *border, noHeader, headerSet, *caseInsensitive)
 		}
@@ -205,7 +205,7 @@ func run(ctx context.Context) error {
 			return errors.New("-sheet only applies to .xlsx/.xlsm files")
 		}
 		if piped {
-			return writeOut(os.Stdout, paths)
+			return untilSignal(ctx, func() error { return writeOut(os.Stdout, paths) })
 		}
 		return runFile(ctx, path, *color, *border, noHeader, headerSet, *caseInsensitive, opts)
 	}
@@ -222,10 +222,26 @@ func run(ctx context.Context) error {
 		return err
 	}
 	if piped {
-		_, err := io.Copy(os.Stdout, os.Stdin)
-		return err
+		return untilSignal(ctx, func() error {
+			_, err := io.Copy(os.Stdout, os.Stdin)
+			return err
+		})
 	}
 	return runStdin(ctx, *color, *border, noHeader, headerSet, *caseInsensitive, opts)
+}
+
+// untilSignal runs f, and doesn't wait for it any more once a signal ends
+// ctx: f may be waiting for its input, or for its output to be read. main
+// then ends csvless by the signal.
+func untilSignal(ctx context.Context, f func() error) error {
+	done := make(chan error, 1)
+	go func() { done <- f() }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return nil
+	}
 }
 
 // writeOut writes the files at paths to w as they are, one after the other:
