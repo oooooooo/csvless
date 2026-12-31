@@ -193,11 +193,17 @@ func encodeUTF16(s []byte, enc Encoding) (raw []byte, ok bool) {
 // errNotUTF8Value is a value to save in UTF-16 that isn't text.
 var errNotUTF8Value = errors.New("it has bytes that aren't UTF-8, which UTF-16 can't hold")
 
-// utf16Field is s, an edited cell or part of a row, in enc. Half a
-// character is refused: it would put all after it a byte out of step.
+// utf16Field is s, an edited cell or part of a row, in enc. The 2 bytes
+// that stand for the last byte of a file (see halfUnit) are refused: half a
+// character would put all after it a byte out of step.
 func utf16Field(s string, enc Encoding) ([]byte, error) {
+	for i := range len(s) {
+		if s[i] >= halfUnit { // no other character has such a byte
+			return nil, errNotUTF8Value
+		}
+	}
 	raw, ok := encodeUTF16([]byte(s), enc)
-	if !ok || len(raw)%2 != 0 {
+	if !ok {
 		return nil, errNotUTF8Value
 	}
 	return raw, nil

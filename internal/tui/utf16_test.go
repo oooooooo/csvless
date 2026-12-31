@@ -2,6 +2,7 @@ package tui
 
 import (
 	"encoding/binary"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -176,11 +177,17 @@ func TestNewFiles_OneInUTF16(t *testing.T) {
 // no place in the file, and the save says which cell.
 func TestSave_UTF16RefusesWhatIsNotText(t *testing.T) {
 	raw := inUTF16(binary.LittleEndian, "\ufeffa,b\n1,2\n")
-	m, got := saveUTF16(t, binary.LittleEndian, raw, 0, 1, "x\xffy")
-	if got != raw || !m.dirty {
-		t.Errorf("saved % x (unsaved: %v), want the file as it was", got, m.dirty)
-	}
-	if want := "cell B2: it has bytes that aren't UTF-8"; !strings.Contains(m.statusMsg, want) {
-		t.Errorf("status %q, want it to say %q", m.statusMsg, want)
+	// FC 80 is what the odd last byte of a file is decoded to: two of them
+	// make an even number of bytes, but no characters.
+	for _, value := range []string{"x\xffy", "\xfc\x80", "\xfc\x80\xfc\x80", "a\xfc\x80b\xfc\x80"} {
+		t.Run(fmt.Sprintf("%x", value), func(t *testing.T) {
+			m, got := saveUTF16(t, binary.LittleEndian, raw, 0, 1, value)
+			if got != raw || !m.dirty {
+				t.Errorf("saved % x (unsaved: %v), want the file as it was", got, m.dirty)
+			}
+			if want := "cell B2: it has bytes that aren't UTF-8"; !strings.Contains(m.statusMsg, want) {
+				t.Errorf("status %q, want it to say %q", m.statusMsg, want)
+			}
+		})
 	}
 }

@@ -124,7 +124,7 @@ func TestOpen_ShiftJISMemoryStaysNearTheFileSize(t *testing.T) {
 		keptPerRaw float64
 	}{
 		"IBM extension as Windows writes it": {"\xfa\x40", 0.125},
-		"bytes that are no character":        {"\xfd\xfe", 2}, // FF FE is UTF-16's BOM
+		"bytes that are no character":        {"\xfd\xfe", 2}, // not FF FE, which is UTF-16's BOM
 		"NEC-selected IBM extension":         {"\xee\xef", 2},
 	} {
 		t.Run(name, func(t *testing.T) {
