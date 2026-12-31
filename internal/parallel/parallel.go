@@ -2,7 +2,9 @@
 package parallel
 
 import (
+	"fmt"
 	"runtime"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 )
@@ -39,22 +41,49 @@ func Map[T any](n int, fn func(start, end int) T) []T {
 	if n <= 0 {
 		return nil
 	}
-	workers := Workers(n)
-	chunk := (n + workers - 1) / workers
+	count := Workers(n)
+	chunk := (n + count - 1) / count
 	results := make([]T, (n+chunk-1)/chunk)
 
-	var wg sync.WaitGroup
+	var wg workers
 	for w := range results {
 		start := w * chunk
-		wg.Go(func() { results[w] = fn(start, min(start+chunk, n)) })
+		wg.start(func() { results[w] = fn(start, min(start+chunk, n)) })
 	}
-	wg.Wait()
+	wg.wait()
 	return results
 }
 
 // Workers is how many goroutines work on n rows at once.
 func Workers(n int) int {
 	return min(max(runtime.GOMAXPROCS(0)-1, 1), n)
+}
+
+// workers are goroutines whose panic, the first if there are several,
+// wait panics with, as rayon does: only there can the caller
+// recover it. Bubble Tea does so to put the terminal right.
+type workers struct {
+	wg       sync.WaitGroup
+	once     sync.Once
+	panicked error
+}
+
+func (w *workers) start(f func()) {
+	w.wg.Go(func() {
+		defer func() {
+			if r := recover(); r != nil {
+				w.once.Do(func() { w.panicked = fmt.Errorf("%v\n\n%s", r, debug.Stack()) })
+			}
+		}()
+		f()
+	})
+}
+
+func (w *workers) wait() {
+	w.wg.Wait()
+	if w.panicked != nil {
+		panic(w.panicked)
+	}
 }
 
 const (
@@ -108,11 +137,11 @@ func First[T any](n int, stopped func() bool, find func(i int) (T, bool)) (first
 			}
 		}
 	}
-	var wg sync.WaitGroup
+	var wg workers
 	for range Workers(n) {
-		wg.Go(look)
+		wg.start(look)
 	}
-	wg.Wait()
+	wg.wait()
 	first = int(lowest.Load())
 	return first, result, first < n
 }
