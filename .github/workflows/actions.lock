@@ -17,6 +17,9 @@ workflows:
         - 'golangci/golangci-lint-action@v9.3.0'
         - 'mathieudutour/github-tag-action@v7.0.0'
         - 'softprops/action-gh-release@v3.0.3'
+    '.github/workflows/test-macos.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/setup-go@v7.0.0'
     '.github/workflows/test-windows.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-go@v7.0.0'

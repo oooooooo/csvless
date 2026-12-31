@@ -338,6 +338,7 @@ func TestView_XLSXSheetOfEmptyRows(t *testing.T) {
 		}
 		m.Update(tickMsg{})
 	}
+	waitIndexed(t, m)
 	assertOneColumn(t, viewText(t, m))
 	assertFooter(t, viewText(t, m), "1/1:1 A2")
 }
