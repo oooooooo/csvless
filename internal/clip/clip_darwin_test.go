@@ -15,7 +15,7 @@ func TestTextIsUTF8WhateverTheLocale(t *testing.T) {
 	said := filepath.Join(bin, "said")
 	const say = `echo "LC_CTYPE=$LC_CTYPE LC_ALL=${LC_ALL-unset}"`
 	for name, script := range map[string]string{
-		"pbcopy":  "#!/bin/sh\n/bin/cat > /dev/null\n" + say + " > " + said + "\n",
+		"pbcopy":  "#!/bin/sh\n/bin/cat > /dev/null\n" + say + ` > "${0%/*}/said"` + "\n",
 		"pbpaste": "#!/bin/sh\n" + say + "\n",
 	} {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
