@@ -1396,7 +1396,13 @@
     (Bubble Tea の起動前)の SIGTERM で一時ファイル(`csvless-stdin-*.csv`)が残り、`$EDITOR` の実行中の
     SIGTERM では終了処理が止まった(v2.0.8 の `Kill` がシグナル処理の送信待ちで止まる。v2.1.0 で直った
     PR #1806)。v2.4.1 はシグナル処理の送信が `ctx.Done` でも抜け、`Run` が返るまで登録を続ける
-  - `$EDITOR` の実行中にシグナルが来たら、エディタの終了を待ってから端末を戻して終わる(crush の
+  - `$EDITOR` の実行中の Ctrl-C(SIGINT)と Ctrl-\(SIGQUIT)はエディタへの操作なので、csvless は捨てる
+    (`lendTerminal`)。端末は両方のプロセスに送るため、以前は Ctrl-C でエディタの終了後に csvless も終わり、
+    Ctrl-\ では Go のスタックを出して即座に落ち、どちらも未保存の編集が全部消えた。git の `launch_editor` は
+    両方を無視し、Bubble Tea 自身の処理もコマンドの実行中は SIGINT・SIGTERM を無視する(csvless はその処理を
+    外しているので効かなかった)。無視(`signal.Ignore`)ではなく受け取って捨てるのは、無視はエディタに
+    引き継がれるため。エディタが Ctrl-C で終わったときは、その編集だけを捨てる
+  - `$EDITOR` の実行中に SIGTERM・SIGHUP が来たら、エディタの終了を待ってから端末を戻して終わる(crush の
     `openEditor` と同じ。Bubble Tea の `ExecProcess` は実行中のコマンドを待つ)。端末を閉じたときは
     エディタにも SIGHUP が届くので普通はすぐ終わる。`kill` で csvless にだけ送ったときは、エディタを
     閉じるまで終わらない。エディタの結果のメッセージは届かない(Bubble Tea が終了中に捨てる)ので、

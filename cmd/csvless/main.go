@@ -693,6 +693,7 @@ func runProgram(ctx context.Context, model *tui.Model) error {
 		return err
 	}
 	readKeysFromConsole()
+	model.OnEditor(lendTerminal)
 	_, err := newProgram(model, tea.WithContext(ctx), tea.WithoutSignalHandler()).Run()
 	return err
 }

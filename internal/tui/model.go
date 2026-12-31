@@ -351,6 +351,10 @@ type Model struct {
 	// dropped, and the callback that removes it may not run by then.
 	editPath string
 
+	// onEditor is called as $EDITOR starts, and what it returns once that
+	// ended; see OnEditor.
+	onEditor func() (ended func())
+
 	// autosaveDue marks sheets with an edit autosave couldn't save yet:
 	// made while the file was still indexing (a save then would miss rows
 	// not read yet), or an $EDITOR result that arrived for a sheet no
@@ -2916,8 +2920,20 @@ func (m *Model) startExternalEdit() tea.Cmd {
 
 	m.editing = true
 	m.editPath = path
-	return tea.ExecProcess(cmd, m.editorDone(path, dr, col, value))
+	done := m.editorDone(path, dr, col, value)
+	if m.onEditor != nil {
+		ended, finish := m.onEditor(), done
+		done = func(err error) tea.Msg {
+			ended()
+			return finish(err)
+		}
+	}
+	return tea.ExecProcess(cmd, done)
 }
+
+// OnEditor has start called whenever $EDITOR is about to take the terminal,
+// and the function it returns called once csvless has it back.
+func (m *Model) OnEditor(start func() (ended func())) { m.onEditor = start }
 
 // quitBlocked reports whether a quit decided when a save lands (q or "w"
 // at the quit prompt, waiting for it) must not go ahead: a prompt or
