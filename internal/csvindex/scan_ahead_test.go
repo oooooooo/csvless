@@ -97,6 +97,7 @@ func TestScanAhead_Stops(t *testing.T) {
 // TestIndexFully_InPieces: a file large enough is indexed as a small one
 // is, with its progress published as before.
 func TestIndexFully_InPieces(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(3)) // two goroutines scan ahead
 	var b bytes.Buffer
 	for i := 0; b.Len() < 3*aheadAtLeast; i++ {
 		if i%50 == 0 {
@@ -123,6 +124,7 @@ func TestIndexFully_CutShortInPieces(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows doesn't shorten a mapped file")
 	}
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(3)) // two goroutines scan ahead
 	const row = "1234567\n"
 	n := 3 * aheadAtLeast / len(row)
 	path := writeTemp(t, strings.Repeat(row, n))
