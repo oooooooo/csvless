@@ -98,18 +98,81 @@ func TestSave_NewFileInheritsTheACL(t *testing.T) {
 }
 
 // TestSaveTemp_IsPrivate: what a save writes can't be read through the
-// directory's inheritable entries, which count whatever the mode, before
-// it has the original's ACL.
+// directory's inheritable entries, which count whatever the mode. An entry
+// that keeps its owner from reading the ACL or deleting the file doesn't
+// stop the save, or leave the temp file.
 func TestSaveTemp_IsPrivate(t *testing.T) {
+	for _, entry := range []string{"everyone allow read,file_inherit", "everyone deny readsecurity,delete,file_inherit,only_inherit"} {
+		path, m := newTestModelAt(t, "test.csv", "h\na\n")
+		run(t, "/bin/chmod", "+a", entry, filepath.Dir(path))
+		tmp, err := createSaveTemp(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if acl := aclEntries(t, tmp.Name()); acl != "" {
+			t.Errorf("%s: the temp file has the ACL\n%s", entry, acl)
+		}
+		if mode := fileMode(t, tmp.Name()); mode != 0o600 {
+			t.Errorf("%s: the temp file's mode is %o, want 0600", entry, mode)
+		}
+		if _, err := tmp.WriteString("x"); err != nil {
+			t.Error(err)
+		}
+		_ = tmp.Close()
+		removeTemp(tmp.Name())
+		editAndAutosave(t, m, 0, 0, "a", "EDIT")
+		if got := readFile(t, path); got != "h\nEDIT\n" {
+			t.Errorf("%s: file = %q, want the edit saved: %s", entry, got, m.statusMsg)
+		}
+		wantNoTempFile(t, path)
+	}
+}
+
+// wantNoTempFile checks that no save's temp file is left beside path.
+func wantNoTempFile(t *testing.T, path string) {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".csvless-save-") {
+			t.Errorf("%s is left", e.Name())
+		}
+	}
+}
+
+// TestSave_RefusedWithoutTheACL covers a file whose ACL can't be read, and
+// so not kept: a save without it could let in users it denies.
+func TestSave_RefusedWithoutTheACL(t *testing.T) {
+	path, m := newTestModelAt(t, "test.csv", "h\na\n")
+	run(t, "/bin/chmod", "+a", "everyone deny readsecurity", path)
+	editAndAutosave(t, m, 0, 0, "a", "EDIT")
+	if got := readFile(t, path); got != "h\na\n" || !m.dirty {
+		t.Errorf("file = %q, dirty = %v, status = %q; want the save refused", got, m.dirty, m.statusMsg)
+	}
+	wantNoTempFile(t, path)
+}
+
+// TestCopyMetadata_ACLBeforeTheMode: the mode lets in users the ACL denies,
+// so a file that doesn't get the ACL keeps the temp file's mode.
+func TestCopyMetadata_ACLBeforeTheMode(t *testing.T) {
 	path, _ := newTestModelAt(t, "test.csv", "h\na\n")
-	run(t, "/bin/chmod", "+a", "everyone allow read,file_inherit", filepath.Dir(path))
+	cur, err := os.Stat(path) // which needs the ACL too
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(t, "/bin/chmod", "+a", "everyone deny readsecurity", path)
 	tmp, err := createSaveTemp(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = tmp.Close() }()
-	if acl := aclEntries(t, tmp.Name()); acl != "" {
-		t.Errorf("the temp file has the ACL\n%s", acl)
+	if _, err := copyMetadata(tmp, path, cur); err == nil {
+		t.Error("copied without the ACL")
+	}
+	if mode := fileMode(t, tmp.Name()); mode != 0o600 {
+		t.Errorf("mode = %o, want 0600 still", mode)
 	}
 }
 
@@ -121,16 +184,10 @@ func TestSave_RefusedLeavesNoTempFile(t *testing.T) {
 	run(t, "/bin/chmod", "+a", "everyone deny delete", path)
 	t.Cleanup(func() { run(t, "/bin/chmod", "-N", path) })
 	editAndAutosave(t, m, 0, 0, "a", "EDIT")
-	t.Logf("status %q, file %q", m.statusMsg, readFile(t, path))
-	entries, err := os.ReadDir(filepath.Dir(path))
-	if err != nil {
-		t.Fatal(err)
+	if got := readFile(t, path); got != "h\na\n" || !m.dirty {
+		t.Errorf("file = %q, dirty = %v, status = %q; want the save refused", got, m.dirty, m.statusMsg)
 	}
-	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), ".csvless-save-") {
-			t.Errorf("%s is left", e.Name())
-		}
-	}
+	wantNoTempFile(t, path)
 }
 
 // TestSave_KeepsAFileHidden covers the flag that hides a file in Finder.
