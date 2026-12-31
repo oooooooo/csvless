@@ -79,18 +79,17 @@ func Compute(n int, keys []string, dir Order, numeric bool, stopped func() bool)
 		if stopped() {
 			return 0
 		}
-		c := cmp.Compare(a.high, b.high)
-		if c == 0 {
-			c = cmp.Compare(a.low, b.low)
-		}
-		if c == 0 && partial(a.key()) {
-			c = strings.Compare(keys[a.row], keys[b.row])
-		}
-		switch {
-		case c < 0:
+		if x, y := a.key(), b.key(); x < y {
 			return less
-		case c > 0:
+		} else if x > y {
 			return more
+		}
+		if partial(a.key()) {
+			if c := strings.Compare(keys[a.row], keys[b.row]); c < 0 {
+				return less
+			} else if c > 0 {
+				return more
+			}
 		}
 		return cmp.Compare(a.row, b.row)
 	}

@@ -133,7 +133,7 @@ type File struct {
 	sjisRaw         []byte
 	sjisCheckpoints []sjisCheckpoint
 
-	mu       sync.RWMutex
+	mu       rowLock
 	rows     rowIndex
 	indexed  bool
 	closed   bool  // guards against Row reading data after Close has unmapped it
@@ -590,6 +590,7 @@ func (f *File) growAndIndex(writerDone <-chan struct{}, inputErr func() error) {
 				}
 			}
 			f.indexed = true
+			f.mu.Split(f.rows.len())
 			return
 		case <-ticker.C:
 			if cancelled, err := remapAndScan(false); err != nil || cancelled {
@@ -712,6 +713,7 @@ func (f *File) indexFully() {
 	f.mu.Lock()
 	f.rows = full
 	f.indexed = true
+	f.mu.Split(f.rows.len())
 	f.mu.Unlock()
 }
 
@@ -770,8 +772,9 @@ func (f *File) Indexed() bool {
 // HasRow reports whether row i can be read: it was found, and the file
 // wasn't cut short before its end. It reads the row's last byte at most.
 func (f *File) HasRow(i int) (ok bool) {
-	f.mu.RLock()
-	defer f.mu.RUnlock()
+	mu := f.mu.row(i)
+	mu.RLock()
+	defer mu.RUnlock()
 	if f.closed || i < 0 || i >= f.rows.len() {
 		return false
 	}
@@ -802,8 +805,9 @@ func (f *File) Cell(i, col int) (value string, err error) {
 
 // readRow decodes row i of f from its bytes.
 func readRow[T any](f *File, i int, decode func(span []byte) (T, error)) (row T, err error) {
-	f.mu.RLock()
-	defer f.mu.RUnlock()
+	mu := f.mu.row(i)
+	mu.RLock()
+	defer mu.RUnlock()
 	var none T
 	if f.closed {
 		return none, errors.New("file is closed")
@@ -823,8 +827,9 @@ func readRow[T any](f *File, i int, decode func(span []byte) (T, error)) (row T,
 // other columns — see Field's doc for why that matters. It's what makes
 // extracting a sort key from every row of a large, wide file practical.
 func (f *File) FieldAt(i, col int) (value string, ok bool) {
-	f.mu.RLock()
-	defer f.mu.RUnlock()
+	mu := f.mu.row(i)
+	mu.RLock()
+	defer mu.RUnlock()
 	if f.closed || i < 0 || i >= f.rows.len() {
 		return "", false
 	}
@@ -887,8 +892,9 @@ func (f *File) RawRow(i int) (raw, terminator []byte, ok bool) {
 // *last if it is nearer than the checkpoint before the row, and moving
 // *last to the row's end.
 func (f *File) rawRow(i int, last *sjisCheckpoint) (raw, terminator []byte, ok bool) {
-	f.mu.RLock()
-	defer f.mu.RUnlock()
+	mu := f.mu.row(i)
+	mu.RLock()
+	defer mu.RUnlock()
 	if f.closed || i < 0 || i >= f.rows.len() {
 		return nil, nil, false
 	}
@@ -1077,8 +1083,9 @@ func delimiterAt(b []byte, delimiters [][]byte) int {
 // the file can spell as "" or CRLF, is where it is cut into pieces,
 // looked for one after the other.
 func (f *File) RawContains(i int, substr []byte) (found bool) {
-	f.mu.RLock()
-	defer f.mu.RUnlock()
+	mu := f.mu.row(i)
+	mu.RLock()
+	defer mu.RUnlock()
 	if f.closed || i < 0 || i >= f.rows.len() {
 		return false
 	}
@@ -1135,8 +1142,9 @@ func rawContains(span, substr []byte) bool {
 // lock Close's unmap waits out. yield must not retain that slice past its
 // own call.
 func (f *File) FieldsFunc(i int, yield func(col int, value []byte) bool) (ok bool) {
-	f.mu.RLock()
-	defer f.mu.RUnlock()
+	mu := f.mu.row(i)
+	mu.RLock()
+	defer mu.RUnlock()
 	if f.closed || i < 0 || i >= f.rows.len() {
 		return false
 	}
