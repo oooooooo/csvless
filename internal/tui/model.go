@@ -3713,8 +3713,8 @@ func explainSaveError(err error) error {
 	}
 	// The hint comes first so a narrow footer, which cuts the end off,
 	// still shows it.
-	var notUTF8 *csvindex.NotUTF8Error
-	if errors.As(err, &notUTF8) {
+	var other *csvindex.OtherBytesError
+	if errors.As(err, &other) {
 		return fmt.Errorf("needs -encoding=sjis/utf8: %w", err)
 	}
 	return err

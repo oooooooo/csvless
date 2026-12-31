@@ -20,7 +20,8 @@ const (
 	// transcoding needed if it already is, which is overwhelmingly the
 	// common case) and falls back to Shift_JIS — the realistic non-UTF-8
 	// case for this project's stated audience of Japanese business CSVs
-	// exported from Excel — if it isn't.
+	// exported from Excel — if it isn't, unless it is UTF-8 with a few
+	// broken bytes (see isBrokenUTF8).
 	EncodingAuto Encoding = iota
 	// EncodingUTF8 forces UTF-8, skipping detection entirely.
 	EncodingUTF8
@@ -58,12 +59,51 @@ func resolveEncoding(raw []byte, want Encoding) (content []byte, resolved Encodi
 		out, err := japanese.ShiftJIS.NewDecoder().Bytes(raw)
 		return out, EncodingShiftJIS, err
 	default: // EncodingAuto
-		if utf8.Valid(utf8SamplePrefix(raw, encodingSniffBytes)) {
+		if utf8.Valid(utf8SamplePrefix(raw, encodingSniffBytes)) || isBrokenUTF8(raw[:min(len(raw), encodingSniffBytes)]) {
 			return raw, EncodingUTF8, nil
 		}
 		out, err := japanese.ShiftJIS.NewDecoder().Bytes(raw)
 		return out, EncodingShiftJIS, err
 	}
+}
+
+// isBrokenUTF8 reports whether sample, which isn't valid UTF-8, is that
+// with some broken bytes, a Latin-1 "é" pasted into it or a character cut
+// short, rather than Shift_JIS: it has more than ten times as many
+// characters of UTF-8 as breaks, which is ICU's measure of the same, and
+// isn't Shift_JIS throughout. One break had the whole file shown as
+// Shift_JIS, and what was typed into it saved as that.
+func isBrokenUTF8(sample []byte) bool {
+	valid, broken := 0, 0
+	for i := 0; i < len(sample); {
+		if sample[i] < utf8.RuneSelf {
+			i++
+			continue
+		}
+		if _, n := utf8.DecodeRune(sample[i:]); n > 1 {
+			valid++
+			i += n
+			continue
+		}
+		broken++
+		for i++; i < len(sample) && !utf8.RuneStart(sample[i]); i++ {
+		}
+	}
+	return valid > broken*10 && !isShiftJIS(sample)
+}
+
+// isShiftJIS reports whether sample is Shift_JIS throughout. Its last
+// character may be cut short.
+func isShiftJIS(sample []byte) bool {
+	chars := sjisChars()
+	for i := 0; i < len(sample); {
+		n, ch := sjisCharAt(chars, sample, i)
+		if !ch.valid && (i+1 < len(sample) || !isSJISLead(sample[i])) {
+			return false
+		}
+		i += n
+	}
+	return true
 }
 
 // utf8SamplePrefix returns a prefix of b at most n bytes long, shrunk as
@@ -97,17 +137,20 @@ func (e *UnencodableError) Error() string {
 	return fmt.Sprintf("%q (U+%04X) has no %s code", e.Rune, e.Rune, e.Encoding)
 }
 
-// NotUTF8Error is a non-ASCII value a save must write into a file whose
-// encoding was detected as UTF-8 from its first encodingSniffBytes, but
-// which has bytes that aren't UTF-8 (after them, since they were): the
-// file may be Shift_JIS, and the value written in UTF-8 would leave two
-// encodings in it. It may as well be UTF-8 with a broken byte, so the
-// user is the one to say which. Row is the file row (0-based, the
-// header included) of the first such byte.
-type NotUTF8Error struct{ Row int }
+// OtherBytesError is a non-ASCII value a save must write into a file
+// whose encoding was detected, but which has bytes that aren't in that
+// encoding: it may be the wrong one, UTF-8 for a Shift_JIS file whose
+// first encodingSniffBytes are ASCII, and the value written in it would
+// leave two encodings in the file. It may as well be the right one with a
+// broken byte, so the user is the one to say which. Row is the file row
+// (0-based, the header included) of the first such byte.
+type OtherBytesError struct {
+	Row      int
+	Encoding string // the one detected, as the user knows it
+}
 
-func (e *NotUTF8Error) Error() string {
-	return fmt.Sprintf("row %d has bytes that aren't UTF-8", e.Row+1)
+func (e *OtherBytesError) Error() string {
+	return fmt.Sprintf("row %d has bytes that aren't %s", e.Row+1, e.Encoding)
 }
 
 // firstNotUTF8 is the offset of content's first byte that isn't UTF-8,
@@ -299,11 +342,14 @@ func sjisCharLen(b []byte, i int) int {
 }
 
 // sjisChar is what the decoder makes of one Shift_JIS character: how many
-// bytes of UTF-8 it decodes to, and whether Windows' encoding of them
-// (see appendCP932) gives the same bytes back.
+// bytes of UTF-8 it decodes to, whether Windows' encoding of them (see
+// appendCP932) gives the same bytes back, and whether it is a character at
+// all: one of the decoder's, or a user-defined one (F0 40 to F9 FC), which
+// x/text decodes to U+FFFD.
 type sjisChar struct {
 	utf8Len   uint8
 	roundTrip bool
+	valid     bool
 }
 
 // sjisChars is sjisChar for every character: indexed by the byte for a
@@ -317,7 +363,12 @@ var sjisChars = sync.OnceValue(func() []sjisChar {
 			return sjisChar{utf8Len: 3}
 		}
 		back, _, ok := appendCP932(nil, out)
-		return sjisChar{utf8Len: uint8(len(out)), roundTrip: ok && bytes.Equal(back, code)}
+		r, _ := utf8.DecodeRune(out)
+		return sjisChar{
+			utf8Len:   uint8(len(out)),
+			roundTrip: ok && bytes.Equal(back, code),
+			valid:     r != utf8.RuneError || len(code) == 2 && code[0] >= 0xf0 && code[0] <= 0xf9,
+		}
 	}
 	for c := range 0x100 {
 		t[c] = look([]byte{byte(c)})
@@ -361,8 +412,9 @@ var sjisExceptionLimit = func(rawLen int) int { return max(rawLen/64, 4096) }
 type sjisWalk struct {
 	exceptions  []sjisException
 	checkpoints []sjisCheckpoint
-	overflow    bool // more exceptions than the limit; exceptions is nil
-	ok          bool // the walk ended where the decoding does
+	overflow    bool  // more exceptions than the limit; exceptions is nil
+	notSJIS     int64 // where in the decoding the first bytes that are no character start, or -1
+	ok          bool  // the walk ended where the decoding does
 }
 
 // findSJISExceptions walks raw, a Shift_JIS file, by character as the
@@ -373,7 +425,7 @@ type sjisWalk struct {
 // differently from the decoder.
 func findSJISExceptions(raw []byte, contentLen, limit int) sjisWalk {
 	chars := sjisChars()
-	var w sjisWalk
+	w := sjisWalk{notSJIS: -1}
 	var at, next int64
 	for i := 0; i < len(raw); {
 		if at >= next {
@@ -387,6 +439,9 @@ func findSJISExceptions(raw []byte, contentLen, limit int) sjisWalk {
 			continue
 		}
 		n, ch := sjisCharAt(chars, raw, i)
+		if !ch.valid && w.notSJIS < 0 {
+			w.notSJIS = at
+		}
 		if !ch.roundTrip && !w.overflow {
 			if len(w.exceptions) == limit {
 				w.overflow, w.exceptions = true, nil

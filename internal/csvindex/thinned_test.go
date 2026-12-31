@@ -225,7 +225,7 @@ func TestThinned_FindsTheRowThatIsNotUTF8(t *testing.T) {
 			}
 		}
 		f := openContent(t, content.Bytes(), Options{Delimiter: ',', Encoding: EncodingUTF8, MaxRows: 8})
-		if got, want := f.firstNotUTF8Row(), 1<<15+bad; got != want {
+		if got, want := f.firstOtherBytesRow(), 1<<15+bad; got != want {
 			t.Errorf("row %d, want %d", got, want)
 		}
 	}

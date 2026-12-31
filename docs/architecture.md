@@ -593,7 +593,7 @@
   (`Delimiter()` で公開、保存時に `edits.WriteCSV` へ渡してラウンドトリップさせる)
 - **文字コード**: `resolveEncoding`(`internal/csvindex/encoding.go`)は BOM 除去後のバイト列の**
   先頭 `encodingSniffBytes`(64KB)だけ**が `unicode/utf8.Valid` を通るかを見て、無効なら
-  Shift_JIS とみなし `golang.org/x/text/encoding/japanese.ShiftJIS` で全体を UTF-8 へ変換する
+  (壊れた UTF-8 でなければ。後述)Shift_JIS とみなし `golang.org/x/text/encoding/japanese.ShiftJIS` で全体を UTF-8 へ変換する
   。この変換より後段(`scan`/`Fields`/`Field`)は一切文字コードを意識せず、常に UTF-8 前提で動く
   - **実際に踏んだ性能バグ**: 当初は `utf8.Valid` をファイル全体に対して同期的に呼んでいた。`unicode/utf8.Valid` は
     与えられたバイト列を全部読む関数なので、この判定だけで実質ファイル全体を読み切ることになり、この project's own 実データ
@@ -609,14 +609,19 @@
     `Open` で全体を検査し直すのは上の性能バグに戻るため、検査は保存時に回した。
     自動判定で UTF-8 になったファイルに非 ASCII の値を書くときだけ、
     `File.EncodeField` がファイル全体を 1 回だけ `utf8.Valid` で調べ(結果はキャッシュ)、
-    無効なバイトがあれば `NotUTF8Error`(最初の無効なバイトの行)で保存を拒否する。
+    無効なバイトがあれば `OtherBytesError`(最初の無効なバイトの行)で保存を拒否する。
     壊れたバイトが 1 つあるだけの UTF-8 もありうるので、フッターは `-encoding=sjis/utf8` のどちらで
     開き直すかを利用者に選ばせる(幅が狭いと末尾が切れるので、案内を先頭に置く)。
     保存はもともと全行を書くので、全体を読む費用は保存の費用と同じ桁で済む。
     ASCII の値は UTF-8 でも Shift_JIS でも同じバイトなので拒否しない。
     `-encoding=utf8` の明示と標準入力は、利用者が UTF-8 と決めたものとして調べない。
-    逆向き(先頭 64KB に壊れたバイトがある UTF-8 を Shift_JIS と判定する場合)は、
-    その後ろの表示がすべて文字化けして編集前に気づけるため、この検査の対象にしていない
+  - **壊れたバイトのある UTF-8(`isBrokenUTF8`)**: 以前は先頭 64KB に無効なバイトが 1 つあるだけで全体を Shift_JIS と
+    みなした。画面は化けるが、先頭が英数字ばかりのファイルでは気づけず、入力した日本語が Shift_JIS で書かれて 2 つの文字コードが
+    混ざった。ICU の判定(`csrutf8.cpp`)と同じく、UTF-8 として読める文字が壊れた箇所の 10 倍より多く、かつ Shift_JIS としては
+    読めないなら UTF-8 とする。UTF-8 の BOM があれば割合は見ない
+  - **Shift_JIS と判定したが読めないバイトがあるとき**(Latin-1 のファイルなど)も、非 ASCII の値の保存を `OtherBytesError` で断る。
+    Helix も、置き換えて読んだファイルの保存を `:w!` まで断る。読めないバイトの位置は `Open` の `findSJISExceptions` が記録する。
+    外字(`F0 40`〜`F9 FC`)は x/text が U+FFFD にするが、CP932 の文字なので数えない
 - **UTF-16**(`internal/csvindex/utf16.go`): Excel の「Unicode テキスト」など。以前は Shift_JIS とみなしたので、画面は文字化けし、
   1 セルの編集で BOM が消え、以降が 1 バイトずれて保存された。csvi・vim・Helix と同じく、BOM で判定し、UTF-16 のまま
   BOM も含めて書き戻す(csvlens・tabiew・ov・xan・less に UTF-16 の処理は見当たらない)。
