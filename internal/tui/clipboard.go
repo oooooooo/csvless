@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -174,6 +175,9 @@ func (e *copyFailedError) Error() string {
 // for its formula refuses p, as does the copy p waited for failing. A
 // failure already told ("copy failed") does not: the user has seen it, and
 // may have copied again elsewhere since (Neovim pastes then, too).
+//
+// What isn't UTF-8 text is errClipboardNotText, as in Helix: an image, or
+// text in another encoding, would leave a cell no program reads.
 func (m *Model) readClipboard() (string, error) {
 	if slices.ContainsFunc(m.previewWaiting, func(a waitingAction) bool { return a.copy && a.sheetGen == m.sheetGen }) {
 		return "", errFormulaCopyWaiting
@@ -205,8 +209,14 @@ func (m *Model) readClipboard() (string, error) {
 			return "", &copyFailedError{err, pasteTimeout}
 		}
 	}
-	return clipboardRead(ctx)
+	text, err := clipboardRead(ctx)
+	if err == nil && !utf8.ValidString(text) {
+		return "", errClipboardNotText
+	}
+	return text, err
 }
+
+var errClipboardNotText = errors.New("the clipboard isn't UTF-8 text")
 
 // clipboardError is err as a copy or paste failure tells it, the failure
 // of one given timeout.
