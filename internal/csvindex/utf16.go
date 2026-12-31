@@ -19,10 +19,10 @@ import (
 
 var utf16LEBOM, utf16BEBOM = []byte{0xff, 0xfe}, []byte{0xfe, 0xff}
 
-// ErrUTF32 is a file that starts with the BOM of UTF-32, which csvless
-// doesn't read. As UTF-16 or Shift_JIS it would show NULs, and a save would
-// leave two encodings in it.
-var ErrUTF32 = errors.New("it is UTF-32; convert it to UTF-8 first, as in: iconv -f UTF-32 -t UTF-8")
+// ErrUTF32 is a file in UTF-32, told by its BOM or as looksUTF32 does (a
+// *utf32Error then), which csvless doesn't read. As UTF-16 or Shift_JIS it
+// would show NULs, and a save would leave two encodings in it.
+var ErrUTF32 = errors.New(utf32Advice(EncodingAuto))
 
 // ErrNotAsNamed is a file that starts with the BOM of UTF-16 opened as
 // another encoding by name.
@@ -47,6 +47,11 @@ func detectUTF16(data []byte, want Encoding) (enc Encoding, bom []byte, err erro
 		return EncodingAuto, nil, nil
 	default:
 		sample := data[:min(len(data), encodingSniffBytes)]
+		for _, enc := range []Encoding{encodingUTF32LE, encodingUTF32BE} {
+			if looksUTF32(sample, enc) {
+				return EncodingAuto, nil, &utf32Error{enc}
+			}
+		}
 		for _, enc := range []Encoding{EncodingUTF16LE, EncodingUTF16BE} {
 			if looksUTF16(sample, enc) {
 				return enc, nil, nil
@@ -69,9 +74,9 @@ const asciiShare = 32
 // this asks for more: line breaks, separators and the like in their place
 // all along, and nothing that text doesn't have. Bytes that UTF-8 can have
 // too are UTF-16 only if most of the characters are ASCII. A single line
-// must be ASCII or Latin-1 throughout.
+// must be ASCII or Latin-1 throughout. An odd number of bytes isn't UTF-16.
 func looksUTF16(sample []byte, enc Encoding) bool {
-	if bytes.IndexByte(sample, 0) < 0 {
+	if bytes.IndexByte(sample, 0) < 0 || len(sample)%2 != 0 {
 		return false
 	}
 	units, low, lines := len(sample)/2, 0, 0
@@ -248,9 +253,20 @@ func (f *File) growingUTF16(want Encoding) (err error) {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 	defer endGuard(f, guard(), &err, nil) // the rows tell of a cut
-	enc, _, err := detectUTF16(f.data, want)
+	come := f.data[:len(f.data)&^1]       // the rest of a character may be to come
+	enc, _, err := detectUTF16(come, want)
 	if enc != EncodingAuto || errors.Is(err, ErrNotAsNamed) {
 		return ErrPipedUTF16
 	}
+	f.setMaybeUTF16(f.data, want)
 	return err
+}
+
+// setMaybeUTF16 notes whether data, the file or its beginning, may be
+// UTF-16 after all (see EncodeField). want is the encoding named by the
+// user, who then knows.
+func (f *File) setMaybeUTF16(data []byte, want Encoding) {
+	if want == EncodingAuto {
+		f.maybeUTF16 = maybeUTF16(data[:min(len(data), encodingSniffBytes)])
+	}
 }

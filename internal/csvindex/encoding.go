@@ -31,6 +31,9 @@ const (
 	// in, not for Options (see detectUTF16).
 	EncodingUTF16LE
 	EncodingUTF16BE
+	// encodingUTF32LE and encodingUTF32BE are only what to convert from.
+	encodingUTF32LE
+	encodingUTF32BE
 )
 
 // encodingSniffBytes caps how much of the file EncodingAuto inspects to

@@ -122,6 +122,11 @@ type File struct {
 	otherBytesRow  int
 	notSJISAt      int64
 
+	// maybeUTF16 is the UTF-16 the file may be in though it was taken for
+	// UTF-8 or Shift_JIS, or EncodingAuto. EncodeField refuses every value
+	// then. Set before Open or OpenGrowing returns.
+	maybeUTF16 Encoding
+
 	// sjisExceptions are a Shift_JIS file's characters that content, its
 	// decoding, doesn't encode back to (see findSJISExceptions), so RawRow
 	// can give a row's original bytes without reading the file again: the
@@ -244,6 +249,7 @@ func (f *File) load(opts Options) (failed *loadError) {
 	if want == EncodingAuto && hadBOM {
 		want = EncodingUTF8 // it says so
 	}
+	f.setMaybeUTF16(raw, want)
 	content, resolved, err := resolveEncoding(raw, want)
 	if err != nil {
 		return &loadError{"decode", err}
@@ -1035,8 +1041,12 @@ func (f *File) ReadBack(s string) string {
 // *UnencodableError for a character Shift_JIS has no code for; for
 // UTF-16, in that, or an error if s isn't text. A
 // non-ASCII s for a file detected as UTF-8 or Shift_JIS that has bytes
-// that aren't is an *OtherBytesError instead.
+// that aren't is an *OtherBytesError instead, and any s for one that may
+// be UTF-16 a *MaybeUTF16Error.
 func (f *File) EncodeField(s string) ([]byte, error) {
+	if f.maybeUTF16 != EncodingAuto {
+		return nil, &MaybeUTF16Error{From: f.maybeUTF16}
+	}
 	if f.inUTF16() {
 		return utf16Field(s, f.encoding)
 	}

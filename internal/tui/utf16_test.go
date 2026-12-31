@@ -127,10 +127,11 @@ func TestOpen_UTF16WithoutABOM(t *testing.T) {
 }
 
 // TestOpen_NULsAreNotUTF16: a UTF-8 or Shift_JIS file that holds a NUL is
-// still one, wherever the NUL is.
+// still one, wherever the NUL is, unless every line break is where UTF-16
+// would have it (see TestSave_NamedEncodingIsNotAsked).
 func TestOpen_NULsAreNotUTF16(t *testing.T) {
 	for _, text := range []string{
-		"a\x00b,c\nd,e\n", "ab,c\n\x00d,e\n", "\x00a,b\nc,d\n", "a,b\n1,\x00\x00\n", "a,\x00\nb,\x00\nc,\x00\n",
+		"a\x00b,c\nd,e\n", "ab,c\n\x00d,e\n", "\x00a,b\nc,d\n", "a,b\n1,\x00\x00\n",
 		strings.Repeat("ab,cd,ef\n", 40) + "\x00,x\n", "\x82\xa0,b\n" + strings.Repeat("\x82\xa0,\x82\xa2\n", 40) + "\x00,\x82\xa2\n",
 	} {
 		t.Chdir(t.TempDir())
