@@ -1,16 +1,15 @@
 package csvindex
 
 import (
-	"bufio"
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -211,59 +210,67 @@ func TestOpenGrowing_CloseStopsPollingWithoutWaitingForWriter(t *testing.T) {
 	}
 }
 
-// TestOpenGrowing_CloseDoesNotWaitForAnInFlightScan is a regression test for
-// a quit that hung for as long as it took to scan whatever had already
-// landed on disk: if the whole piped stream arrives before growAndIndex's
-// first growPollInterval tick, writerDone fires almost immediately and
-// growAndIndex scans everything in one synchronous pass with no
-// cancellation checkpoint, unlike indexFully's already-cancellable scan of a
-// static file. Close (which waits on that goroutine via f.wg) would then
-// block for however long the whole scan took — multiple seconds on a file
-// the size of this project's own real-world sample data — instead of
-// returning as soon as the user quits.
-func TestOpenGrowing_CloseDoesNotWaitForAnInFlightScan(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "big.csv")
-	f, err := os.Create(path)
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	w := bufio.NewWriterSize(f, 1<<20)
-	const n = 2_000_000
-	for i := range n {
-		_, _ = fmt.Fprintf(w, "%d,%d,%d\n", i, i*2, i*3)
-	}
-	if err := w.Flush(); err != nil {
-		t.Fatalf("Flush: %v", err)
-	}
-	if err := f.Close(); err != nil {
-		t.Fatalf("Close: %v", err)
-	}
-
-	// The whole file is already on disk, so writerDone is closed up front —
-	// exactly the "entire piped stream arrived before the first tick" case.
-	writerDone := make(chan struct{})
-	close(writerDone)
-
-	g, err := OpenGrowing(path, writerDone, Options{})
-	if err != nil {
-		t.Fatalf("OpenGrowing: %v", err)
-	}
-
-	// Give growAndIndex's background scan a head start so Close is
-	// guaranteed to land while it's actually in flight, not before it's
-	// even been scheduled.
-	time.Sleep(15 * time.Millisecond)
-
-	done := make(chan error, 1)
-	go func() { done <- g.Close() }()
-
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Errorf("Close: %v", err)
+// holdIndexAt has the background index wait once it has published n rows,
+// until goOn is called. reached returns once it waits; published is the
+// most rows it has published.
+func holdIndexAt(t *testing.T, n int) (reached func(), goOn func(), published *atomic.Int64) {
+	t.Helper()
+	held, release := make(chan struct{}), make(chan struct{})
+	published = new(atomic.Int64)
+	var once sync.Once
+	old := rowsPublished
+	rowsPublished = func(rows int) {
+		published.Store(int64(rows))
+		if rows >= n {
+			once.Do(func() { close(held); <-release })
 		}
-	case <-time.After(500 * time.Millisecond):
-		t.Fatal("Close did not return promptly while a large scan was still in flight")
+	}
+	goOn = sync.OnceFunc(func() { close(release) })
+	t.Cleanup(func() { goOn(); rowsPublished = old })
+	reached = func() {
+		t.Helper()
+		select {
+		case <-held:
+		case <-time.After(30 * time.Second):
+			t.Fatalf("the index never published %d rows", n)
+		}
+	}
+	return reached, goOn, published
+}
+
+// TestClose_StopsTheIndex: quitting must not wait for the rest of the file
+// to be indexed, neither of a file nor of input that had all come before the
+// first poll for more. The index is held under way, not timed: indexing
+// all of it takes less than any time limit safe from a busy machine.
+func TestClose_StopsTheIndex(t *testing.T) {
+	content := strings.Repeat("a,b\n", 20*stopCheckInterval)
+	for name, open := range map[string]func(path string) (*File, error){
+		"file": func(path string) (*File, error) { return Open(path, Options{}) },
+		"growing": func(path string) (*File, error) {
+			ended := make(chan struct{})
+			close(ended)
+			return OpenGrowing(path, ended, Options{})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := writeTemp(t, content)
+			reached, goOn, published := holdIndexAt(t, stopCheckInterval)
+			f, err := open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reached()
+			closed := make(chan error)
+			go func() { closed <- f.Close() }()
+			<-f.stop
+			goOn()
+			if err := <-closed; err != nil {
+				t.Errorf("Close: %v", err)
+			}
+			if n := published.Load(); n != stopCheckInterval {
+				t.Errorf("the index went on to row %d", n)
+			}
+		})
 	}
 }
 

@@ -10,8 +10,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	mmap "github.com/edsrzf/mmap-go"
 )
 
 // utf8BOM is the byte-order mark some tools (notably Excel) prepend to
@@ -99,7 +97,7 @@ type Options struct {
 type File struct {
 	osFile    *os.File    // nil for OpenBytes, an empty file, and once mapped where !keepsMappedOpen
 	opened    os.FileInfo // osFile as Open found it; nil for OpenBytes/OpenGrowing (see OpenedInfo)
-	data      mmap.MMap   // nil for an empty file; the raw mapping, kept for Unmap
+	data      mapping     // nil for an empty file; the raw mapping, kept for Unmap
 	content   []byte      // decoded to UTF-8, with any leading BOM stripped; what rows are indexed against
 	detached  bool        // data maps a copy of the file, or nothing (see Detach)
 	copyPath  string      // that copy, if Close must remove it
@@ -196,7 +194,7 @@ func Open(path string, opts Options) (*File, error) {
 		return f, nil
 	}
 
-	data, err := mmap.Map(osFile, mmap.RDONLY, 0)
+	data, err := mapFile(osFile)
 	if err != nil {
 		_ = osFile.Close()
 		return nil, fmt.Errorf("mmap %s: %w", path, err)
@@ -345,7 +343,7 @@ const growPollInterval = 100 * time.Millisecond
 // gigabytes: the viewer then starts without it.
 const endedInputWait = time.Second
 
-// rowsPublished is called by growAndIndex each time it has published rows,
+// rowsPublished is called by the background index each time it has published rows,
 // with how many. Tests set it, to hold the index there.
 var rowsPublished = func(int) {}
 
@@ -429,7 +427,7 @@ func OpenGrowingFile(ctx context.Context, osFile *os.File, writerDone <-chan str
 }
 
 // growAndIndex is OpenGrowing's background goroutine: it polls path's size,
-// and whenever it's grown, re-mmaps (mmap.Map always maps a file's current
+// and whenever it's grown, re-mmaps (mapFile always maps a file's current
 // size, so calling it again after growth naturally yields a larger mapping
 // starting from the same offset 0) and resumes the quote-aware scan from
 // exactly where the previous pass left off, via scanState — never
@@ -480,7 +478,7 @@ func (f *File) growAndIndex(writerDone <-chan struct{}, inputErr func() error) {
 			return false, nil
 		}
 
-		newData, err := mmap.Map(f.osFile, mmap.RDONLY, 0)
+		newData, err := mapFile(f.osFile)
 		if err != nil {
 			return false, err
 		}
@@ -511,7 +509,7 @@ func (f *File) growAndIndex(writerDone <-chan struct{}, inputErr func() error) {
 		// the mapping they are in.
 		published := false
 		publish := func() {
-			var old mmap.MMap
+			var old mapping
 			f.mu.Lock()
 			if !published {
 				old, published = f.data, true
@@ -701,6 +699,7 @@ func (f *File) indexFully() {
 			f.mu.Lock()
 			f.rows = full
 			f.mu.Unlock()
+			rowsPublished(full.len())
 			return more()
 		}
 		return true

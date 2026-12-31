@@ -4,8 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-
-	"github.com/edsrzf/mmap-go"
 )
 
 // Detach has f read a copy, in the temp folder, of the file it maps, if
@@ -48,7 +46,7 @@ func (f *File) Detach(of os.FileInfo) error {
 // mappedCopy is a mapped file in the temp folder. path is "" once the file
 // has no name left to remove.
 type mappedCopy struct {
-	data mmap.MMap
+	data mapping
 	path string
 }
 
@@ -77,7 +75,7 @@ func (f *File) copyMapping() (c mappedCopy, err error) {
 	}
 	c.path = tmp.Name()
 	if _, err = tmp.Write(f.data); err == nil {
-		c.data, err = mmap.Map(tmp, mmap.RDONLY, 0)
+		c.data, err = mapFile(tmp)
 	}
 	err = errors.Join(err, tmp.Close())
 	// The mapping outlives the name, so nothing is left however csvless
