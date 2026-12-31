@@ -16,6 +16,10 @@ const (
 	aheadAtLeast = 4 << 20
 )
 
+// aheadRows is how many rows at most are kept of a piece, 512 KiB of them:
+// inside quotes every line break looks like a row's end. Tests lower it.
+var aheadRows = 64 << 10
+
 // scanAll is scan, on all CPUs if data is large.
 func scanAll(data []byte, delimiter []byte, visit func(Row) bool, noteLong func(r Row, end int), more func() bool) {
 	workers := parallel.Workers(len(data))
@@ -33,7 +37,7 @@ func scanAll(data []byte, delimiter []byte, visit func(Row) bool, noteLong func(
 // does. This goroutine goes through the pieces in order and takes
 // a piece's rows if its own scan comes to stand where that one started, in
 // the same state: the rows from there on can only be the same. It scans
-// the other pieces itself. So visit, noteLong and more are called as scan
+// the other pieces itself, and what is left of one with very many rows. So visit, noteLong and more are called as scan
 // calls them, more once a piece.
 //
 // None of the goroutines is left when it returns or panics: the data may
@@ -97,7 +101,8 @@ func scanAhead(data []byte, delimiter []byte, size, workers int, visit func(Row)
 				}
 			}
 			st = p.end
-		} else if !stopped {
+		}
+		if !stopped { // all of the piece, or what is left of it
 			st = scanFrom(data[:p.to], delimiter, st, visitOn, noteLong)
 		}
 		if stopped {
@@ -113,7 +118,7 @@ type aheadScan struct {
 	from, to   int
 	done       chan struct{}
 	ok         bool      // false if no record was seen to start, or data couldn't be read
-	start, end scanState // where the scan started, and where it stands at to
+	start, end scanState // where the scan started, and where it stands: at to, or before the row past aheadRows
 	rows       []Row     // the records that end between
 	ends       []int     // the exact ends of the long ones
 }
@@ -133,6 +138,9 @@ func (p *aheadScan) scan(data []byte, delimiter []byte) {
 	}
 	p.start = scanState{pos: first, recordStart: first}
 	p.end = scanFrom(data[:p.to], delimiter, p.start, func(r Row) bool {
+		if len(p.rows) == aheadRows {
+			return false // the state is then the one before r
+		}
 		p.rows = append(p.rows, r)
 		return true
 	}, func(_ Row, end int) { p.ends = append(p.ends, end) })

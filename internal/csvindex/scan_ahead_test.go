@@ -8,6 +8,7 @@ import (
 	"os"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +29,8 @@ func goOn() bool { return true }
 // end, over content made of what a guess can go wrong at, cut into pieces
 // at every kind of place.
 func TestScanAhead_FindsWhatScanFinds(t *testing.T) {
+	old := aheadRows
+	defer func() { aheadRows = old }()
 	rnd := rand.New(rand.NewPCG(3, 5))
 	parts := []string{"a", "1", ",", ",", "\n", "\n", "\r\n", "\r", `"`, `"`, `""`, `"x,` + "\n" + `y"`, "、", "", strings.Repeat("z", 40)}
 	for range 3000 {
@@ -44,6 +47,7 @@ func TestScanAhead_FindsWhatScanFinds(t *testing.T) {
 		scan(data, delimiter, want.visit, want.noteLong, goOn)
 		for _, piece := range []int{1, 2, 7, 32, 1000} {
 			for _, workers := range []int{1, 4} {
+				aheadRows = []int{1, 3, old}[rnd.IntN(3)]
 				var got found
 				scanAhead(data, delimiter, piece, workers, got.visit, got.noteLong, goOn)
 				if !slices.Equal(got.rows, want.rows) {
@@ -57,6 +61,17 @@ func TestScanAhead_FindsWhatScanFinds(t *testing.T) {
 // TestScanAhead_LongRows: rows longer than a Row can say, longer than a
 // piece, and with line breaks in quotes.
 func TestScanAhead_LongRows(t *testing.T) {
+	for _, most := range []int{1, 2, aheadRows} {
+		t.Run(strconv.Itoa(most), func(t *testing.T) {
+			defer func(old int) { aheadRows = old }(aheadRows)
+			aheadRows = most
+			testLongRows(t)
+		})
+	}
+}
+
+func testLongRows(t *testing.T) {
+	t.Helper()
 	long := strings.Repeat("0123456789", 7000)
 	data := []byte("h,i\n" + long + ",1\r\n" + strings.Repeat("a,b\n", 9000) + `"` + strings.ReplaceAll(long, "9", "\n") + `",2` + "\n1,2\n" + long)
 	var want found
@@ -153,5 +168,23 @@ func TestIndexFully_CutShortInPieces(t *testing.T) {
 	}
 	if row, err := f.Row(n/2 - 2); err != nil || row[0] != "1234567" {
 		t.Errorf("the row before the cut: %q, %v", row, err)
+	}
+}
+
+// TestScanAhead_LineBreaksInALongCell: each one looks like a row to a
+// goroutine that guessed wrong. Their places took 8 bytes a line break,
+// for two pieces a CPU: over 100 MB with 28 CPUs.
+func TestScanAhead_LineBreaksInALongCell(t *testing.T) {
+	data := []byte("h\n\"" + strings.Repeat("\n", 32<<20) + "\"\nlast\n")
+	var got found
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	scanAhead(data, []byte(","), aheadPiece, 8, got.visit, got.noteLong, goOn)
+	runtime.ReadMemStats(&after)
+	if len(got.rows) != 3 {
+		t.Errorf("%d rows; want 3", len(got.rows))
+	}
+	if mb := (after.TotalAlloc - before.TotalAlloc) >> 20; mb > 60 { // 161 with every line break kept
+		t.Errorf("%d MB allocated for 3 rows", mb)
 	}
 }
