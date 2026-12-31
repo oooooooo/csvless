@@ -1,8 +1,14 @@
 package sortview
 
 import (
+	"cmp"
+	"fmt"
+	"math"
+	"math/rand/v2"
 	"slices"
 	"strconv"
+	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -168,8 +174,9 @@ func TestCompute_Stopped(t *testing.T) {
 	}
 	for _, numeric := range []bool{false, true} {
 		for _, at := range []int{0, n / 2, n + 1, 3 * n} {
-			asked := 0
-			order := Compute(n, keys, Asc, numeric, func() bool { asked++; return asked > at })
+			var count atomic.Int64
+			order := Compute(n, keys, Asc, numeric, func() bool { return count.Add(1) > int64(at) })
+			asked := int(count.Load())
 			if asked <= at {
 				t.Errorf("numeric %v: never told to stop at %d, asked %d times", numeric, at, asked)
 			}
@@ -184,5 +191,95 @@ func TestCompute_Stopped(t *testing.T) {
 				t.Errorf("numeric %v, stopped at %d: not every row is in the order", numeric, at)
 			}
 		}
+	}
+}
+
+// TestCompute_NaN: a NaN, which compares as neither less nor more than any
+// number, comes after them all, and before what is no number.
+func TestCompute_NaN(t *testing.T) {
+	keys := []string{"3", "NaN", "x", "1", "nan", "Inf", "2"}
+	assertOrder(t, Compute(len(keys), keys, Asc, true, never), []uint32{3, 6, 0, 5, 1, 4, 2})
+	assertOrder(t, Compute(len(keys), keys, Desc, true, never), []uint32{2, 1, 4, 5, 0, 6, 3})
+}
+
+// TestCompute_AsAStableSortWouldOrder sorts enough rows for several
+// goroutines, and compares with a plain stable sort of the values.
+func TestCompute_AsAStableSortWouldOrder(t *testing.T) {
+	const n = 300_000
+	r := rand.New(rand.NewPCG(1, 2))
+	pick := func(s ...string) string { return s[r.IntN(len(s))] }
+	for name, key := range map[string]func(i int) string{
+		"text":               func(int) string { return strconv.FormatUint(r.Uint64(), 16) },
+		"a long start alike": func(int) string { return fmt.Sprintf("https://example.com/%d", r.IntN(n)) },
+		"alike, some empty": func(int) string {
+			return pick("", "https://example.com/", fmt.Sprintf("https://example.com/%d", r.IntN(n)))
+		},
+		"short and long": func(int) string { return pick("a", "a\x00", "") + strings.Repeat("b", r.IntN(10)) + pick("", "\x00") },
+		"few values":     func(int) string { return pick("a", "b", "", "日本") },
+		"one value":      func(int) string { return "same" },
+		"zero bytes":     func(int) string { return strings.Repeat("\x00", r.IntN(12)) + pick("", "a", "\xff") },
+		"in order":       func(i int) string { return fmt.Sprintf("%09d", i) },
+		"in reverse":     func(i int) string { return fmt.Sprintf("%09d", n-i) },
+		"numbers": func(int) string {
+			return pick("0", "-0", "-1.5", "1e300", "-1e300", "5e-324", "Inf", "-Inf", strconv.Itoa(r.IntN(n)-n/2))
+		},
+		"numbers and text": func(int) string { return pick("7", "1,000", " 12 ", "", "n/a", "x", strconv.Itoa(r.IntN(n))) },
+	} {
+		keys := make([]string, n)
+		for i := range keys {
+			keys[i] = key(i)
+		}
+		for _, numeric := range []bool{false, true} {
+			compare := func(a, b uint32) int { return strings.Compare(keys[a], keys[b]) }
+			if numeric {
+				values := make([]float64, n)
+				for i, k := range keys {
+					v, err := strconv.ParseFloat(normalizeNumeric(k), 64)
+					if err != nil {
+						v = math.NaN()
+					}
+					values[i] = v
+				}
+				compare = func(a, b uint32) int {
+					x, y := values[a], values[b]
+					switch {
+					case x != x && y != y:
+						return strings.Compare(keys[a], keys[b])
+					case x != x:
+						return 1
+					case y != y:
+						return -1
+					}
+					return cmp.Compare(x, y)
+				}
+			}
+			for _, dir := range []Order{Asc, Desc} {
+				want := make([]uint32, n)
+				for i := range want {
+					want[i] = uint32(i)
+				}
+				slices.SortStableFunc(want, func(a, b uint32) int {
+					if dir == Desc {
+						a, b = b, a
+					}
+					return compare(a, b)
+				})
+				if got := Compute(n, keys, dir, numeric, never); !slices.Equal(got, want) {
+					t.Errorf("%s, numeric %v, direction %v: not in the order a stable sort gives", name, numeric, dir)
+				}
+			}
+		}
+	}
+}
+
+// TestCommonPrefix_Stopped: with long cells that are all alike, looking for
+// what they start with reads all of the column. It stops when told to.
+func TestCommonPrefix_Stopped(t *testing.T) {
+	keys := []string{"same", "same", "same"}
+	if got := commonPrefix(keys, never); got != 4 {
+		t.Errorf("%d bytes alike, want 4", got)
+	}
+	if got := commonPrefix(keys, func() bool { return true }); got != 0 {
+		t.Errorf("told to stop, it went on and found %d bytes alike", got)
 	}
 }

@@ -7,14 +7,16 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/oooooooo/csvless/internal/sortview"
 )
 
 const (
 	// sortRowCost is what a sort allocates per row besides the cells: a
-	// string each, its place in the order, and its number if it is one.
+	// string each, and what sortview.Compute allocates.
 	sortRowCost = 16 + sortLastCost
 	// sortLastCost is the part of it allocated once the cells are read.
-	sortLastCost = 4 + 8 + 1
+	sortLastCost = sortview.RowCost
 	// spareMemory is left to everything else running.
 	spareMemory = 128 << 20
 	// memoryPoll is how often a sort looks at how much is left.
