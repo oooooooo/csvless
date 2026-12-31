@@ -128,7 +128,7 @@ func TestSave_MaybeUTF16QuotesTheName(t *testing.T) {
 		"$(x).csv": "UTF-8 '$(x).csv' > utf8.csv",
 		"-x.csv":   "UTF-8 ./-x.csv > utf8.csv",
 		"表.csv":    "UTF-8 表.csv > utf8.csv",
-		"utf8.csv": "UTF-8 utf8.csv > new.csv",
+		"utf8.csv": "UTF-8 utf8.csv > utf8-2.csv",
 	} {
 		t.Chdir(t.TempDir())
 		if err := os.WriteFile(name, []byte(inUTF16(binary.LittleEndian, "a,\x00\nb,c\n")), 0o600); err != nil {

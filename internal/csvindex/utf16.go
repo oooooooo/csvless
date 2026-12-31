@@ -19,10 +19,10 @@ import (
 
 var utf16LEBOM, utf16BEBOM = []byte{0xff, 0xfe}, []byte{0xfe, 0xff}
 
-// ErrUTF32 is a file in UTF-32, told by its BOM or as looksUTF32 does (a
-// *utf32Error then), which csvless doesn't read. As UTF-16 or Shift_JIS it
+// ErrUTF32 is a file in UTF-32, told by its BOM or as looksUTF32 does,
+// which csvless doesn't read. It comes as a *utf32Error. As UTF-16 or Shift_JIS it
 // would show NULs, and a save would leave two encodings in it.
-var ErrUTF32 = errors.New(utf32Advice(EncodingAuto))
+var ErrUTF32 = errors.New("it is UTF-32")
 
 // ErrNotAsNamed is a file that starts with the BOM of UTF-16 opened as
 // another encoding by name.
@@ -38,7 +38,7 @@ var ErrPipedUTF16 = errors.New("piped input is read as UTF-8, and this is UTF-16
 func detectUTF16(data []byte, want Encoding) (enc Encoding, bom []byte, err error) {
 	switch {
 	case bytes.HasPrefix(data, []byte{0xff, 0xfe, 0, 0}), bytes.HasPrefix(data, []byte{0, 0, 0xfe, 0xff}):
-		return EncodingAuto, nil, ErrUTF32
+		return EncodingAuto, nil, &utf32Error{EncodingAuto}
 	case bytes.HasPrefix(data, utf16LEBOM):
 		enc, bom = EncodingUTF16LE, utf16LEBOM
 	case bytes.HasPrefix(data, utf16BEBOM):
@@ -47,14 +47,14 @@ func detectUTF16(data []byte, want Encoding) (enc Encoding, bom []byte, err erro
 		return EncodingAuto, nil, nil
 	default:
 		sample := data[:min(len(data), encodingSniffBytes)]
-		for _, enc := range []Encoding{encodingUTF32LE, encodingUTF32BE} {
-			if looksUTF32(sample, enc) {
-				return EncodingAuto, nil, &utf32Error{enc}
-			}
-		}
 		for _, enc := range []Encoding{EncodingUTF16LE, EncodingUTF16BE} {
 			if looksUTF16(sample, enc) {
 				return enc, nil, nil
+			}
+		}
+		for _, enc := range []Encoding{encodingUTF32LE, encodingUTF32BE} {
+			if looksUTF32(sample, enc) {
+				return EncodingAuto, nil, &utf32Error{enc}
 			}
 		}
 		return EncodingAuto, nil, nil

@@ -120,7 +120,9 @@ func startsEscape(s string) bool {
 // that a text which is another's escape becomes that other one. It also
 // cuts a text at 32,767 characters of the escape. So for a text that needs
 // one, SetCellStr adds a stand-in to the shared strings, and the escaped
-// text takes its place there.
+// text takes its place there. excelize keeps finding the entry under the
+// stand-in, which therefore isn't UTF-8: no text of a workbook or of a save
+// is the same.
 func setText(xf *excelize.File, sheet, ref, text string) error {
 	escaped := escapeText(text)
 	if escaped == text || !utf8.ValidString(text) { // a preview's; Save refuses it
@@ -128,19 +130,13 @@ func setText(xf *excelize.File, sheet, ref, text string) error {
 	}
 	n := 0
 	if xf.SharedStrings != nil {
-		n = len(xf.SharedStrings.SI) // past every stand-in before it
+		n = len(xf.SharedStrings.SI) // more with each stand-in
 	}
-	for ; ; n++ {
-		standIn := fmt.Sprintf("csvless %d", n)
-		if err := xf.SetCellStr(sheet, ref, standIn); err != nil {
-			return err
-		}
-		added := xf.SharedStrings.SI[len(xf.SharedStrings.SI)-1].T
-		if added == nil || added.Val != standIn {
-			continue // the workbook has that text already
-		}
-		added.Val = escaped
-		added.Space = xml.Attr{Name: xml.Name{Space: excelize.NameSpaceXML, Local: "space"}, Value: "preserve"}
-		return nil
+	if err := xf.SetCellStr(sheet, ref, fmt.Sprintf("\xff%d", n)); err != nil {
+		return err
 	}
+	added := xf.SharedStrings.SI[len(xf.SharedStrings.SI)-1].T
+	added.Val = escaped
+	added.Space = xml.Attr{Name: xml.Name{Space: excelize.NameSpaceXML, Local: "space"}, Value: "preserve"}
+	return nil
 }

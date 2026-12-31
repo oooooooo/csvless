@@ -2,6 +2,8 @@ package csvindex
 
 import (
 	"bytes"
+	"fmt"
+	"os"
 	"regexp"
 	"runtime"
 	"strings"
@@ -14,17 +16,15 @@ type MaybeUTF16Error struct{ From Encoding }
 
 func (e *MaybeUTF16Error) Error() string { return "it looks like UTF-16" }
 
-// utf32Error is a file without a BOM that is UTF-32: an ErrUTF32 that says
-// which one iconv is to be told of.
+// utf32Error is the ErrUTF32 of a file: it gives the command that converts
+// one in from, EncodingAuto for one with a BOM.
 type utf32Error struct{ from Encoding }
 
-func (e *utf32Error) Error() string { return utf32Advice(e.from) }
+func (e *utf32Error) Error() string {
+	return "it is UTF-32; convert it to UTF-8 first, as in: " + ConvertCommand(e.from, "FILE")
+}
 
 func (e *utf32Error) Is(target error) bool { return target == ErrUTF32 }
-
-func utf32Advice(from Encoding) string {
-	return "it is UTF-32; convert it to UTF-8 first, as in: " + ConvertCommand(from, "FILE")
-}
 
 // converters is what iconv and PowerShell call the encodings a file is to
 // be converted from. EncodingAuto is UTF-32 with a BOM.
@@ -38,17 +38,28 @@ var converters = map[Encoding]struct{ iconv, powershell string }{
 
 // ConvertCommand is the command that converts the file at path from an
 // encoding csvless doesn't edit, for the user to run: iconv's, or
-// PowerShell's on Windows, which has no iconv. gc is Get-Content, short to
-// fit a footer of 80 columns.
+// PowerShell's on Windows, which has no iconv. gc is Get-Content, and its
+// parameters are cut short, to fit a footer of 80 columns: -LiteralPath, as
+// -Path takes "[1]" for a pattern, -Raw and -NoNewline, as the line breaks
+// would change otherwise, and -Encoding.
 func ConvertCommand(from Encoding, path string) string {
-	return convertCommand(runtime.GOOS, from, path)
+	return convertCommand(runtime.GOOS, from, path, unusedName())
 }
 
-func convertCommand(goos string, from Encoding, path string) string {
-	out := "utf8.csv"
-	if path == out {
-		out = "new.csv" // the shell would empty path first
+// unusedName is a name for the converted file that no file in the current
+// directory has: the shell empties what it writes to, which could be the
+// very file to convert, by whatever path.
+func unusedName() string {
+	name := "utf8.csv"
+	for n := 2; ; n++ {
+		if _, err := os.Lstat(name); err != nil {
+			return name
+		}
+		name = fmt.Sprintf("utf8-%d.csv", n)
 	}
+}
+
+func convertCommand(goos string, from Encoding, path, out string) string {
 	if strings.HasPrefix(path, "-") {
 		path = "./" + path
 	}
@@ -56,7 +67,7 @@ func convertCommand(goos string, from Encoding, path string) string {
 		if !plainArgument.MatchString(strings.ReplaceAll(path, `\`, "/")) {
 			path = "'" + strings.ReplaceAll(path, "'", "''") + "'"
 		}
-		return "gc " + path + " -Encoding " + converters[from].powershell + " | Set-Content " + out + " -Encoding utf8"
+		return "gc -Lit " + path + " -Raw -En " + converters[from].powershell + " | Set-Content " + out + " -NoN -En utf8"
 	}
 	if !plainArgument.MatchString(path) {
 		path = "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"

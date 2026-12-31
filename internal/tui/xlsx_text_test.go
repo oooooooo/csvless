@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -134,5 +135,57 @@ func TestSave_XlsxNotTextOnAnotherSheet(t *testing.T) {
 	}
 	if _, err := os.Stat(m.savePath); err != nil {
 		t.Error(err)
+	}
+}
+
+// TestSave_XlsxEscapesLeaveOtherTextsAlone: whatever stands in for an
+// escaped text while it is written isn't a text of the workbook's, or one
+// typed.
+func TestSave_XlsxEscapesLeaveOtherTextsAlone(t *testing.T) {
+	rows, want := [][]string{{"h", "i"}}, []string{}
+	for i := range 12 {
+		text := fmt.Sprintf("csvless %d", i)
+		rows = append(rows, []string{text, "x"})
+		want = append(want, text)
+	}
+	for n := 2; n <= len(rows); n++ {
+		m := newTestWorkbookModel(t, map[string][][]string{"one": rows[:n]}, []string{"one"})
+		m.width, m.height = 80, 30
+		goTo(m, 0, 1)
+		typeCell(t, m, "_x0041_")
+		if n > 2 {
+			goTo(m, 1, 1)
+			typeCell(t, m, fmt.Sprintf("csvless %d", 2*n))
+		}
+		pressSave(t, m, "w")
+		for r := range n - 1 {
+			if got := savedCell(t, m.savePath, 0, r+1, 0); got != want[r] {
+				t.Errorf("%d rows: row %d holds %q, want %q", n, r, got, want[r])
+			}
+		}
+		if got := savedCell(t, m.savePath, 0, 1, 1); got != "_x0041_" {
+			t.Errorf("%d rows: saved %q", n, got)
+		}
+	}
+}
+
+// TestSave_XlsxTypedTextIsNoStandIn: a text typed after an escaped one is
+// itself, whatever it is.
+func TestSave_XlsxTypedTextIsNoStandIn(t *testing.T) {
+	rows := [][]string{{"h"}, {"a"}}
+	for range 9 {
+		rows = append(rows, []string{"a"})
+	}
+	m := newTestWorkbookModel(t, map[string][][]string{"one": rows}, []string{"one"})
+	typeCell(t, m, "_x0041_")
+	for i := 1; i < 10; i++ {
+		goTo(m, i, 0)
+		typeCell(t, m, fmt.Sprintf("csvless %d", i-1))
+	}
+	pressSave(t, m, "w")
+	for i := 1; i < 10; i++ {
+		if got, want := savedCell(t, m.savePath, 0, i+1, 0), fmt.Sprintf("csvless %d", i-1); got != want {
+			t.Errorf("row %d: saved %q, want %q", i, got, want)
+		}
 	}
 }

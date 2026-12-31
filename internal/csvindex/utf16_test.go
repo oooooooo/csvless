@@ -21,6 +21,7 @@ func TestOpen_RefusesWhatItWouldGarble(t *testing.T) {
 		{"UTF-32LE, no BOM", "a\x00\x00\x00,\x00\x00\x00\x71\x67\x00\x00\n\x00\x00\x00", EncodingAuto, ErrUTF32},
 		{"UTF-32BE, no BOM", "\x00\x00\x00a\x00\x00\x00,\x00\x01\xf6\x00\x00\x00\x00\n", EncodingAuto, ErrUTF32},
 		{"UTF-32LE, no BOM, as utf8", "a\x00\x00\x00,\x00\x00\x00\x71\x67\x00\x00\n\x00\x00\x00", EncodingUTF8, nil},
+		{"UTF-16LE that reads as UTF-32", "a\x00\t\x00b\x00\n\x001\x00\t\x002\x00\n\x00", EncodingAuto, nil},
 		{"all NULs", strings.Repeat("\x00", 64), EncodingAuto, nil},
 		{"a NUL every 4 bytes", "abc\x00abc\x00abc\x00abc\x00", EncodingAuto, nil},
 		{"UTF-16LE as utf8", "\xff\xfea\x00", EncodingUTF8, ErrNotAsNamed},
