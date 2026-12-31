@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode/utf16"
 
 	"github.com/xuri/excelize/v2"
 
@@ -47,6 +48,7 @@ type Workbook struct {
 	ready  []bool
 	errs   []error
 	filled []map[gridCell]cellRange // by sheet, see filledMerges
+	merges [][]cellRange            // by sheet, see MergeHome
 
 	// loaded, by sheet, is closed once that one has been, or has failed to.
 	loaded []chan struct{}
@@ -119,6 +121,7 @@ func Open(path string) (*Workbook, error) {
 		ready:   make([]bool, len(names)),
 		errs:    make([]error, len(names)),
 		filled:  make([]map[gridCell]cellRange, len(names)),
+		merges:  make([][]cellRange, len(names)),
 		stop:    make(chan struct{}),
 		loaded:  make([]chan struct{}, len(names)),
 
@@ -156,12 +159,12 @@ func Open(path string) (*Workbook, error) {
 // csvindex.DetectDelimiter avoids it ever second-guessing a sheet whose
 // data happens to be dense with some other punctuation.
 func (wb *Workbook) loadSheet(i int) (*csvindex.File, error) {
-	content, filled, err := wb.sheetToCSV(i)
+	content, merges, filled, err := wb.sheetToCSV(i)
 	if err != nil {
 		return nil, err
 	}
 	wb.mu.Lock()
-	wb.filled[i] = filled
+	wb.merges[i], wb.filled[i] = merges, filled
 	wb.mu.Unlock()
 	return csvindex.OpenBytes(content, csvindex.Options{Delimiter: ','})
 }
@@ -224,12 +227,12 @@ func (wb *Workbook) filledMerges(sheet int, stop <-chan struct{}) map[gridCell]c
 //     "" too (Excel only ever stores the anchor's value; merging discards
 //     the rest, per MergeCell's own doc). fillMerges copies the anchor's
 //     value across the rest of the range, within limits, and sheetToCSV
-//     returns the ranges it did so for.
-func (wb *Workbook) sheetToCSV(i int) ([]byte, map[gridCell]cellRange, error) {
+//     returns the ranges, and those it did so for.
+func (wb *Workbook) sheetToCSV(i int) (content []byte, merges []cellRange, filled map[gridCell]cellRange, err error) {
 	xf, sheet := wb.xf, wb.names[i]
 	rows, err := xf.Rows(sheet)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	defer func() { _ = rows.Close() }()
 
@@ -253,33 +256,33 @@ func (wb *Workbook) sheetToCSV(i int) ([]byte, map[gridCell]cellRange, error) {
 		cur++
 		record, err := rows.Columns()
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		if seen = seen || holdsEmptyFormula(xf, sheet, cur, record); seen {
 			results, err := missing()
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			record = fillResults(record, results[cur])
 		}
 		width = max(width, len(record))
 		if err := w.Write(record); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
 	if err := rows.Error(); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	w.Flush()
 	if err := w.Error(); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	merges, err := sheetMerges(xf, sheet)
+	merges, err = sheetMerges(xf, sheet)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	content, filled := fillMerges(buf.Bytes(), width, merges, &wb.mergeSpare)
-	return content, filled, nil
+	content, filled = fillMerges(buf.Bytes(), width, merges, &wb.mergeSpare)
+	return content, merges, filled, nil
 }
 
 // Save applies overlays — sheet index to its edits.Overlay, one entry per
@@ -304,7 +307,12 @@ func (wb *Workbook) sheetToCSV(i int) ([]byte, map[gridCell]cellRange, error) {
 // may be a code rather than a number stays a text, exactly as typed: a
 // postal code with a zero in front, or anything in a cell that holds or is
 // formatted as text (see isNumberEdit).
+//
+// A text longer than a cell holds fails it with a *TooLongError.
 func (wb *Workbook) Save(w io.Writer, overlays map[int]*edits.Overlay, headerRows int) error {
+	if err := checkLengths(overlays, headerRows); err != nil {
+		return err
+	}
 	// A workbook of its own, read from the file as opened: writing the
 	// edits into wb.xf instead kept them there, so a later save after U
 	// still wrote an undone edit.
@@ -329,6 +337,52 @@ func (wb *Workbook) withEdits(overlays map[int]*edits.Overlay, headerRows int) (
 		})
 	}
 	return wb.withCellEdits(cells, headerRows)
+}
+
+// TooLongError is a save failing on a text longer than a cell of an xlsx
+// file holds. excelize cuts it there without a word (openpyxl does, too);
+// Apache POI and rust_xlsxwriter refuse it, as this does.
+type TooLongError struct {
+	Sheet int
+	Ref   string // the cell, as in "B2"
+}
+
+func (e *TooLongError) Error() string {
+	return fmt.Sprintf("cell %s over %d characters", e.Ref, excelize.TotalCellChars)
+}
+
+// checkLengths returns a *TooLongError for the first edit, by sheet, row
+// and column, that is too long a text, or nil. Characters are counted as
+// Excel and excelize do, in UTF-16: an emoji is two.
+func checkLengths(overlays map[int]*edits.Overlay, headerRows int) error {
+	var first *PreviewCell
+	for sheet, ov := range overlays {
+		if ov == nil {
+			continue
+		}
+		ov.Each(func(row, col int, value string) {
+			// No text is more UTF-16 units than bytes.
+			if len(value) <= excelize.TotalCellChars || strings.HasPrefix(value, "=") {
+				return
+			}
+			n := 0
+			for _, r := range value {
+				n += utf16.RuneLen(r)
+			}
+			c := PreviewCell{sheet, row, col}
+			if n > excelize.TotalCellChars && (first == nil || c.compare(*first) < 0) {
+				first = &c
+			}
+		})
+	}
+	if first == nil {
+		return nil
+	}
+	ref, err := CellRef(first.Col, first.Row, headerRows)
+	if err != nil {
+		return err
+	}
+	return &TooLongError{Sheet: first.Sheet, Ref: ref}
 }
 
 // cellEdit is one edited cell's new content.

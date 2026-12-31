@@ -226,6 +226,16 @@ type loadError struct {
 // file cut short meanwhile fails it with ErrCutShort.
 func (f *File) load(opts Options) (failed *loadError) {
 	defer endGuard(f, guard(), &failed, &loadError{"read", ErrCutShort})
+	enc, bom, err := detectUTF16(f.data, opts.Encoding)
+	if err != nil {
+		return &loadError{"open", err}
+	}
+	if enc != EncodingAuto {
+		f.hadBOM = bom != nil
+		f.content, f.encoding = decodeUTF16(f.data[len(bom):], enc), enc
+		f.startIndexing(opts.Delimiter)
+		return nil
+	}
 	raw, hadBOM := trimBOM(f.data)
 	f.hadBOM = hadBOM
 	content, resolved, err := resolveEncoding(raw, opts.Encoding)
@@ -377,7 +387,8 @@ var rowsPublished = func(int) {}
 // and trail bytes would transcode that dangling byte differently than the
 // next tick once the rest of it arrives, breaking scanFrom's prefix-
 // stability contract (bytes already visited must never change). Piped
-// Shift_JIS input isn't a supported combination for v1 as a result.
+// Shift_JIS input isn't a supported combination for v1 as a result, and
+// input that starts as UTF-16 is refused with ErrPipedUTF16.
 func OpenGrowing(path string, writerDone <-chan struct{}, opts Options) (*File, error) {
 	osFile, err := os.Open(path)
 	if err != nil {
@@ -411,13 +422,13 @@ func OpenGrowingFile(ctx context.Context, osFile *os.File, writerDone <-chan str
 			}
 		}
 		if n := f.RowCount(); n >= initialRowsAtLeast || n > 0 && waitedEnough == nil {
-			return f, nil
+			return f.refuseUTF16(opts.Encoding)
 		}
 		select {
 		case <-indexEnded:
-			return f, nil
+			return f.refuseUTF16(opts.Encoding)
 		case <-waitedEnough:
-			return f, nil
+			return f.refuseUTF16(opts.Encoding)
 		case <-ctx.Done():
 			_ = f.Close()
 			return nil, ctx.Err()
@@ -847,7 +858,7 @@ func (f *File) FieldAt(i, col int) (value string, ok bool) {
 }
 
 // delimiterBytes is delimiter as the bytes of the content the index is
-// built on: UTF-8, a Shift_JIS file's content included.
+// built on: UTF-8, a Shift_JIS or UTF-16 file's content included.
 func delimiterBytes(delimiter rune) []byte {
 	return []byte(string(delimiter))
 }
@@ -882,7 +893,8 @@ var (
 // For a Shift_JIS file raw is the record's original Shift_JIS: content
 // encoded back, with the characters that don't encode back as they were
 // (see sjisExceptions) restored, or the record's bytes in the copy Open
-// kept, so the file is never read again.
+// kept, so the file is never read again. For a UTF-16 file it is content
+// encoded back, which gives every byte as it was (see decodeUTF16).
 //
 // raw is copied (not a sub-slice of the mmap'd content) so it stays valid
 // after the lock is released, since a save reads rows one at a time across
@@ -913,8 +925,12 @@ func (f *File) rawRow(i int, last *sjisCheckpoint) (raw, terminator []byte, ok b
 	}
 	span := f.content[start:end]
 	switch {
-	case f.encoding != EncodingShiftJIS:
+	case !f.Transcodes():
 		raw = append([]byte(nil), span...)
+	case f.inUTF16():
+		if raw, ok = encodeUTF16(span, f.encoding); !ok {
+			return nil, nil, false
+		}
 	case !f.sjisExact:
 		return nil, nil, false
 	case f.sjisRaw != nil:
@@ -943,6 +959,9 @@ func (f *File) rawRow(i int, last *sjisCheckpoint) (raw, terminator []byte, ok b
 	default: // f.content[end] == '\n'
 		terminator = lf
 	}
+	if f.inUTF16() {
+		terminator, _ = encodeUTF16(terminator, f.encoding)
+	}
 	// Looked for after the copy: a save must not write the zeros of a cut
 	// made during it.
 	f.findCut(end)
@@ -965,22 +984,33 @@ func (f *File) RawRows() func(i int) (raw, terminator []byte, ok bool) {
 }
 
 // Preamble returns the bytes a save must emit before the first row to
-// reproduce the source's framing — the UTF-8 BOM if the source had one, else
-// nil. The returned slice is shared and must only be written, not mutated.
+// reproduce the source's framing — the BOM if the source had one, else nil.
+// The returned slice is shared and must only be written, not mutated.
 func (f *File) Preamble() []byte {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
-	if f.hadBOM {
+	switch {
+	case !f.hadBOM:
+		return nil
+	case f.encoding == EncodingUTF16LE:
+		return utf16LEBOM
+	case f.encoding == EncodingUTF16BE:
+		return utf16BEBOM
+	default:
 		return utf8BOM
 	}
-	return nil
 }
 
 // Transcodes reports whether RawRow's bytes are in an encoding other than
-// the UTF-8 the rest of File speaks (Shift_JIS), so that a save writes an
-// edited row's new values through EncodeField and keeps the rest of the
-// row's bytes (see RawFields) instead of writing UTF-8.
-func (f *File) Transcodes() bool { return f.encoding == EncodingShiftJIS }
+// the UTF-8 the rest of File speaks (Shift_JIS, UTF-16), so that a save
+// writes an edited row's new values through EncodeField and keeps the rest
+// of the row's bytes (see RawFields) instead of writing UTF-8. content is
+// then the file's decoding, on the heap, not the mapping.
+func (f *File) Transcodes() bool { return f.encoding == EncodingShiftJIS || f.inUTF16() }
+
+func (f *File) inUTF16() bool {
+	return f.encoding == EncodingUTF16LE || f.encoding == EncodingUTF16BE
+}
 
 // ReadBack is s as a save writes it and the file then reads it back: s
 // itself, but in Shift_JIS a character with no code of its own is written
@@ -988,7 +1018,7 @@ func (f *File) Transcodes() bool { return f.encoding == EncodingShiftJIS }
 // cp932LookAlikes). A save quotes an edited value by what it reads back
 // as, so that one written as the delimiter's code is quoted.
 func (f *File) ReadBack(s string) string {
-	if f.Transcodes() {
+	if f.encoding == EncodingShiftJIS {
 		return shiftJISReadBack(s)
 	}
 	return s
@@ -996,11 +1026,15 @@ func (f *File) ReadBack(s string) string {
 
 // EncodeField is s in the file's encoding: s itself for UTF-8; for
 // Shift_JIS, as Windows writes it (see shiftJISField), or an
-// *UnencodableError for a character Shift_JIS has no code for. A
+// *UnencodableError for a character Shift_JIS has no code for; for
+// UTF-16, in that, or an error if s isn't text. A
 // non-ASCII s for a file detected as UTF-8 that has bytes past the
 // detected part that aren't UTF-8 is a *NotUTF8Error instead.
 func (f *File) EncodeField(s string) ([]byte, error) {
-	if f.Transcodes() {
+	if f.inUTF16() {
+		return utf16Field(s, f.encoding)
+	}
+	if f.encoding == EncodingShiftJIS {
 		return shiftJISField(s)
 	}
 	if f.sniffedUTF8 && !isASCII(s) {
@@ -1050,6 +1084,9 @@ func (f *File) contentNotUTF8() (at int) {
 func (f *File) RawFields(raw []byte) (fields, separators [][]byte) {
 	if !f.Transcodes() {
 		return splitUTF8Fields(raw, delimiterBytes(f.Delimiter()))
+	}
+	if f.inUTF16() {
+		return splitUTF16Fields(raw, delimiterBytes(f.Delimiter()), f.encoding)
 	}
 	delimiters := sjisCodes(f.Delimiter())
 	if len(delimiters) == 0 {

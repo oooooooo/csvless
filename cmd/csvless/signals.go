@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"os/signal"
+	"sync/atomic"
 	"syscall"
 )
 
@@ -38,15 +39,43 @@ func notifyContext(parent context.Context, sigs ...os.Signal) (ctx context.Conte
 	ch := make(chan os.Signal, 1)
 	signal.Notify(ch, sigs...)
 	go func() {
-		select {
-		case sig := <-ch:
-			cancel(signalError{sig})
-		case <-ctx.Done():
+		for {
+			select {
+			case sig := <-ch:
+				if sig == os.Interrupt && editorRunning.Load() {
+					continue
+				}
+				cancel(signalError{sig})
+			case <-ctx.Done():
+			}
+			return
 		}
 	}()
 	return ctx, func() {
 		cancel(nil)
 		signal.Stop(ch)
+	}
+}
+
+// editorRunning is true while $EDITOR has the terminal (see lendTerminal).
+var editorRunning atomic.Bool
+
+// lendTerminal leaves Ctrl-C and Ctrl-\ to $EDITOR from now until takeBack
+// is called. The terminal sends their SIGINT and SIGQUIT to csvless as
+// well, which would end and lose the edits not saved yet. git's
+// launch_editor ignores both, too, and Bubble Tea's own handler SIGINT,
+// while a command runs (see runProgram for why that one is off). They are
+// caught and dropped rather than ignored: the editor would inherit an
+// ignored signal.
+func lendTerminal() (takeBack func()) {
+	editorRunning.Store(true)
+	dropped := make(chan os.Signal, 1)
+	if !signal.Ignored(syscall.SIGQUIT) { // Notify would end the ignoring
+		signal.Notify(dropped, syscall.SIGQUIT)
+	}
+	return func() {
+		signal.Stop(dropped)
+		editorRunning.Store(false)
 	}
 }
 

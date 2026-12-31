@@ -99,8 +99,8 @@ const minPageSize = 4096
 // asking for the file's length: that costs far more than reading a row.
 // Callers hold f.mu, and call it under guard.
 func (f *File) findCut(end int64) {
-	// Shift_JIS is read from its decoding, whose offsets aren't the file's.
-	if f.data == nil || f.encoding == EncodingShiftJIS {
+	// Shift_JIS and UTF-16 are read from their decoding, whose offsets aren't the file's.
+	if f.data == nil || f.Transcodes() {
 		return
 	}
 	at := min(end, int64(len(f.content))-1)

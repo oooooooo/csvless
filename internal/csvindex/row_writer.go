@@ -16,7 +16,7 @@ const rowPiece = 1 << 20
 // between two pieces, so nothing of the mapping is kept from one to the
 // next.
 func (f *File) RowWriter() func(w io.Writer, i int) (ok bool, err error) {
-	if f.encoding == EncodingShiftJIS {
+	if f.Transcodes() {
 		rows := f.RawRows()
 		return func(w io.Writer, i int) (bool, error) {
 			raw, terminator, ok := rows(i)

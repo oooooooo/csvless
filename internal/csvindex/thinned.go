@@ -220,8 +220,8 @@ func (f *File) scanGroup(start, limit int64, count int) (rows []Row, next int64,
 
 // findCutBefore marks f cut short if the file no longer reaches limit.
 func (f *File) findCutBefore(limit int64) {
-	// Shift_JIS is read from its decoding, whose offsets aren't the file's.
-	if f.data == nil || f.encoding == EncodingShiftJIS {
+	// Shift_JIS and UTF-16 are read from their decoding, whose offsets aren't the file's.
+	if f.data == nil || f.Transcodes() {
 		return
 	}
 	if size, err := f.contentSize(); err == nil && size < limit {

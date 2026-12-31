@@ -62,11 +62,12 @@ func (c mappedCopy) release() error {
 }
 
 // copyMapping copies what f maps to a temp file, and maps that. There is
-// nothing to copy for Shift_JIS, whose rows are read from its decoding.
+// nothing to copy for Shift_JIS and UTF-16, whose rows are read from the
+// decoding.
 func (f *File) copyMapping() (c mappedCopy, err error) {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
-	if f.closed || f.data == nil || f.detached || f.encoding == EncodingShiftJIS {
+	if f.closed || f.data == nil || f.detached || f.Transcodes() {
 		return c, nil
 	}
 	tmp, err := createCopy()

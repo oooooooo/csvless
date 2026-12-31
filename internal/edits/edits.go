@@ -181,7 +181,7 @@ type RawSource interface {
 	RowStart(i, limit int) ([]string, error)
 	// Delimiter returns the field separator the source was read with.
 	Delimiter() rune
-	// Transcodes reports whether RawRow's bytes are not UTF-8 (Shift_JIS).
+	// Transcodes reports whether RawRow's bytes are not UTF-8 (Shift_JIS, UTF-16).
 	Transcodes() bool
 	// ReadBack returns s as EncodeField writes it and the source then
 	// reads it back, which a look-alike can change ("〜" as "～").
@@ -338,8 +338,14 @@ func writeSpliced(bw *bufio.Writer, src RawSource, rawRow func(int) ([]byte, []b
 	if n := len(rawFields); width > shown && n > 0 {
 		// The CR a row can end in isn't shown as part of its last cell (see
 		// csvindex.File.Row), but would be with a new cell after it.
-		raw = bytes.TrimSuffix(raw, []byte("\r"))
-		rawFields[n-1] = bytes.TrimSuffix(rawFields[n-1], []byte("\r"))
+		cr, err := src.EncodeField("\r")
+		if err != nil {
+			return err
+		}
+		if len(raw)%len(cr) == 0 { // not cut inside a character of UTF-16
+			raw = bytes.TrimSuffix(raw, cr)
+			rawFields[n-1] = bytes.TrimSuffix(rawFields[n-1], cr)
+		}
 	}
 	split := rawFields != nil && (len(rawFields) == shown || !src.Transcodes())
 	// The delimiter is written only as a separator the row doesn't have:

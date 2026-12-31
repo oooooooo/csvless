@@ -42,7 +42,7 @@ type waitingAction struct {
 // While that is being calculated, a cell shows what it did before.
 func (m *Model) computedValue(dr, col int) (value string, ok bool) {
 	computed := m.computed[m.sheetIndex]
-	if computed == nil || m.overlay.Has(dr, col) {
+	if computed == nil || m.shownEdits().Has(dr, col) {
 		return "", false
 	}
 	return computed.Get(dr, col)
@@ -76,7 +76,7 @@ func (m *Model) previewPending(dr, col int) bool {
 	if m.workbook == nil || m.previewReady() {
 		return false
 	}
-	v, ok := m.overlay.Get(dr, col)
+	v, ok := m.shownEdits().Get(dr, col)
 	return !ok || strings.HasPrefix(v, "=")
 }
 
@@ -227,7 +227,7 @@ func (m *Model) pendingColumns() map[int]bool {
 		return nil
 	}
 	var cols map[int]bool
-	m.overlay.Each(func(_, col int, v string) {
+	m.shownEdits().Each(func(_, col int, v string) {
 		if strings.HasPrefix(v, "=") {
 			if cols == nil {
 				cols = map[int]bool{}
