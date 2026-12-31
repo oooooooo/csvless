@@ -32,6 +32,7 @@ import (
 	"github.com/oooooooo/csvless/internal/keymap"
 	"github.com/oooooooo/csvless/internal/layout"
 	"github.com/oooooooo/csvless/internal/memory"
+	"github.com/oooooooo/csvless/internal/parallel"
 	"github.com/oooooooo/csvless/internal/sortview"
 	"github.com/oooooooo/csvless/internal/xlsxindex"
 )
@@ -4287,9 +4288,9 @@ func matchFilterOperator(field, op, operand string) bool {
 }
 
 // filterRows scans all n data rows for a match anywhere in their fields,
-// split across workers via parallelChunks: each worker appends only to
-// its own results slot (no shared mutable state, so no lock needed
-// mid-scan), and concatenating the workers' results in worker-index order
+// split across workers via parallel.Map: each worker appends only to
+// a slice of its own (no shared mutable state, so no lock needed
+// mid-scan), and concatenating the slices in the order of their ranges
 // yields a correctly globally-ordered (ascending file order) result.
 //
 // Plain (non-extended) mode matches query as a literal substring, with the
@@ -4323,8 +4324,7 @@ func filterRows(j *job, file *csvindex.File, edited *edits.Overlay, n, headerRow
 		}
 	}
 
-	results := make([][]uint32, parallelWorkers(n))
-	parallelChunks(n, func(w, start, end int) {
+	results := parallel.Map(n, func(start, end int) []uint32 {
 		var local []uint32
 		for i := start; i < end && !j.stopped(); i++ {
 			if edited.HasRow(i) {
@@ -4348,7 +4348,7 @@ func filterRows(j *job, file *csvindex.File, edited *edits.Overlay, n, headerRow
 				local = append(local, uint32(i))
 			}
 		}
-		results[w] = local
+		return local
 	})
 
 	// Deliberately non-nil even when nothing matches: rowOrder.filter uses
@@ -4448,11 +4448,11 @@ func (m *Model) startSort(col int, dir sortview.Order) tea.Cmd {
 // too — on this project's own real-world sample data (several million
 // rows, ~100 columns) that dwarfed the cost of the sort itself. The
 // extraction is also split across worker goroutines, each owning a
-// disjoint slice of keys — see parallelChunks for the fan-out shape and
+// disjoint slice of keys — see parallel.Chunks for the fan-out shape and
 // why one CPU is left for bubbletea's renderer.
 func extractSortKeys(j *job, giveUp *atomic.Bool, file *csvindex.File, edited *edits.Overlay, universe []uint32, n, col, headerRows int) []string {
 	keys := make([]string, n)
-	parallelChunks(n, func(_, start, end int) {
+	parallel.Chunks(n, func(start, end int) {
 		for i := start; i < end && !j.stopped() && !giveUp.Load(); i++ {
 			dr := universeRow(universe, i)
 			if v, ok := edited.Get(dr, col); ok {
@@ -4580,7 +4580,7 @@ func parseNumericField(field string) (float64, bool) {
 // computeSum reads column col from every one of the n rows in the current
 // universe (see extractSortKeys's doc for what "universe" means and why
 // File.FieldAt, not File.Row, is used), split across workers via
-// parallelChunks — each accumulates its own local partial over a
+// parallel.Map — each accumulates its own local partial over a
 // disjoint row range with no shared mutable state, so no lock is needed
 // mid-scan, and the partials are merged once all of them finish. A blank
 // or missing field counts toward null rather than nonNull; among nonNull
@@ -4610,9 +4610,8 @@ func computeSum(j *job, room int64, file *csvindex.File, edited *edits.Overlay, 
 		nonNull, numeric int
 		sum, min, max    float64
 	}
-	partials := make([]partial, parallelWorkers(n))
 	values := newValueCounts(room)
-	parallelChunks(n, func(w, start, end int) {
+	partials := parallel.Map(n, func(start, end int) partial {
 		var p partial
 		seen := values.counter()
 		defer seen.flush()
@@ -4646,7 +4645,7 @@ func computeSum(j *job, room int64, file *csvindex.File, edited *edits.Overlay, 
 				p.numeric++
 			}
 		}
-		partials[w] = p
+		return p
 	})
 
 	var stats sumStats
