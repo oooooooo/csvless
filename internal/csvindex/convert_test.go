@@ -42,11 +42,11 @@ func TestConvertCommand_KeepsEveryFile(t *testing.T) {
 	}
 	for i, path := range []string{"utf8.csv", "./utf8.csv", filepath.Join(dir, "utf8.csv"), "report[1].csv"} {
 		command := ConvertCommand(EncodingUTF16LE, path)
-		shell := []string{"sh", "-c", command}
+		shell, needs := []string{"sh", "-c", command}, "iconv"
 		if runtime.GOOS == "windows" {
-			shell = []string{"powershell.exe", "-NoProfile", "-Command", command}
+			shell, needs = []string{"powershell.exe", "-NoProfile", "-Command", command}, "powershell.exe"
 		}
-		if _, err := exec.LookPath(shell[0]); err != nil {
+		if _, err := exec.LookPath(needs); err != nil {
 			t.Skip(err)
 		}
 		if out, err := exec.Command(shell[0], shell[1:]...).CombinedOutput(); err != nil {
