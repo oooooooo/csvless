@@ -48,6 +48,7 @@ type Workbook struct {
 	ready  []bool
 	errs   []error
 	filled []map[gridCell]cellRange // by sheet, see filledMerges
+	merges [][]cellRange            // by sheet, see MergeHome
 
 	// loaded, by sheet, is closed once that one has been, or has failed to.
 	loaded []chan struct{}
@@ -120,6 +121,7 @@ func Open(path string) (*Workbook, error) {
 		ready:   make([]bool, len(names)),
 		errs:    make([]error, len(names)),
 		filled:  make([]map[gridCell]cellRange, len(names)),
+		merges:  make([][]cellRange, len(names)),
 		stop:    make(chan struct{}),
 		loaded:  make([]chan struct{}, len(names)),
 
@@ -157,12 +159,12 @@ func Open(path string) (*Workbook, error) {
 // csvindex.DetectDelimiter avoids it ever second-guessing a sheet whose
 // data happens to be dense with some other punctuation.
 func (wb *Workbook) loadSheet(i int) (*csvindex.File, error) {
-	content, filled, err := wb.sheetToCSV(i)
+	content, merges, filled, err := wb.sheetToCSV(i)
 	if err != nil {
 		return nil, err
 	}
 	wb.mu.Lock()
-	wb.filled[i] = filled
+	wb.merges[i], wb.filled[i] = merges, filled
 	wb.mu.Unlock()
 	return csvindex.OpenBytes(content, csvindex.Options{Delimiter: ','})
 }
@@ -225,12 +227,12 @@ func (wb *Workbook) filledMerges(sheet int, stop <-chan struct{}) map[gridCell]c
 //     "" too (Excel only ever stores the anchor's value; merging discards
 //     the rest, per MergeCell's own doc). fillMerges copies the anchor's
 //     value across the rest of the range, within limits, and sheetToCSV
-//     returns the ranges it did so for.
-func (wb *Workbook) sheetToCSV(i int) ([]byte, map[gridCell]cellRange, error) {
+//     returns the ranges, and those it did so for.
+func (wb *Workbook) sheetToCSV(i int) (content []byte, merges []cellRange, filled map[gridCell]cellRange, err error) {
 	xf, sheet := wb.xf, wb.names[i]
 	rows, err := xf.Rows(sheet)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	defer func() { _ = rows.Close() }()
 
@@ -254,33 +256,33 @@ func (wb *Workbook) sheetToCSV(i int) ([]byte, map[gridCell]cellRange, error) {
 		cur++
 		record, err := rows.Columns()
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		if seen = seen || holdsEmptyFormula(xf, sheet, cur, record); seen {
 			results, err := missing()
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			record = fillResults(record, results[cur])
 		}
 		width = max(width, len(record))
 		if err := w.Write(record); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
 	if err := rows.Error(); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	w.Flush()
 	if err := w.Error(); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	merges, err := sheetMerges(xf, sheet)
+	merges, err = sheetMerges(xf, sheet)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	content, filled := fillMerges(buf.Bytes(), width, merges, &wb.mergeSpare)
-	return content, filled, nil
+	content, filled = fillMerges(buf.Bytes(), width, merges, &wb.mergeSpare)
+	return content, merges, filled, nil
 }
 
 // Save applies overlays — sheet index to its edits.Overlay, one entry per

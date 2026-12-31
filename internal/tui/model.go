@@ -249,6 +249,8 @@ type Model struct {
 	// columns (and clamp the cursor) out from under the user.
 	columnsDrawn int
 
+	// shown is overlay as the grid shows it; see shownEdits.
+	shown shownEdits
 	// dirty is true whenever overlay holds an edit not yet reflected in a
 	// successful save. Every save rewrites the whole file from the current
 	// overlay, so this is a single flag rather than per-cell state: it
@@ -1313,17 +1315,17 @@ func (m *Model) invalidateRow(dr int) {
 // touched cellValue left the grid itself still showing raw "=..." text —
 // a real report caught exactly that gap.
 func (m *Model) applyOverlay(dr int, fields []string) []string {
-	computed := m.computed[m.sheetIndex]
-	w := m.overlay.Width(dr)
+	computed, overlay := m.computed[m.sheetIndex], m.shownEdits()
+	w := overlay.Width(dr)
 	if computed != nil {
 		w = max(w, computed.Width(dr))
 	}
 	if w > len(fields) {
 		fields = append(fields, make([]string, w-len(fields))...)
 	}
-	if computed != nil && computed.HasRow(dr) || m.overlay.HasRow(dr) {
+	if computed != nil && computed.HasRow(dr) || overlay.HasRow(dr) {
 		for col := range fields {
-			if v, ok := m.overlay.Get(dr, col); ok {
+			if v, ok := overlay.Get(dr, col); ok {
 				fields[col] = m.previewOverlayValue(dr, col, v)
 			} else if v, ok := m.computedValue(dr, col); ok {
 				fields[col] = v
@@ -2067,15 +2069,17 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				ov = edits.New()
 				m.sheetOverlays[msg.sheet] = ov
 			}
-			ov.Set(msg.row, msg.col, msg.value)
+			row, col := m.editHome(msg.sheet, msg.row, msg.col)
+			ov.Set(row, col, msg.value)
 			m.sheetDirty[msg.sheet] = true
 			m.autosaveDue[msg.sheet] = true
 			m.setStatus(statusNeutral, "edit kept on %q, not saved yet", m.sheetNames[msg.sheet])
 			return m, nil
 		}
-		m.overlay.Set(msg.row, msg.col, msg.value)
+		row, col := m.editHome(msg.sheet, msg.row, msg.col)
+		m.overlay.Set(row, col, msg.value)
 		m.dirty = true
-		m.invalidateRow(msg.row)
+		m.invalidateRow(row)
 		// $EDITOR's own save (":wq" or equivalent) already carries the
 		// user's intent to persist, unlike the quick in-memory overlay
 		// edits this viewer otherwise defers until an explicit "w" — so
@@ -2620,7 +2624,7 @@ func (m *Model) cellValue(dr, col int) (value string, ok bool) {
 // those that reach the formula behind it. ok is false for a cell that
 // reads as the file has it.
 func (m *Model) editedValue(dr, col int) (value string, ok bool) {
-	if v, ok := m.overlay.Get(dr, col); ok {
+	if v, ok := m.shownEdits().Get(dr, col); ok {
 		return m.previewOverlayValue(dr, col, v), true
 	}
 	return m.computedValue(dr, col)
@@ -2671,10 +2675,10 @@ func (m *Model) scanEdits() (edited *edits.Overlay, ready bool) {
 		return nil, false
 	}
 	if computed == nil {
-		return m.overlay.Clone(), true
+		return m.shownEdits().Clone(), true
 	}
 	c := computed.Clone()
-	m.overlay.Each(func(row, col int, v string) { c.Set(row, col, m.previewOverlayValue(row, col, v)) })
+	m.shownEdits().Each(func(row, col int, v string) { c.Set(row, col, m.previewOverlayValue(row, col, v)) })
 	return c, true
 }
 
@@ -2729,8 +2733,8 @@ func (m *Model) pasteFromClipboard() tea.Cmd {
 		m.setStatus(statusError, "paste failed: %s", clipboardError(err, pasteTimeout))
 		return nil
 	}
-	dr := m.dataRow(m.row)
-	m.overlay.Set(dr, m.col, value)
+	dr, col := m.editHome(m.sheetIndex, m.dataRow(m.row), m.col)
+	m.overlay.Set(dr, col, value)
 	m.dirty = true
 	m.invalidateRow(dr)
 	m.setStatus(statusSuccess, "pasted from clipboard")
@@ -2758,8 +2762,8 @@ func (m *Model) undoCell() tea.Cmd {
 	if m.refuseWithoutDataRow() {
 		return nil
 	}
-	dr := m.dataRow(m.row)
-	if !m.overlay.Delete(dr, m.col) {
+	dr, col := m.editHome(m.sheetIndex, m.dataRow(m.row), m.col)
+	if !m.overlay.Delete(dr, col) {
 		m.setStatus(statusNeutral, "no edit to undo in this cell")
 		return nil
 	}
@@ -2890,8 +2894,7 @@ func (m *Model) startExternalEdit() tea.Cmd {
 	if m.refuseWithoutDataRow() {
 		return nil
 	}
-	dr := m.dataRow(m.row)
-	col := m.col
+	dr, col := m.editHome(m.sheetIndex, m.dataRow(m.row), m.col)
 	// A cell that can't be read would open empty, and saving it would
 	// write that over a value never seen. It is read once: another program
 	// can cut the file at any moment.
@@ -5046,7 +5049,7 @@ func (m *Model) View() tea.View {
 		}
 		var marks editMarks
 		if hasEdits {
-			marks = editMarks{overlay: m.overlay, dataRow: m.dataRow(shownAt[i])}
+			marks = editMarks{overlay: m.shownEdits(), dataRow: m.dataRow(shownAt[i])}
 		}
 		renderRow(&b, fields, allocated, m.viewportLeft, cursorCol, false, m.colorColumns, m.bordered(), -1, "", "", numericCols, decimalIntWidths, decimalWidths, marks)
 		b.WriteByte('\n')
@@ -6480,7 +6483,7 @@ func (m *Model) expandedFormulaLine() string {
 // Always ok=false for a plain CSV session (m.workbook == nil): there's no
 // spreadsheet cell behind the string to ask xlsxindex.Workbook about.
 func (m *Model) cellFormula(dr, col int) (string, bool) {
-	if v, ok := m.overlay.Get(dr, col); ok {
+	if v, ok := m.overlay.Get(m.editHome(m.sheetIndex, dr, col)); ok {
 		if strings.HasPrefix(v, "=") {
 			return v, true
 		}

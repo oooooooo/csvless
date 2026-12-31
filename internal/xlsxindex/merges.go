@@ -202,3 +202,46 @@ func planFills(content []byte, rows []csvindex.Row, width int, merges []cellRang
 	*spare = int(min(int64(*spare), left))
 	return fills, added
 }
+
+// MergeHome is the cell an edit of data row dr, column col of sheet belongs
+// to: for one in a merged range, which is a single cell in the file, the
+// range's first. If that is in a header row, which an edit can't name, it
+// is the range's first in a data row, and a save writes it to the range all
+// the same. The sheet must have loaded.
+func (wb *Workbook) MergeHome(sheet, dr, col, headerRows int) (row, column int) {
+	if r, ok := wb.mergeAt(sheet, dr, col, headerRows); ok {
+		return max(r.r1-headerRows-1, 0), r.c1 - 1
+	}
+	return dr, col
+}
+
+// MergeShown calls fn for each data cell that shows the value of the merged
+// range that data row dr, column col of sheet is in (see fillMerges), and
+// reports whether there are any.
+func (wb *Workbook) MergeShown(sheet, dr, col, headerRows int, fn func(row, column int)) bool {
+	r, ok := wb.mergeAt(sheet, dr, col, headerRows)
+	if !ok {
+		return false
+	}
+	wb.mu.RLock()
+	r, ok = wb.filled[sheet][gridCell{r.c1, r.r1}]
+	wb.mu.RUnlock()
+	for row := max(r.r1-headerRows-1, 0); ok && row < r.r2-headerRows; row++ {
+		for column := r.c1 - 1; column < r.c2; column++ {
+			fn(row, column)
+		}
+	}
+	return ok
+}
+
+func (wb *Workbook) mergeAt(sheet, dr, col, headerRows int) (cellRange, bool) {
+	wb.mu.RLock()
+	defer wb.mu.RUnlock()
+	at := gridCell{col + 1, dr + headerRows + 1}
+	for _, r := range wb.merges[sheet] {
+		if at.in(r) {
+			return r, true
+		}
+	}
+	return cellRange{}, false
+}

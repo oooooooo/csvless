@@ -25,7 +25,7 @@ func TestSheetToCSV_UnreadableSource(t *testing.T) {
 	if err := wb.src.close(); err != nil {
 		t.Fatal(err)
 	}
-	if csv, _, err := wb.sheetToCSV(0); err == nil {
+	if csv, _, _, err := wb.sheetToCSV(0); err == nil {
 		t.Errorf("the sheet reads %q without an error", csv)
 	}
 }
