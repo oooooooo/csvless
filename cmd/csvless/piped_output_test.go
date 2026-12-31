@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -140,5 +141,26 @@ func TestWriteOut_OntoItself(t *testing.T) {
 	}
 	if got, err := os.ReadFile(path); err != nil || string(got) != content+content {
 		t.Errorf("the file has %d bytes, %v; want its %d twice", len(got), err, len(content))
+	}
+}
+
+// TestCopyInput_OntoItself is the same for `csvless < a.csv >> a.csv`, and
+// for input something else has read a part of.
+func TestCopyInput_OntoItself(t *testing.T) {
+	const read, rest = "a,b\n", "1,2\n"
+	path := filepath.Join(writeFiles(t, map[string]string{"a.csv": read + rest}), "a.csv")
+	in, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = in.Close() }()
+	if _, err := in.Seek(int64(len(read)), io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyInput(&appendTo{path, 1 << 20}, in); err != nil {
+		t.Error(err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != read+rest+rest {
+		t.Errorf("the file has %d bytes, %v; want %q", len(got), err, read+rest+rest)
 	}
 }

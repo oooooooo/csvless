@@ -221,10 +221,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	if piped {
-		return untilSignal(ctx, func() error {
-			_, err := io.Copy(os.Stdout, os.Stdin)
-			return err
-		})
+		return untilSignal(ctx, func() error { return copyInput(os.Stdout, os.Stdin) })
 	}
 	return runStdin(ctx, *color, *border, noHeader, headerSet, *caseInsensitive, opts)
 }
@@ -256,7 +253,7 @@ func writeOut(w io.Writer, paths []string) error {
 }
 
 func copyFile(w io.Writer, path string) error {
-	f, info, err := csvindex.OpenRegular(path)
+	f, _, err := csvindex.OpenRegular(path)
 	if err != nil {
 		return err
 	}
@@ -264,8 +261,21 @@ func copyFile(w io.Writer, path string) error {
 	if isXLSX(path) {
 		return fmt.Errorf("%s: .xlsx/.xlsm files can only be shown on a terminal", path)
 	}
-	// No further than it reaches now: w may be adding to this very file.
-	_, err = io.Copy(w, io.LimitReader(f, info.Size()))
+	return copyInput(w, f)
+}
+
+// copyInput copies the rest of in to w. Of a file it copies no more than
+// is there now: w may be adding to that very file.
+func copyInput(w io.Writer, in *os.File) error {
+	from := io.Reader(in)
+	if info, err := in.Stat(); err == nil && info.Mode().IsRegular() {
+		at, err := in.Seek(0, io.SeekCurrent)
+		if err != nil {
+			return err
+		}
+		from = io.LimitReader(in, info.Size()-at)
+	}
+	_, err := io.Copy(w, from)
 	return err
 }
 
