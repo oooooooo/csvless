@@ -164,3 +164,28 @@ func TestCopyInput_OntoItself(t *testing.T) {
 		t.Errorf("the file has %d bytes, %v; want %q", len(got), err, read+rest+rest)
 	}
 }
+
+// TestPipedOutput_FileOfNoSize: Linux says 0 for the size of its files in
+// /proc, whatever they hold.
+func TestPipedOutput_FileOfNoSize(t *testing.T) {
+	const path = "/proc/version"
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Skip(err)
+	}
+	var byName, redirected bytes.Buffer
+	if err := writeOut(&byName, []string{path}); err != nil {
+		t.Error(err)
+	}
+	in, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = in.Close() }()
+	if err := copyInput(&redirected, in); err != nil {
+		t.Error(err)
+	}
+	if byName.String() != string(want) || redirected.String() != string(want) {
+		t.Errorf("wrote %q by name, %q redirected; want %q", &byName, &redirected, want)
+	}
+}

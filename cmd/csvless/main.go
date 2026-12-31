@@ -265,10 +265,11 @@ func copyFile(w io.Writer, path string) error {
 }
 
 // copyInput copies the rest of in to w. Of a file it copies no more than
-// is there now: w may be adding to that very file.
+// is there now: w may be adding to that very file. A size of 0 says
+// nothing: Linux gives it for the files in /proc.
 func copyInput(w io.Writer, in *os.File) error {
 	from := io.Reader(in)
-	if info, err := in.Stat(); err == nil && info.Mode().IsRegular() {
+	if info, err := in.Stat(); err == nil && info.Mode().IsRegular() && info.Size() > 0 {
 		at, err := in.Seek(0, io.SeekCurrent)
 		if err != nil {
 			return err
