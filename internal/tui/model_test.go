@@ -18,12 +18,14 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/oooooooo/csvless/internal/csvindex"
 	"github.com/oooooooo/csvless/internal/edits"
 	"github.com/oooooooo/csvless/internal/keymap"
 	"github.com/oooooooo/csvless/internal/layout"
 	"github.com/oooooooo/csvless/internal/sortview"
+	"github.com/oooooooo/csvless/internal/testenv"
 )
 
 func openTestFile(t *testing.T, content string) *csvindex.File {
@@ -3113,25 +3115,30 @@ func TestHandleKey_EditInvalidatesRowCache(t *testing.T) {
 	}
 }
 
+// TestView_CachesRowDecodingAcrossRenders: decoding a row goes through all
+// of its bytes, hundreds of KB in this project's own sample data, and
+// decoding every visible row again on each key made movement slow. The rows
+// are cut off the file once the first screen is drawn, so that any read of
+// one for the next screen finds the file cut short. The header stays: each
+// draw checks that it is still there.
 func TestView_CachesRowDecodingAcrossRenders(t *testing.T) {
-	// Mirrors this project's own real-world sample data, which has single
-	// CSV fields hundreds of KB long. Decoding such a row costs roughly
-	// its byte length; re-decoding all visible rows on every keystroke
-	// (rather than reusing what was already decoded) is what made
-	// movement feel slow before rowCache was added.
-	huge := strings.Repeat("x", 500000)
-	content := "a,b\n" + huge + ",1\n" + huge + ",2\n" + huge + ",3\n"
-	m := newTestModel(t, content)
-
+	const header = "a,b\n"
+	path, m := newTestModelAt(t, "test.csv", header+"x1,y1\nx2,y2\nx3,y3\n")
 	m.View() // first render: everything decoded from scratch
 
-	start := time.Now()
-	for range 20 {
-		m.View()
+	if err := os.Truncate(path, int64(len(header))); err != nil {
+		testenv.SkipIfMapped(t, err)
+		t.Fatal(err)
 	}
-	elapsed := time.Since(start)
-	if elapsed > 50*time.Millisecond {
-		t.Errorf("20 re-renders of already-decoded rows took %v, want them served from cache", elapsed)
+	m.Update(key("j"))
+	frame := ansi.Strip(m.View().Content)
+	if isCut(m.file) {
+		t.Error("a row was read again")
+	}
+	for _, cell := range []string{"x1", "y1", "x2", "y2", "x3", "y3"} {
+		if !strings.Contains(frame, cell) {
+			t.Errorf("%s is gone:\n%s", cell, frame)
+		}
 	}
 }
 
