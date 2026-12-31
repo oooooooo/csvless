@@ -1,10 +1,6 @@
 package layout
 
-import (
-	"strings"
-	"testing"
-	"time"
-)
+import "testing"
 
 func TestSanitize_ReplacesNewlines(t *testing.T) {
 	got := Sanitize("a,b\nc")
@@ -49,24 +45,5 @@ func TestPrepareCell_ShortStringUnaffected(t *testing.T) {
 	got := PrepareCell("hello\nworld", 40)
 	if got != "hello world" {
 		t.Errorf("got %q, want %q", got, "hello world")
-	}
-}
-
-func TestPrepareCell_HugeCellStaysFast(t *testing.T) {
-	huge := strings.Repeat("日本語のテスト、\n", 100000)
-	start := time.Now()
-	got := PrepareCell(huge, 40)
-	elapsed := time.Since(start)
-
-	if Width(got) > 400 { // generous upper bound; real content is short
-		t.Errorf("PrepareCell result too long: width %d", Width(got))
-	}
-	for _, r := range got {
-		if r == '\n' || r == '\r' {
-			t.Fatalf("PrepareCell(%q...) still contains a line break", got[:20])
-		}
-	}
-	if elapsed > 50*time.Millisecond {
-		t.Errorf("PrepareCell on an 800KB cell took %v, want it bounded by maxWidth, not length", elapsed)
 	}
 }

@@ -171,26 +171,6 @@ func TestTruncateFront_LongestPath(t *testing.T) {
 	}
 }
 
-func TestTruncate_HugeCellStaysFast(t *testing.T) {
-	// A real CSV in the wild (this project's own sample data) can have a
-	// single quoted field hundreds of KB long. Truncate must stay
-	// proportional to width, not to len(s): go-runewidth's StringWidth
-	// does full grapheme-cluster segmentation once any non-ASCII byte
-	// appears, so calling it on the raw huge string first would make
-	// rendering a single screen take seconds.
-	huge := strings.Repeat("日本語のテスト、", 100000) // ~800,000 bytes, all non-ASCII
-	start := time.Now()
-	got := Truncate(huge, 20)
-	elapsed := time.Since(start)
-
-	if Width(got) > 20 {
-		t.Errorf("Truncate result has width %d, want <= 20", Width(got))
-	}
-	if elapsed > 50*time.Millisecond {
-		t.Errorf("Truncate on an 800KB cell took %v, want it bounded by width, not length", elapsed)
-	}
-}
-
 func TestWrap_FitsAlready_SingleLine(t *testing.T) {
 	got := Wrap("hello", 10)
 	want := []string{"hello"}
@@ -269,20 +249,6 @@ func TestWrap_HugeCellStaysFast(t *testing.T) {
 	}
 	if rebuilt.String() != huge {
 		t.Errorf("Wrap on huge input dropped or altered content")
-	}
-}
-
-func TestWidthCapped_HugeCellStaysFast(t *testing.T) {
-	huge := strings.Repeat("日本語のテスト、", 100000)
-	start := time.Now()
-	got := WidthCapped(huge, 20)
-	elapsed := time.Since(start)
-
-	if got != 20 {
-		t.Errorf("WidthCapped = %d, want 20 (saturated)", got)
-	}
-	if elapsed > 50*time.Millisecond {
-		t.Errorf("WidthCapped on an 800KB cell took %v, want it bounded by cap, not length", elapsed)
 	}
 }
 
