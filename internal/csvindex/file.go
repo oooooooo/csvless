@@ -666,6 +666,10 @@ func (f *File) IndexErr() error {
 // size, before "catching up" in one jump. growAndIndex (the piped-stdin
 // path) already published incrementally on every poll tick; this brings
 // the plain-file-open path in line with it.
+//
+// A large file is scanned on all CPUs (see scanAhead); only this goroutine
+// adds and publishes rows.
+//
 // indexingStarts runs as indexFully starts; a test swaps it to cut the
 // file short at that point.
 var indexingStarts = func() {}
@@ -694,7 +698,7 @@ func (f *File) indexFully() {
 		cancelled = f.stopping()
 		return !cancelled
 	}
-	scan(f.content, delimiterBytes(f.delimiter), func(r Row) bool {
+	scanAll(f.content, delimiterBytes(f.delimiter), func(r Row) bool {
 		full.add(r)
 		if full.len()%stopCheckInterval == 0 {
 			f.mu.Lock()

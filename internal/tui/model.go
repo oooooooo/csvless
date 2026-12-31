@@ -3882,7 +3882,8 @@ func (m *Model) startSearch(re *regexp.Regexp, query string, forward bool) tea.C
 // moving forward or backward, wrapping around once, returning the display
 // position and column of the first row whose field matches re, and
 // whether reaching it required wrapping past the end (or start, searching
-// backward) of the file. Returns row=-1 if no row matches.
+// backward) of the file. Returns row=-1 if no row matches. The rows are
+// looked at on several goroutines (see parallel.First).
 //
 // File.RawContains is checked first as a cheap pre-filter, but only when
 // plain is true (see isPlainLiteral's doc) — a rare query against a huge
@@ -3914,7 +3915,7 @@ func findMatch(j *job, file *csvindex.File, edited *edits.Overlay, n int, order 
 	// in the search direction: the rest of the start row, every other row,
 	// then the start row again up to and including the starting cell, so a
 	// search whose only match is the cursor's own cell ends back on it.
-	for step := 0; step <= n && !j.stopped(); step++ {
+	step, col, ok := parallel.First(n+1, j.stopped, func(step int) (int, bool) {
 		pos := wrapIndex(start+step*dir, n)
 		lo, hi := 0, math.MaxInt
 		switch {
@@ -3928,7 +3929,7 @@ func findMatch(j *job, file *csvindex.File, edited *edits.Overlay, n int, order 
 			lo = fromCol
 		}
 		if lo > hi {
-			continue
+			return -1, false
 		}
 		dr := order.at(pos)
 		c := -1
@@ -3937,12 +3938,13 @@ func findMatch(j *job, file *csvindex.File, edited *edits.Overlay, n int, order 
 		} else if !plain || file.RawContains(dr+headerRows, queryBytes) {
 			c = rawRowMatchIn(file, dr+headerRows, re.Match, lo, hi, forward)
 		}
-		if c >= 0 {
-			wrapped := step == n || (forward && pos < start) || (!forward && pos > start)
-			return pos, c, wrapped
-		}
+		return c, c >= 0
+	})
+	if !ok {
+		return -1, -1, false
 	}
-	return -1, -1, false
+	pos := wrapIndex(start+step*dir, n)
+	return pos, col, step == n || (forward && pos < start) || (!forward && pos > start)
 }
 
 // rawRowMatchIn returns the column in [lo, hi] of file row fileRow whose
