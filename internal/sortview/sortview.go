@@ -61,7 +61,7 @@ func Compute(n int, keys []string, dir Order, numeric bool, stopped func() bool)
 		keyOf, partial = textKeys(keys[:n], stopped)
 	}
 	entries := make([]entry, n)
-	parallel.Chunks(n, func(_, start, end int) {
+	parallel.Chunks(n, func(start, end int) {
 		for i := start; i < end; i++ {
 			var key uint64
 			if !stopped() {
@@ -97,7 +97,7 @@ func Compute(n int, keys []string, dir Order, numeric bool, stopped func() bool)
 	if !inOrder(entries, compare) {
 		sortEntries(entries, stopped, compare)
 	}
-	parallel.Chunks(n, func(_, start, end int) {
+	parallel.Chunks(n, func(start, end int) {
 		for i := start; i < end; i++ {
 			order[i] = entries[i].row
 		}
@@ -139,16 +139,11 @@ func commonPrefix(keys []string, stopped func() bool) int {
 		return 0
 	}
 	first := keys[i]
-	lengths := make([]int, parallel.Workers(len(keys)))
-	for w := range lengths {
-		lengths[w] = len(first)
-	}
-	parallel.Chunks(len(keys), func(w, start, end int) {
+	return slices.Min(parallel.Map(len(keys), func(start, end int) int {
 		length := len(first)
 		for _, s := range keys[start:end] {
 			if stopped() {
-				length = 0
-				break
+				return 0
 			}
 			if s == "" || strings.HasPrefix(s, first[:length]) {
 				continue
@@ -164,9 +159,8 @@ func commonPrefix(keys []string, stopped func() bool) int {
 				break
 			}
 		}
-		lengths[w] = length
-	})
-	return slices.Min(lengths)
+		return length
+	}))
 }
 
 // noNumber is the key of a cell that is no number, after those of all
@@ -201,7 +195,7 @@ func numberKey(s string) uint64 {
 // one value or a file sorted by it. In others it looks at a few of them.
 func inOrder(entries []entry, compare func(a, b entry) int) bool {
 	var not atomic.Bool
-	parallel.Chunks(len(entries), func(_, start, end int) {
+	parallel.Chunks(len(entries), func(start, end int) {
 		for i := max(start, 1); i < end && !not.Load(); i++ {
 			if compare(entries[i-1], entries[i]) > 0 {
 				not.Store(true)

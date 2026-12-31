@@ -817,7 +817,7 @@
   より広い宇宙に対して計算されたものなので、新しい宇宙に対してはインデックスの意味が変わってしまうため)。ソートし直したい場合はフィルタ後にもう一度 `s`
   を押せばよい
 - スキャン自体はソートのキー抽出(`extractSortKeys`)と同じ GOMAXPROCS-1(最低1)ワーカー分割方式(`filterRows`。分
-  割は `internal/tui/parallel.go` の `parallel.Chunks`/`parallelWorkers` を共用)。各ワーカーは
+  割は `internal/parallel` の `Map`/`Chunks` を共用。Go は実行中にも CPU の割り当てに合わせて GOMAXPROCS を変えるので、ワーカー数は 1 度だけ数える)。各ワーカーは
   担当範囲(連続した行番号の区間)のマッチ行番号だけをローカルスライスに集め、ロック無しで完了を待ってからワーカー番号順に連結するだけで、元のファイル順に正し
   くソートされた結果が得られる(区間が重ならず昇順に割り当てられているため)
 - マッチ判定は検索(`findMatch`)と同じ `File.RawContains` 事前フィルタ→ `File.FieldsFunc` によるゼロコピー
