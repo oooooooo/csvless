@@ -1122,6 +1122,11 @@
   すべて「Access is denied」で失敗していた(他のプログラムからも置き換え・削除ができなかった)。mmap はハンドルを閉じても残り、置き換えの後も
   古い中身を読める。Git も丸ごと mmap したファイルは閉じる。Unix は、切り詰めを調べる fstat のために開いたままにする。Windows では mmap 中の
   ファイルを切り詰められないので、調べる必要が無い。空のファイルは mmap しないので、どの OS でもすぐ閉じる
+- **Windows の mmap は `mmap-go` を使わず自前で行う**(`mapping_windows.go`)。`mmap-go` の `Unmap` は、読み取り専用でも `FlushViewOfFile` を呼び、
+  書いたばかりの中身が書き出されるまで待つ。標準入力の写しはまさにそれで、伸びるたびの差し替えと終了のたびに待っていた(1 GB の写しを
+  閉じるのに 257〜438 ms、直した後は 37〜121 ms)。`x/exp/mmap` と Rust の `memmap2` は書き出さないので、それに倣う
+- **索引の途中を調べるテストは、時間を測らず `rowsPublished` で索引を止めて調べる**(`holdIndexAt`)。以前の「200 万行の索引中に `Close` が 500 ms
+  以内に戻る」テストは、索引全体が 30 ms で終わるので中止が壊れても通り、逆に遅い CI のディスクでは壊れていなくても落ちて、公開を止めた
 - **Windows のテスト**: WSL からは `task test-windows` で、Windows のプログラムとして全テストが動く。GitHub では `test-windows.yml` が PR ごとと
   リリース前に動かす。csvless が表示中のファイルを切り詰めるテストは、Windows では起こり得ないので飛ばす(`testenv.SkipIfMapped`)
 - **Windows で標準入力がリダイレクトされているときのキー入力**(`readKeysFromConsole`): Bubble Tea は自分でコンソールを開くが、標準入力でない

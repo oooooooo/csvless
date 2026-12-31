@@ -3,7 +3,6 @@ package csvindex
 import (
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -115,65 +114,25 @@ func TestFile_QuickLookAvailableBeforeFullIndex(t *testing.T) {
 	}
 }
 
-// TestFile_RowCountGrowsDuringBackgroundIndex is a regression test for a
-// real UX bug: indexFully used to build its result in a purely local slice
-// and only publish it into f.rows once, after scanning the entire file —
-// so RowCount stayed frozen at Open's initial quick-scan count (500 rows)
-// for the whole background scan, however long that took (multiple seconds
-// on this project's own multi-GB real-world sample data), then jumped to
-// the full count all at once. That looked and felt like csvless was stuck,
-// unable to move the cursor past row 500, with zero visible progress in
-// the footer, unlike a competitor that visibly grows its row count and
-// lets the cursor follow along. This asserts RowCount is actually seen
-// above the initial quick-scan count before Indexed() ever reports true —
-// which the old, single-swap-at-the-end implementation could never satisfy.
+// TestFile_RowCountGrowsDuringBackgroundIndex: the rows found so far are
+// there before the index is done. They used to come all at once at its
+// end, so that on a file of gigabytes the cursor was stuck at row 500 for
+// seconds.
 func TestFile_RowCountGrowsDuringBackgroundIndex(t *testing.T) {
-	var b strings.Builder
-	// Not a multiple of stopCheckInterval, so the loop below can only ever
-	// observe the true final count once indexFully's end-of-scan
-	// finalization (which sets f.indexed alongside it) has actually run —
-	// never via an intra-scan periodic publish landing on exactly the same
-	// number by coincidence.
-	const totalRows = 300001
-	for i := range totalRows {
-		b.WriteString(strconv.Itoa(i))
-		b.WriteString(",x\n")
-	}
-	path := writeTemp(t, b.String())
-
+	const totalRows = 5*stopCheckInterval + 1
+	path := writeTemp(t, strings.Repeat("a,b\n", totalRows))
+	reached, goOn, _ := holdIndexAt(t, 2*stopCheckInterval)
 	f, err := Open(path, Options{})
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
 	defer func() { _ = f.Close() }()
-
-	// Poll RowCount alone against the known final total, rather than
-	// against Indexed(): checking Indexed() first and RowCount() second
-	// (as a naive "for !f.Indexed() { check f.RowCount() }" loop would)
-	// leaves a gap between the two separately-locked calls for
-	// indexFully's end-of-scan swap to land in, which can make a stale
-	// "not yet indexed" check appear alongside an already-final RowCount
-	// moments later — a false pass that would hide this exact regression.
-	// Comparing only against totalRows sidesteps that ordering race
-	// entirely.
-	maxSeenBeforeFull := 0
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		n := f.RowCount()
-		if n >= totalRows {
-			break
-		}
-		maxSeenBeforeFull = max(maxSeenBeforeFull, n)
-		if time.Now().After(deadline) {
-			t.Fatal("timed out waiting for indexing to finish")
-		}
+	defer goOn() // Close waits for the index
+	reached()
+	if n := f.RowCount(); n != 2*stopCheckInterval || f.Indexed() {
+		t.Errorf("%d rows (indexed %v) while the index is under way, want %d", n, f.Indexed(), 2*stopCheckInterval)
 	}
-
-	if maxSeenBeforeFull <= initialRowTarget {
-		t.Fatalf("RowCount never exceeded %d before reaching the full count (got max %d); "+
-			"background indexing should publish progress incrementally, not just once at the end",
-			initialRowTarget, maxSeenBeforeFull)
-	}
+	goOn()
 	waitIndexed(t, f)
 	if got := f.RowCount(); got != totalRows {
 		t.Errorf("final RowCount = %d, want %d", got, totalRows)
