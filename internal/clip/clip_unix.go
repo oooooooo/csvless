@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -103,6 +104,17 @@ func Read(ctx context.Context) (string, error) {
 	return s, nil
 }
 
+// environ is the helper's environment; nil is csvless's own. pbcopy and
+// pbpaste take the text to be in the locale's encoding, so on macOS that is
+// UTF-8 whatever the terminal's, as in Neovim.
+func environ() []string {
+	if runtime.GOOS != "darwin" {
+		return nil
+	}
+	env := slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "LC_ALL=") })
+	return append(env, "LC_CTYPE=UTF-8")
+}
+
 // waitDelay bounds how long run waits, once the helper has exited or been
 // killed, for its pipes to close: a child the helper left running could
 // hold them open.
@@ -131,6 +143,7 @@ const stderrMax = 4096
 func run(ctx context.Context, argv []string, stdin *strings.Reader) ([]byte, error) {
 	output := stdin == nil
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Env = environ()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = waitDelay

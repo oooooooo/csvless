@@ -4,6 +4,7 @@ package tui
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"syscall"
 
@@ -33,8 +34,9 @@ func hardLinked(_ string, cur os.FileInfo) bool {
 // Only root can give a file away, so a failed chown is no error (GNU sed
 // and perl -i ignore it too); when even the group can't be kept, the
 // group's bits are dropped rather than granted to the user's own group,
-// as vim does. warn is the xattrs that could not be copied: the save goes
-// ahead without them.
+// as vim does. macOS has an ACL that is no xattr, copied before the mode
+// lets anyone in; a save that can't keep it fails. warn is the xattrs and
+// flags that could not be copied: the save goes ahead without them.
 func copyMetadata(tmp *os.File, path string, cur os.FileInfo) (warn, err error) {
 	if warn, err = copyXattrs(tmp, path); err != nil {
 		return nil, err
@@ -46,10 +48,17 @@ func copyMetadata(tmp *os.File, path string, cur os.FileInfo) (warn, err error) 
 			mode &^= 0o070
 		}
 	}
+	more, err := copyACLAndFlags(tmp.Name(), path, cur)
+	if err != nil {
+		return nil, err
+	}
 	if err := tmp.Chmod(mode); err != nil {
 		return nil, err
 	}
-	return warn, nil
+	if warn != nil && more != nil {
+		return fmt.Errorf("%w; %w", warn, more), nil
+	}
+	return errors.Join(warn, more), nil
 }
 
 // syncDirectory makes a rename in dir durable. Some file systems can't
@@ -71,11 +80,19 @@ func makeReplaceable(string, os.FileInfo) (restore func(), err error) { return f
 
 // createTemp creates the file name, which must not exist.
 func createTemp(name string, perm os.FileMode, _ string) (*os.File, error) {
+	if perm == 0o600 {
+		return createPrivate(name)
+	}
 	return os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, perm)
 }
 
-// removeTemp removes the temp file of a save that failed.
-func removeTemp(name string) { _ = os.Remove(name) }
+// removeTemp removes the temp file of a save that failed. On macOS the
+// original's ACL, once copied, can deny that.
+func removeTemp(name string) {
+	if os.Remove(name) != nil && dropACL(name) == nil {
+		_ = os.Remove(name)
+	}
+}
 
 // busy is false: here a rename replaces a file whoever has it open.
 func busy(error) bool { return false }

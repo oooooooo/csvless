@@ -47,13 +47,6 @@ Movement and paging follow `less`/`vi`.
 | `.xlsx` / `.xlsm` | On `w` (whole workbook) |
 | stdin | On `w` (asks for a path) |
 
-Edits to a CSV file made before background indexing finishes are written
-when it finishes. Unedited CSV rows are written back byte-for-byte. If the file
-changed on disk since csvless opened it, is read-only, or has other hard links,
-the save is refused and edits are kept; `w` then asks whether to overwrite it
-(which leaves the other hard links with the old contents) or save a copy.
-Saving to a symlink writes the file it points at and keeps the link.
-
 ## License
 
 [MIT](LICENSE)
