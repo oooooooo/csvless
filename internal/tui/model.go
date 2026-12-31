@@ -3757,9 +3757,9 @@ func (m *Model) runSaveWorkbook(req saveRequest) tea.Cmd {
 		if err := wb.Save(tmp, overlays, headerRows); err != nil {
 			_ = tmp.Close()
 			removeTemp(tmpPath)
-			var tooLong *xlsxindex.TooLongError
-			if errors.As(err, &tooLong) && tooLong.Sheet != shown {
-				tooLong.Ref = names[tooLong.Sheet] + "!" + tooLong.Ref
+			var text *xlsxindex.UnsavableTextError
+			if errors.As(err, &text) && text.Sheet != shown {
+				text.Ref = names[text.Sheet] + "!" + text.Ref
 			}
 			return saveResultMsg{path: path, req: req, saved: overlays, err: err}
 		}

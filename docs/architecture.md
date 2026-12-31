@@ -1770,11 +1770,19 @@
   前に足し、`expandedViewportHeight` の予算もこの行の分だけ余分に1行減らす(数式でないセル・CSV セッションではレイアウトは今まで
   通り変わらない)。数式の参照は現在 `Model.cellFormula` に集約されており、未保存の overlay 編集があればそちらを優先する
   (`=` 始まりなら数式、それ以外なら「数式ではない」)。overlay が無ければ `Workbook.FormulaAt` に落ちる
-- **32,767 文字を超える文字列は保存を断る**(`checkLengths`、`TooLongError`)。Excel のセルの上限で、excelize の `SetCellStr` は
+- **32,767 文字を超える文字列は保存を断る**(`checkTexts`、`UnsavableTextError`)。Excel のセルの上限で、excelize の `SetCellStr` は
   超えた分を黙って切り捨てるため、以前は `saved to` と出して残りを失った。openpyxl も黙って切り捨て、XlsxWriter は切り捨てて
   戻り値で知らせるが、Apache POI と rust_xlsxwriter に倣ってエラーにする。数え方は Excel・excelize と同じ UTF-16 の単位
   (絵文字は 2)。断るのは編集の確定時ではなく `w` のとき: 確定時に断ると、エディタで書いた文章が一時ファイルごと消える。
   フッターにセル(画面と別のシートなら `シート名!A2`)を出し、編集は残す
+- **セルの文字列は `_xHHHH_` の形にエスケープして書く**(`internal/xlsxindex/text.go` の `escapeText`、`setText`)。以前は
+  `code_x0041_1` と入力すると `codeA1`、ESC などの制御文字は `�` になった。XML に書けない文字を `_x001B_` のように、入力そのものが
+  `_xHHHH_` に見えるときは先頭の `_` を `_x005F_` にする(Apache POI の `utfEncode`、XlsxWriter、rust_xlsxwriter と同じ)。
+  - excelize の `SetCellStr` はエスケープを作るが、書かずに、文字列を探す表のキーに使うだけ。エスケープした文字列を渡しても、U+0001 と
+    `_x0001_` を 1 回の保存で書くと同じ文字列になる。そこで仮の文字列を `SetCellStr` で入れ、共有文字列の中身を差し替える。
+    32,767 文字の上限もエスケープ前の文字列で数えられる
+  - 不正なバイトは表せないので、長すぎる文字列と同じく保存を断る(openpyxl は制御文字をエラーにする)。数式の中の制御文字も断る
+  - 数式の中の `_xHHHH_` はそのまま書く。LibreOffice は数式を読むときに戻さない。Excel がどう読むかは確かめていない
 - **数式セルを `v` で編集すると、計算結果ではなく数式そのものを `$EDITOR` に渡す**(`editSeedValue`、
   `cellFormula` を使う)。以前は計算結果しか渡せず、何も変えずにエディタを閉じただけで計算結果が新しい値として確定し、`w` の時点で数式が数値
   に置き換わっていた。数式のまま保存すれば `Workbook.Save` が `SetCellFormula` で書き戻す(前述)。何も変えずに閉じた場合
