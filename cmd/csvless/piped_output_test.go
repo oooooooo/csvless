@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -108,5 +109,36 @@ func TestPipedOutput_Refused(t *testing.T) {
 				t.Errorf("wrote %q; want nothing", out)
 			}
 		})
+	}
+}
+
+// appendTo adds what is written to the file at path, up to a megabyte.
+type appendTo struct {
+	path string
+	left int
+}
+
+func (a *appendTo) Write(p []byte) (int, error) {
+	if a.left -= len(p); a.left < 0 {
+		return 0, errors.New("wrote on and on")
+	}
+	f, err := os.OpenFile(a.path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		return 0, err
+	}
+	n, err := f.Write(p)
+	return n, errors.Join(err, f.Close())
+}
+
+// TestWriteOut_OntoItself: `csvless a.csv >> a.csv` read what it had just
+// written, until the disk was full. less writes the file once.
+func TestWriteOut_OntoItself(t *testing.T) {
+	const content = "a,b\n1,2\n"
+	path := filepath.Join(writeFiles(t, map[string]string{"a.csv": content}), "a.csv")
+	if err := writeOut(&appendTo{path, 1 << 20}, []string{path}); err != nil {
+		t.Error(err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != content+content {
+		t.Errorf("the file has %d bytes, %v; want its %d twice", len(got), err, len(content))
 	}
 }

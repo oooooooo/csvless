@@ -178,10 +178,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	piped := !term.IsTerminal(os.Stdout.Fd())
-	if len(paths) > 1 {
-		if piped {
-			return untilSignal(ctx, func() error { return writeOut(os.Stdout, paths) })
-		}
+	if len(paths) > 1 && !piped {
 		return runFiles(ctx, paths, *color, *border, noHeader, headerSet, *caseInsensitive, opts)
 	}
 	if len(paths) == 1 {
@@ -196,18 +193,20 @@ func run(ctx context.Context) error {
 				// silent for a real CSV either (see AGENTS.md).
 				return errors.New("-d and -encoding don't apply to .xlsx/.xlsm files")
 			}
-			if piped {
-				return untilSignal(ctx, func() error { return writeOut(os.Stdout, paths) })
+			if !piped {
+				return runXLSXFile(ctx, path, *sheet, *color, *border, noHeader, headerSet, *caseInsensitive)
 			}
-			return runXLSXFile(ctx, path, *sheet, *color, *border, noHeader, headerSet, *caseInsensitive)
+		} else {
+			if *sheet != "" {
+				return errors.New("-sheet only applies to .xlsx/.xlsm files")
+			}
+			if !piped {
+				return runFile(ctx, path, *color, *border, noHeader, headerSet, *caseInsensitive, opts)
+			}
 		}
-		if *sheet != "" {
-			return errors.New("-sheet only applies to .xlsx/.xlsm files")
-		}
-		if piped {
-			return untilSignal(ctx, func() error { return writeOut(os.Stdout, paths) })
-		}
-		return runFile(ctx, path, *color, *border, noHeader, headerSet, *caseInsensitive, opts)
+	}
+	if len(paths) > 0 {
+		return untilSignal(ctx, func() error { return writeOut(os.Stdout, paths) })
 	}
 	if stdinIsTerminal() {
 		// No file argument and nothing piped in: there's no CSV to show, so
@@ -257,23 +256,16 @@ func writeOut(w io.Writer, paths []string) error {
 }
 
 func copyFile(w io.Writer, path string) error {
-	// Before opening it: that waits for a FIFO's writer.
-	info, err := os.Stat(path)
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() {
-		return &fs.PathError{Op: "open", Path: path, Err: csvindex.NotRegular(info.Mode())}
-	}
-	if isXLSX(path) {
-		return fmt.Errorf("%s: .xlsx/.xlsm files can only be shown on a terminal", path)
-	}
-	f, err := os.Open(path)
+	f, info, err := csvindex.OpenRegular(path)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	_, err = io.Copy(w, f)
+	if isXLSX(path) {
+		return fmt.Errorf("%s: .xlsx/.xlsm files can only be shown on a terminal", path)
+	}
+	// No further than it reaches now: w may be adding to this very file.
+	_, err = io.Copy(w, io.LimitReader(f, info.Size()))
 	return err
 }
 
