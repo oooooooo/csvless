@@ -124,7 +124,7 @@ func TestOpen_ShiftJISMemoryStaysNearTheFileSize(t *testing.T) {
 		keptPerRaw float64
 	}{
 		"IBM extension as Windows writes it": {"\xfa\x40", 0.125},
-		"bytes that are no character":        {"\xff\xfe", 2},
+		"bytes that are no character":        {"\xfd\xfe", 2}, // FF FE is UTF-16's BOM
 		"NEC-selected IBM extension":         {"\xee\xef", 2},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -164,7 +164,7 @@ func TestOpen_ShiftJISMemoryStaysNearTheFileSize(t *testing.T) {
 // TestFile_ShiftJISRawRowSurvivesTheFileShrinking for a file Open keeps
 // a copy of: every row is still as it was opened after the file is cut.
 func TestFile_ShiftJISCopyOfTheFileSurvivesTheFileShrinking(t *testing.T) {
-	line := "\xff\xfe,\x85\x40,\xee\xef,\x82\xa0"
+	line := "\xfd\xfe,\x85\x40,\xee\xef,\x82\xa0"
 	path := writeTemp(t, strings.Repeat(line+"\n", 4096))
 	f, err := Open(path, Options{Encoding: EncodingShiftJIS})
 	if err != nil {

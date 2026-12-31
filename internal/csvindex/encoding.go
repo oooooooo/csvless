@@ -26,6 +26,10 @@ const (
 	EncodingUTF8
 	// EncodingShiftJIS forces a Shift_JIS transcode, skipping detection.
 	EncodingShiftJIS
+	// EncodingUTF16LE and EncodingUTF16BE are what Open finds a file to be
+	// in, not for Options (see detectUTF16).
+	EncodingUTF16LE
+	EncodingUTF16BE
 )
 
 // encodingSniffBytes caps how much of the file EncodingAuto inspects to

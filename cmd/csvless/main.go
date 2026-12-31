@@ -793,7 +793,9 @@ func runStdin(ctx context.Context, colorColumns, border, noHeader, headerSet, ca
 
 	opts.InputErr = func() error { return copyErr } // read once writerDone is closed
 	file, err := csvindex.OpenGrowingFile(ctx, src, writerDone, opts)
-	if err != nil {
+	if errors.Is(err, csvindex.ErrPipedUTF16) || errors.Is(err, csvindex.ErrUTF32) {
+		return err // about the input, not the temp file
+	} else if err != nil {
 		return fmt.Errorf("open %s: %w", tmpPath, err)
 	}
 	defer func() { _ = file.Close() }()
