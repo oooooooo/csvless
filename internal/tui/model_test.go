@@ -4525,7 +4525,7 @@ func TestHelp_ListsEveryDocumentedKeybinding(t *testing.T) {
 	for _, key := range []string{
 		"h / ←", "l / →", "j / ↓ / CR", "k / ↑", "f / C-f / SPACE", "b / C-b",
 		"d / C-d", "u / C-u", "g / < / gg", "G / >", "<n>G", "gt / gT / :n / :p", "0 / $",
-		"V", "v", "w", "y", "p", "s", "/", "?", "n / N", "&", "S", "q", "H",
+		"V", "v", "w", "y", "p", "s", "/", "?", "n / N", "&", "S", "C-z", "q", "H",
 	} {
 		if want := helpKeyStyle.Render(key); !strings.Contains(view, want) {
 			t.Errorf("help = %q, want it to still list keybinding %q", view, key)

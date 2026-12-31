@@ -44,6 +44,18 @@ func endGuard[T any](f *File, old bool, result *T, failed T) {
 	}
 }
 
+// endAheadGuard ends guard for a read that is made again if it fails: a
+// fault only sets *ok to false.
+func endAheadGuard(old bool, ok *bool) {
+	debug.SetPanicOnFault(old)
+	if r := recover(); r != nil {
+		if _, isFault := r.(fault); !isFault {
+			panic(r)
+		}
+		*ok = false
+	}
+}
+
 // markCut records that f was found cut short: rows past the file's
 // length now are refused from here on (see readable), and CutShort's
 // channel is closed. hadBOM is read without f.mu: the callers hold it, or

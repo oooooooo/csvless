@@ -20,6 +20,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/term"
 
 	"github.com/oooooooo/csvless/internal/csvindex"
 	"github.com/oooooooo/csvless/internal/fileset"
@@ -176,7 +177,8 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if len(paths) > 1 {
+	piped := !term.IsTerminal(os.Stdout.Fd())
+	if len(paths) > 1 && !piped {
 		return runFiles(ctx, paths, *color, *border, noHeader, headerSet, *caseInsensitive, opts)
 	}
 	if len(paths) == 1 {
@@ -191,12 +193,20 @@ func run(ctx context.Context) error {
 				// silent for a real CSV either (see AGENTS.md).
 				return errors.New("-d and -encoding don't apply to .xlsx/.xlsm files")
 			}
-			return runXLSXFile(ctx, path, *sheet, *color, *border, noHeader, headerSet, *caseInsensitive)
+			if !piped {
+				return runXLSXFile(ctx, path, *sheet, *color, *border, noHeader, headerSet, *caseInsensitive)
+			}
+		} else {
+			if *sheet != "" {
+				return errors.New("-sheet only applies to .xlsx/.xlsm files")
+			}
+			if !piped {
+				return runFile(ctx, path, *color, *border, noHeader, headerSet, *caseInsensitive, opts)
+			}
 		}
-		if *sheet != "" {
-			return errors.New("-sheet only applies to .xlsx/.xlsm files")
-		}
-		return runFile(ctx, path, *color, *border, noHeader, headerSet, *caseInsensitive, opts)
+	}
+	if len(paths) > 0 {
+		return untilSignal(ctx, func() error { return writeOut(os.Stdout, paths) })
 	}
 	if stdinIsTerminal() {
 		// No file argument and nothing piped in: there's no CSV to show, so
@@ -210,7 +220,64 @@ func run(ctx context.Context) error {
 	if err := checkStdinOptions(opts); err != nil {
 		return err
 	}
+	if piped {
+		return untilSignal(ctx, func() error { return copyInput(os.Stdout, os.Stdin) })
+	}
 	return runStdin(ctx, *color, *border, noHeader, headerSet, *caseInsensitive, opts)
+}
+
+// untilSignal runs f, and doesn't wait for it any more once a signal ends
+// ctx: f may be waiting for its input, or for its output to be read. main
+// then ends csvless by the signal.
+func untilSignal(ctx context.Context, f func() error) error {
+	done := make(chan error, 1)
+	go func() { done <- f() }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return nil
+	}
+}
+
+// writeOut writes the files at paths to w as they are, one after the other:
+// what less and ov do when their output is no terminal (csvless a.csv |
+// head). A workbook isn't text, so it is refused.
+func writeOut(w io.Writer, paths []string) error {
+	for _, path := range paths {
+		if err := copyFile(w, path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func copyFile(w io.Writer, path string) error {
+	f, _, err := csvindex.OpenRegular(path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	if isXLSX(path) {
+		return fmt.Errorf("%s: .xlsx/.xlsm files can only be shown on a terminal", path)
+	}
+	return copyInput(w, f)
+}
+
+// copyInput copies the rest of in to w. Of a file it copies no more than
+// is there now: w may be adding to that very file. A size of 0 says
+// nothing: Linux gives it for the files in /proc.
+func copyInput(w io.Writer, in *os.File) error {
+	from := io.Reader(in)
+	if info, err := in.Stat(); err == nil && info.Mode().IsRegular() && info.Size() > 0 {
+		at, err := in.Seek(0, io.SeekCurrent)
+		if err != nil {
+			return err
+		}
+		from = io.LimitReader(in, info.Size()-at)
+	}
+	_, err := io.Copy(w, from)
+	return err
 }
 
 // checkStdinOptions rejects flags piped input can't honor. Piped input is

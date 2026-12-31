@@ -83,7 +83,7 @@ func TestBinary_FIFOPipeHintByExtension(t *testing.T) {
 	for fifo, want := range map[string]string{
 		csvFIFO: "csvless: open " + layout.EscapeControls(csvFIFO, "") +
 			": not a regular file (to read it, pipe it in: cat " + shellQuote(csvFIFO) + " | csvless)\n",
-		xlsxFIFO: openingNotice(xlsxFIFO) + "\ncsvless: open " + layout.EscapeControls(xlsxFIFO, "") +
+		xlsxFIFO: "csvless: open " + layout.EscapeControls(xlsxFIFO, "") +
 			": not a regular file (.xlsx/.xlsm files can't be read from a pipe; pass a regular file)\n",
 	} {
 		name := filepath.Base(fifo)
