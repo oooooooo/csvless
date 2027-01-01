@@ -593,7 +593,7 @@
   (`Delimiter()` で公開、保存時に `edits.WriteCSV` へ渡してラウンドトリップさせる)
 - **文字コード**: `resolveEncoding`(`internal/csvindex/encoding.go`)は BOM 除去後のバイト列の**
   先頭 `encodingSniffBytes`(64KB)だけ**が `unicode/utf8.Valid` を通るかを見て、無効なら
-  Shift_JIS とみなし `golang.org/x/text/encoding/japanese.ShiftJIS` で全体を UTF-8 へ変換する
+  (壊れた UTF-8 でなければ。後述)Shift_JIS とみなし `golang.org/x/text/encoding/japanese.ShiftJIS` で全体を UTF-8 へ変換する
   。この変換より後段(`scan`/`Fields`/`Field`)は一切文字コードを意識せず、常に UTF-8 前提で動く
   - **実際に踏んだ性能バグ**: 当初は `utf8.Valid` をファイル全体に対して同期的に呼んでいた。`unicode/utf8.Valid` は
     与えられたバイト列を全部読む関数なので、この判定だけで実質ファイル全体を読み切ることになり、この project's own 実データ
@@ -609,14 +609,19 @@
     `Open` で全体を検査し直すのは上の性能バグに戻るため、検査は保存時に回した。
     自動判定で UTF-8 になったファイルに非 ASCII の値を書くときだけ、
     `File.EncodeField` がファイル全体を 1 回だけ `utf8.Valid` で調べ(結果はキャッシュ)、
-    無効なバイトがあれば `NotUTF8Error`(最初の無効なバイトの行)で保存を拒否する。
+    無効なバイトがあれば `OtherBytesError`(最初の無効なバイトの行)で保存を拒否する。
     壊れたバイトが 1 つあるだけの UTF-8 もありうるので、フッターは `-encoding=sjis/utf8` のどちらで
     開き直すかを利用者に選ばせる(幅が狭いと末尾が切れるので、案内を先頭に置く)。
     保存はもともと全行を書くので、全体を読む費用は保存の費用と同じ桁で済む。
     ASCII の値は UTF-8 でも Shift_JIS でも同じバイトなので拒否しない。
     `-encoding=utf8` の明示と標準入力は、利用者が UTF-8 と決めたものとして調べない。
-    逆向き(先頭 64KB に壊れたバイトがある UTF-8 を Shift_JIS と判定する場合)は、
-    その後ろの表示がすべて文字化けして編集前に気づけるため、この検査の対象にしていない
+  - **壊れたバイトのある UTF-8(`isBrokenUTF8`)**: 以前は先頭 64KB に無効なバイトが 1 つあるだけで全体を Shift_JIS と
+    みなした。画面は化けるが、先頭が英数字ばかりのファイルでは気づけず、入力した日本語が Shift_JIS で書かれて 2 つの文字コードが
+    混ざった。ICU の判定(`csrutf8.cpp`)と同じく、UTF-8 として読める文字が壊れた箇所の 10 倍より多く、かつ Shift_JIS としては
+    読めないなら UTF-8 とする。UTF-8 の BOM があれば割合は見ない
+  - **Shift_JIS と判定したが読めないバイトがあるとき**(Latin-1 のファイルなど)も、非 ASCII の値の保存を `OtherBytesError` で断る。
+    Helix も、置き換えて読んだファイルの保存を `:w!` まで断る。読めないバイトの位置は `Open` の `findSJISExceptions` が記録する。
+    外字(`F0 40`〜`F9 FC`)は x/text が U+FFFD にするが、CP932 の文字なので数えない
 - **UTF-16**(`internal/csvindex/utf16.go`): Excel の「Unicode テキスト」など。以前は Shift_JIS とみなしたので、画面は文字化けし、
   1 セルの編集で BOM が消え、以降が 1 バイトずれて保存された。csvi・vim・Helix と同じく、BOM で判定し、UTF-16 のまま
   BOM も含めて書き戻す(csvlens・tabiew・ov・xan・less に UTF-16 の処理は見当たらない)。
@@ -624,10 +629,23 @@
     NUL を含む UTF-8・Shift_JIS のファイルを取り違えないよう、先頭 64 KiB に改行があり、ASCII か Latin-1 の文字が
     32 文字に 1 つ以上あることも求める(UTF-8 としても読める内容なら過半数)。すべてが ASCII か Latin-1 なら改行は要らない。
     日本語ばかりで区切りの少ないファイルなどは、BOM が無ければ UTF-16 と分からないことがある。`-encoding` を指定すれば判定しない
+  - **UTF-16 かもしれないファイルは、編集の保存を断る**(`maybeUTF16`、`MaybeUTF16Error`)。以前は UTF-8 か Shift_JIS として
+    1 セルを書き、以降のバイトがずれた。NUL があり、改行とカンマのバイトが 2 バイト単位の片側だけに現れるものを指す。
+    NUL が混ざっただけの UTF-8 では両側に現れるので、普通に保存できる(git は NUL があればバイナリとみなすが、それでは広すぎる)。
+    本当に UTF-8 なら `-encoding=utf8` で保存できる
+    - フッターに変換のコマンドを出す(`iconv -f UTF-16LE -t UTF-8 a.csv > utf8.csv`。Windows では PowerShell の `gc … | Set-Content …`)。
+      途中で切れたコマンドは別の動作になるので、この案内だけは行全体を使い、入らなければファイル名を `FILE` に、それも
+      入らなければコマンド無しの文にする(`statusWordings`)
+      変換先は、まだ無い名前を選ぶ(`utf8.csv`、あれば `utf8-2.csv`…)。シェルは書き込み先を先に空にするので、
+      元のファイル自身や別のファイルを消してしまう
+    - `-encoding=utf16le` のような指定は設けていない。BOM の無い UTF-16 の CSV は少なく(Excel・PowerShell・bcp は BOM を付ける)、
+      要望があってから足す
+    - ASCII 文字も改行も無い UTF-16 は NUL を含まないので、見分けられない
   - Shift_JIS と同じく、`Open` で全体を UTF-8 に変換してヒープに持つ(54 MB のファイルで 0.15 秒、ヒープ 60 MB)。
     変換は元に戻せるので、元のバイト列や例外の表は持たない。対になっていないサロゲートは UTF-8 なら使う 3 バイト(WTF-8 と同じ)に、
     奇数バイトの最後の 1 バイトは UTF-8 に現れない 2 バイト(`halfUnit`)にし、保存で元のバイトに戻す。画面では壊れたバイトとして出る
-  - 開くのを断るもの: UTF-32(`ErrUTF32`)、BOM のある UTF-16 に `-encoding` を指定したとき(`ErrNotAsNamed`)、パイプで渡された
+  - 開くのを断るもの: UTF-32(`ErrUTF32`。BOM が無くても、ICU と同じく 4 バイトずつ読んですべて文字なら)、
+    BOM のある UTF-16 に `-encoding` を指定したとき(`ErrNotAsNamed`)、パイプで渡された
     UTF-16(`ErrPipedUTF16`。届いた分だけで判定する。パイプが常に UTF-8 なのは下の「標準入力の制約」のとおり)
 - **アーキテクチャ上のトレードオフ**: 非 UTF-8(Shift_JIS・UTF-16)と判定・指定された場合のみ、`Open` はファイル全体を同期的に一括変換して
   から返す。「起動時は先頭だけ読んで即表示」という mmap 設計の速さの前提は、区切り文字の判定では成り立つ(スキャナは区切り文字の値に依存しないため後から
@@ -1359,6 +1377,8 @@
     走らせる(`copyJob`)。
     Bubble Tea は終了と重なった Cmd を捨てる(数式の計算結果と同時の `q` で、結果の Batch に入った
     コピー)ので、Cmd だけに任せるとコピーされず、`Close` が来ないコピーを待ち続けた
+  - UTF-8 でない中身(画像、ほかの文字コードの文字列)は、Helix と同じく貼らずに断る(`errClipboardNotText`)。以前は
+    バイト列のまま UTF-8 の CSV に入れて自動保存した。プロンプトの Ctrl+V も同じ
   - `p` は `Update` の中で待つ(Neovim・Helix と同じ)ので、後のキーは貼り付けた値を見る。
     待つのは最大 2 秒で、その中で、走っているコピーと、その後ろで待っている最新の `y` を先に
     済ませてから読む(`y` の直後の `p` は `y` の値を貼る)。待ったコピーが失敗していたら貼らない
@@ -1768,11 +1788,20 @@
   前に足し、`expandedViewportHeight` の予算もこの行の分だけ余分に1行減らす(数式でないセル・CSV セッションではレイアウトは今まで
   通り変わらない)。数式の参照は現在 `Model.cellFormula` に集約されており、未保存の overlay 編集があればそちらを優先する
   (`=` 始まりなら数式、それ以外なら「数式ではない」)。overlay が無ければ `Workbook.FormulaAt` に落ちる
-- **32,767 文字を超える文字列は保存を断る**(`checkLengths`、`TooLongError`)。Excel のセルの上限で、excelize の `SetCellStr` は
+- **32,767 文字を超える文字列は保存を断る**(`checkTexts`、`UnsavableTextError`)。Excel のセルの上限で、excelize の `SetCellStr` は
   超えた分を黙って切り捨てるため、以前は `saved to` と出して残りを失った。openpyxl も黙って切り捨て、XlsxWriter は切り捨てて
   戻り値で知らせるが、Apache POI と rust_xlsxwriter に倣ってエラーにする。数え方は Excel・excelize と同じ UTF-16 の単位
   (絵文字は 2)。断るのは編集の確定時ではなく `w` のとき: 確定時に断ると、エディタで書いた文章が一時ファイルごと消える。
   フッターにセル(画面と別のシートなら `シート名!A2`)を出し、編集は残す
+- **セルの文字列は `_xHHHH_` の形にエスケープして書く**(`internal/xlsxindex/text.go` の `escapeText`、`setText`)。以前は
+  `code_x0041_1` と入力すると `codeA1`、ESC などの制御文字は `�` になった。XML に書けない文字を `_x001B_` のように、入力そのものが
+  `_xHHHH_` に見えるときは先頭の `_` を `_x005F_` にする(Apache POI の `utfEncode`、XlsxWriter、rust_xlsxwriter と同じ)。
+  - excelize の `SetCellStr` はエスケープを作るが、書かずに、文字列を探す表のキーに使うだけ。エスケープした文字列を渡しても、U+0001 と
+    `_x0001_` を 1 回の保存で書くと同じ文字列になる。そこで仮の文字列を `SetCellStr` で入れ、共有文字列の中身を差し替える。
+    仮の文字列は UTF-8 として不正なものにし、ブックや入力の文字と一致しないようにする。
+    32,767 文字の上限もエスケープ前の文字列で数えられる
+  - 不正なバイトは表せないので、長すぎる文字列と同じく保存を断る(openpyxl は制御文字をエラーにする)。数式の中の制御文字も断る
+  - 数式の中の `_xHHHH_` はそのまま書く。LibreOffice は数式を読むときに戻さない。Excel がどう読むかは確かめていない
 - **数式セルを `v` で編集すると、計算結果ではなく数式そのものを `$EDITOR` に渡す**(`editSeedValue`、
   `cellFormula` を使う)。以前は計算結果しか渡せず、何も変えずにエディタを閉じただけで計算結果が新しい値として確定し、`w` の時点で数式が数値
   に置き換わっていた。数式のまま保存すれば `Workbook.Save` が `SetCellFormula` で書き戻す(前述)。何も変えずに閉じた場合

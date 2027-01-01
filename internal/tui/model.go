@@ -187,6 +187,7 @@ func (m *Model) setStatus(kind statusKind, format string, args ...any) {
 	// shown, never obeyed by the terminal (see layout.Inert).
 	m.statusMsg = layout.Inert(fmt.Sprintf(format, args...))
 	m.statusKind = kind
+	m.statusWordings = nil
 }
 
 // endBusyNotice clears notice, a "still …; Esc stops it" refusal of a
@@ -535,6 +536,9 @@ type Model struct {
 	promptShift int             // runes of input's text left out at the left of the screen (see promptWindow)
 	statusMsg   string
 	statusKind  statusKind // meaningful only alongside statusMsg; see setStatus
+	// statusWordings, if any, are statusMsg said in fewer and fewer words:
+	// the first that fits has the whole footer (see refuseMaybeUTF16).
+	statusWordings []string
 
 	// skippedRows counts the rows View just dropped because they couldn't
 	// be read: they were cut off the file (see cutNotice).
@@ -3302,6 +3306,25 @@ func (m *Model) setRefusedStatus(path string, found *foundVersion, copied bool) 
 	m.setStatus(statusError, "%s %s; edits kept, not saved — w to overwrite it or save a copy", path, why)
 }
 
+// refuseMaybeUTF16 says that nothing was saved into a file that may be
+// UTF-16 (see csvindex.MaybeUTF16Error) and gives the command that converts
+// it, at path. The footer's 48 columns for a status would cut the command,
+// which would then do something else: it gets the whole line, with FILE for
+// the name where that doesn't fit, or isn't there.
+func (m *Model) refuseMaybeUTF16(from csvindex.Encoding, path string) {
+	const refused = "not saved: "
+	wordings := []string{refused + csvindex.ConvertCommand(from, "FILE"), refused + "convert it to UTF-8 first", "not saved"}
+	if path != "" {
+		command := csvindex.ConvertCommand(from, path)
+		wordings = append([]string{refused + "looks like UTF-16; " + command, refused + command}, wordings...)
+	}
+	wordings = append([]string{wordings[0] + "  (if it is UTF-8: -encoding=utf8)"}, wordings...)
+	m.setStatus(statusError, "%s", wordings[0])
+	for _, w := range wordings {
+		m.statusWordings = append(m.statusWordings, layout.Inert(w))
+	}
+}
+
 // saveFailure is the footer's notice of a save of path, named name, that
 // failed with err. The file goes first, as vim and nano put it: with
 // several open, the one on screen may not be the one whose save failed.
@@ -3351,7 +3374,15 @@ func lastParts(path string, n int) (string, bool) {
 func (m *Model) handleSaveResult(msg saveResultMsg) (tea.Model, tea.Cmd) {
 	key := msg.req.key
 	if msg.err != nil {
-		if errors.Is(msg.err, ErrChangedOnDisk) || errors.Is(msg.err, ErrReadOnly) || errors.Is(msg.err, ErrHardLinked) {
+		var maybe *csvindex.MaybeUTF16Error
+		switch {
+		case errors.As(msg.err, &maybe):
+			path := m.savePath // "" for piped input
+			if m.files != nil {
+				path = m.files.Path(msg.req.owner)
+			}
+			m.refuseMaybeUTF16(maybe.From, path)
+		case errors.Is(msg.err, ErrChangedOnDisk) || errors.Is(msg.err, ErrReadOnly) || errors.Is(msg.err, ErrHardLinked):
 			// Under the file the save found: a symlink pointed elsewhere
 			// since the save was asked for leads there now, and "w" asks
 			// about the path under that file's key.
@@ -3361,7 +3392,7 @@ func (m *Model) handleSaveResult(msg saveResultMsg) (tea.Model, tea.Cmd) {
 			m.conflicts[key] = true
 			m.refused[key] = msg.found
 			m.setRefusedStatus(msg.path, msg.found, !msg.req.toOpened && m.ownKey(msg.req.owner) != "")
-		} else {
+		default:
 			m.setStatus(statusError, "%s", saveFailure(m.saveFailureName(msg.path), msg.path, msg.err))
 		}
 		// The buffers this save was for stay unsaved, even if their
@@ -3713,8 +3744,8 @@ func explainSaveError(err error) error {
 	}
 	// The hint comes first so a narrow footer, which cuts the end off,
 	// still shows it.
-	var notUTF8 *csvindex.NotUTF8Error
-	if errors.As(err, &notUTF8) {
+	var other *csvindex.OtherBytesError
+	if errors.As(err, &other) {
 		return fmt.Errorf("needs -encoding=sjis/utf8: %w", err)
 	}
 	return err
@@ -3757,9 +3788,9 @@ func (m *Model) runSaveWorkbook(req saveRequest) tea.Cmd {
 		if err := wb.Save(tmp, overlays, headerRows); err != nil {
 			_ = tmp.Close()
 			removeTemp(tmpPath)
-			var tooLong *xlsxindex.TooLongError
-			if errors.As(err, &tooLong) && tooLong.Sheet != shown {
-				tooLong.Ref = names[tooLong.Sheet] + "!" + tooLong.Ref
+			var text *xlsxindex.UnsavableTextError
+			if errors.As(err, &text) && text.Sheet != shown {
+				text.Ref = names[text.Sheet] + "!" + text.Ref
 			}
 			return saveResultMsg{path: path, req: req, saved: overlays, err: err}
 		}
@@ -6360,6 +6391,9 @@ const helpMoreHint = "H for more"
 // position pin, "[H]", or any of footerSegments' usual content to compete
 // for a spot in.
 func (m *Model) renderFooter(width int) string {
+	if m.statusMsg != "" && len(m.statusWordings) > 0 {
+		return footerErrorStyle.Render(firstFitting(width, m.statusWordings...))
+	}
 	if m.sumCol >= 0 {
 		// The profile owns the line, but not over the unsaved marker or an
 		// error: a save failing while it is shown would otherwise go

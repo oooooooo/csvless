@@ -18,7 +18,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"unicode/utf16"
 
 	"github.com/xuri/excelize/v2"
 
@@ -308,9 +307,9 @@ func (wb *Workbook) sheetToCSV(i int) (content []byte, merges []cellRange, fille
 // postal code with a zero in front, or anything in a cell that holds or is
 // formatted as text (see isNumberEdit).
 //
-// A text longer than a cell holds fails it with a *TooLongError.
+// A text a cell can't hold fails it with an *UnsavableTextError.
 func (wb *Workbook) Save(w io.Writer, overlays map[int]*edits.Overlay, headerRows int) error {
-	if err := checkLengths(overlays, headerRows); err != nil {
+	if err := checkTexts(overlays, headerRows); err != nil {
 		return err
 	}
 	// A workbook of its own, read from the file as opened: writing the
@@ -337,52 +336,6 @@ func (wb *Workbook) withEdits(overlays map[int]*edits.Overlay, headerRows int) (
 		})
 	}
 	return wb.withCellEdits(cells, headerRows)
-}
-
-// TooLongError is a save failing on a text longer than a cell of an xlsx
-// file holds. excelize cuts it there without a word (openpyxl does, too);
-// Apache POI and rust_xlsxwriter refuse it, as this does.
-type TooLongError struct {
-	Sheet int
-	Ref   string // the cell, as in "B2"
-}
-
-func (e *TooLongError) Error() string {
-	return fmt.Sprintf("cell %s over %d characters", e.Ref, excelize.TotalCellChars)
-}
-
-// checkLengths returns a *TooLongError for the first edit, by sheet, row
-// and column, that is too long a text, or nil. Characters are counted as
-// Excel and excelize do, in UTF-16: an emoji is two.
-func checkLengths(overlays map[int]*edits.Overlay, headerRows int) error {
-	var first *PreviewCell
-	for sheet, ov := range overlays {
-		if ov == nil {
-			continue
-		}
-		ov.Each(func(row, col int, value string) {
-			// No text is more UTF-16 units than bytes.
-			if len(value) <= excelize.TotalCellChars || strings.HasPrefix(value, "=") {
-				return
-			}
-			n := 0
-			for _, r := range value {
-				n += utf16.RuneLen(r)
-			}
-			c := PreviewCell{sheet, row, col}
-			if n > excelize.TotalCellChars && (first == nil || c.compare(*first) < 0) {
-				first = &c
-			}
-		})
-	}
-	if first == nil {
-		return nil
-	}
-	ref, err := CellRef(first.Col, first.Row, headerRows)
-	if err != nil {
-		return err
-	}
-	return &TooLongError{Sheet: first.Sheet, Ref: ref}
 }
 
 // cellEdit is one edited cell's new content.
@@ -459,7 +412,7 @@ func (wb *Workbook) applyCellEdits(xf *excelize.File, cells []cellEdit, headerRo
 				if numbers[i] {
 					err = xf.SetCellDefault(sheetName, ref, e.value)
 				} else {
-					err = xf.SetCellStr(sheetName, ref, e.value)
+					err = setText(xf, sheetName, ref, e.value)
 				}
 			}
 		}

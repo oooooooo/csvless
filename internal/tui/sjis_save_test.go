@@ -500,7 +500,7 @@ func TestSave_ShiftJISPasteWhileFiltered(t *testing.T) {
 	t.Chdir(t.TempDir())
 	orig := "h,x\n\xfa\x40,a\n\x85\x40,b\n\xee\xef,c\n"
 	writeSJIS(t, "t.csv", orig)
-	m := openWith(t, "t.csv", csvindex.EncodingAuto)
+	m := openWith(t, "t.csv", csvindex.EncodingShiftJIS) // named: 85 40 is no character
 	old := clipboardRead
 	t.Cleanup(func() { clipboardRead = old })
 	filterFor(t, m, "c")

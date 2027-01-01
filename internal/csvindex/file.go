@@ -112,13 +112,20 @@ type File struct {
 	hadBOM   bool
 	encoding Encoding
 
-	// sniffedUTF8 is a file Open detected as UTF-8 from its first bytes
-	// only, so a save checks the rest before writing a non-ASCII value
-	// (see EncodeField). notUTF8Row caches that check: the file row of
-	// its first byte that isn't UTF-8, or -1.
-	sniffedUTF8 bool
-	notUTF8Once sync.Once
-	notUTF8Row  int
+	// sniffed is a file Open detected the encoding of, from its first
+	// bytes, so a save checks all of it before writing a non-ASCII value
+	// (see EncodeField). otherBytesRow caches that check: the file row of
+	// its first byte that isn't in the encoding, or -1. notSJISAt is where
+	// in content that is for a Shift_JIS file, or -1.
+	sniffed        bool
+	otherBytesOnce sync.Once
+	otherBytesRow  int
+	notSJISAt      int64
+
+	// maybeUTF16 is the UTF-16 the file may be in though it was taken for
+	// UTF-8 or Shift_JIS, or EncodingAuto. EncodeField refuses every value
+	// then. Set before Open or OpenGrowing returns.
+	maybeUTF16 Encoding
 
 	// sjisExceptions are a Shift_JIS file's characters that content, its
 	// decoding, doesn't encode back to (see findSJISExceptions), so RawRow
@@ -238,16 +245,21 @@ func (f *File) load(opts Options) (failed *loadError) {
 	}
 	raw, hadBOM := trimBOM(f.data)
 	f.hadBOM = hadBOM
-	content, resolved, err := resolveEncoding(raw, opts.Encoding)
+	want := opts.Encoding
+	if want == EncodingAuto && hadBOM {
+		want = EncodingUTF8 // it says so
+	}
+	f.setMaybeUTF16(raw, want)
+	content, resolved, err := resolveEncoding(raw, want)
 	if err != nil {
 		return &loadError{"decode", err}
 	}
 	f.content = content
 	f.encoding = resolved
-	f.sniffedUTF8 = opts.Encoding == EncodingAuto && resolved == EncodingUTF8
+	f.sniffed = opts.Encoding == EncodingAuto
 	if resolved == EncodingShiftJIS {
 		w := findSJISExceptions(raw, len(content), sjisExceptionLimit(len(raw)))
-		f.sjisExact = w.ok
+		f.sjisExact, f.notSJISAt = w.ok, w.notSJIS
 		if w.overflow {
 			f.sjisRaw, f.sjisCheckpoints = bytes.Clone(raw), w.checkpoints
 		} else {
@@ -1028,41 +1040,53 @@ func (f *File) ReadBack(s string) string {
 // Shift_JIS, as Windows writes it (see shiftJISField), or an
 // *UnencodableError for a character Shift_JIS has no code for; for
 // UTF-16, in that, or an error if s isn't text. A
-// non-ASCII s for a file detected as UTF-8 that has bytes past the
-// detected part that aren't UTF-8 is a *NotUTF8Error instead.
+// non-ASCII s for a file detected as UTF-8 or Shift_JIS that has bytes
+// that aren't is an *OtherBytesError instead, and any s for one that may
+// be UTF-16 a *MaybeUTF16Error.
 func (f *File) EncodeField(s string) ([]byte, error) {
+	if f.maybeUTF16 != EncodingAuto {
+		return nil, &MaybeUTF16Error{From: f.maybeUTF16}
+	}
 	if f.inUTF16() {
 		return utf16Field(s, f.encoding)
+	}
+	if f.sniffed && !isASCII(s) {
+		if row := f.firstOtherBytesRow(); row >= 0 {
+			name := "UTF-8"
+			if f.encoding == EncodingShiftJIS {
+				name = "Shift_JIS"
+			}
+			return nil, &OtherBytesError{Row: row, Encoding: name}
+		}
 	}
 	if f.encoding == EncodingShiftJIS {
 		return shiftJISField(s)
 	}
-	if f.sniffedUTF8 && !isASCII(s) {
-		if row := f.firstNotUTF8Row(); row >= 0 {
-			return nil, &NotUTF8Error{Row: row}
-		}
-	}
 	return []byte(s), nil
 }
 
-// firstNotUTF8Row is the file row of the content's first byte that
-// isn't UTF-8, or -1, checked over the whole file on the first call
+// firstOtherBytesRow is the file row of the first byte that isn't in the
+// file's encoding, or -1, checked over the whole file on the first call
 // only. The row is right only once every row is indexed, which a save,
-// the only caller, waits for. A closed file counts as all UTF-8: its
+// the only caller, waits for. A closed file counts as having none: its
 // save fails on its rows.
-func (f *File) firstNotUTF8Row() int {
-	f.notUTF8Once.Do(func() {
+func (f *File) firstOtherBytesRow() int {
+	f.otherBytesOnce.Do(func() {
 		f.mu.RLock()
 		defer f.mu.RUnlock()
-		f.notUTF8Row = -1
+		f.otherBytesRow = -1
 		if f.closed {
 			return
 		}
-		if at := f.contentNotUTF8(); at >= 0 {
-			f.notUTF8Row = f.rowHolding(int64(at))
+		at := f.notSJISAt
+		if f.encoding != EncodingShiftJIS {
+			at = int64(f.contentNotUTF8())
+		}
+		if at >= 0 {
+			f.otherBytesRow = f.rowHolding(at)
 		}
 	})
-	return f.notUTF8Row
+	return f.otherBytesRow
 }
 
 // contentNotUTF8 is firstNotUTF8 of f.content, with f.mu held; -1 if the
