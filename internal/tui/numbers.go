@@ -4,7 +4,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/oooooooo/csvless/internal/edits"
 	"github.com/oooooooo/csvless/internal/xlsxindex"
 )
 
@@ -15,9 +14,15 @@ type cellNumbers struct {
 	workbook   *xlsxindex.Workbook
 	index      int
 	headerRows int
-	// entered are the edits, and shown what the cells they reach show.
-	entered, shown *edits.Overlay
-	sheet          *xlsxindex.Numbers // once read
+	// edited are the cells the edits reach, by data row and column.
+	edited map[[2]int]cellNumber
+	sheet  *xlsxindex.Numbers // the others, once read
+}
+
+// cellNumber is what at gives for a cell.
+type cellNumber struct {
+	number   float64
+	date, ok bool
 }
 
 // scanNumbers is the numbers for a scan that scanEdits is ready for.
@@ -25,28 +30,47 @@ func (m *Model) scanNumbers() cellNumbers {
 	if m.workbook == nil {
 		return cellNumbers{}
 	}
-	shown, _ := m.scanEdits()
-	return cellNumbers{workbook: m.workbook, index: m.sheetIndex, headerRows: m.headerRows, entered: m.shownEdits().Clone(), shown: shown}
-}
-
-// read reads the sheet's numbers, for at. It takes as long as opening the
-// sheet did, the first time.
-func (c *cellNumbers) read() {
-	if c.workbook != nil {
-		c.sheet = c.workbook.Numbers(c.index)
+	c := cellNumbers{workbook: m.workbook, index: m.sheetIndex, headerRows: m.headerRows, edited: map[[2]int]cellNumber{}}
+	for at, v := range m.previewValues {
+		if at.Sheet == m.sheetIndex {
+			var n cellNumber
+			n.number, n.date, n.ok = m.workbook.CalculatedNumber(v)
+			c.edited[[2]int{at.Row, at.Col}] = n
+		}
 	}
+	m.shownEdits().Each(func(row, col int, v string) {
+		if !strings.HasPrefix(v, "=") {
+			var n cellNumber
+			n.number, n.date, n.ok = m.workbook.EditedNumber(m.sheetIndex, row, col, m.headerRows, v)
+			c.edited[[2]int{row, col}] = n
+		}
+	})
+	return c
 }
 
-// at is the number of the cell in data row dr and column col, which shows
-// shown, and whether that is as a date. ok is false for a cell that shows
-// it, if it has one.
-func (c *cellNumbers) at(dr, col int, shown string) (number float64, date, ok bool) {
+// read reads the sheet's numbers, for at, unless stop reports true. It takes
+// about a second for 300,000 cells, the first time.
+func (c *cellNumbers) read(stop func() bool) (err error) {
+	if c.workbook != nil {
+		c.sheet, err = c.workbook.Numbers(c.index, stop)
+	}
+	return err
+}
+
+// scanFailed is the notice of a scan that couldn't read a workbook's numbers.
+func (m *Model) scanFailed(err error) {
+	m.setStatus(statusError, "can't read the cells' numbers: %v", err)
+}
+
+// at is the number of the cell in data row dr and column col, and whether
+// it shows that as a date. ok is false for a cell that shows a number as it
+// is, or has none.
+func (c *cellNumbers) at(dr, col int) (number float64, date, ok bool) {
 	if c.sheet == nil {
 		return 0, false, false
 	}
-	if c.shown.Has(dr, col) {
-		entered, _ := c.entered.Get(dr, col)
-		return c.sheet.Edited(dr+c.headerRows, col, entered, shown)
+	if n, edited := c.edited[[2]int{dr, col}]; edited {
+		return n.number, n.date, n.ok
 	}
 	return c.sheet.At(dr+c.headerRows, col)
 }
@@ -54,7 +78,7 @@ func (c *cellNumbers) at(dr, col int, shown string) (number float64, date, ok bo
 // match is matchFilterOperator for a cell that shows field. "60%" is a
 // number here.
 func (c *cellNumbers) match(dr, col int, field, op, operand string) bool {
-	number, date, ok := c.at(dr, col, field)
+	number, date, ok := c.at(dr, col)
 	if !ok || date {
 		return matchFilterOperator(field, op, operand)
 	}

@@ -142,3 +142,30 @@ func TestOpen_ChartSheets(t *testing.T) {
 		t.Errorf("the name of sheet More is %+v", got)
 	}
 }
+
+// TestSave_TableHeaderNamedByAnEdit: whether a formula names the column is
+// asked of the workbook with the edits made, not of the one opened.
+func TestSave_TableHeaderNamedByAnEdit(t *testing.T) {
+	for name, tc := range map[string]struct {
+		was, now string // the formula in E5
+		refused  bool
+	}{
+		"typed":         {"", "=SUM(T[Total])", true},
+		"renamed too":   {"SUM(T[Total])", "=SUM(T[Sum])", false},
+		"taken out":     {"SUM(T[Total])", "=SUM(C3:C3)", false},
+		"deleted":       {"SUM(T[Total])", "", false},
+		"still in file": {"SUM(T[Total])", "=SUM(T[total])", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			wb := tableBook(t, tc.was)
+			ov := edits.New()
+			ov.Set(1, 2, "Sum")
+			ov.Set(4, 4, tc.now)
+			var bad *UnsavableTextError
+			err := wb.Save(&strings.Builder{}, map[int]*edits.Overlay{0: ov}, 0)
+			if refused := errors.As(err, &bad); refused != tc.refused || !refused && err != nil {
+				t.Errorf("Save = %v, want refused %v", err, tc.refused)
+			}
+		})
+	}
+}

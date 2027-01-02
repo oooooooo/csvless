@@ -72,6 +72,9 @@ type Workbook struct {
 	// calcMissing is calculateMissing, run once, when a sheet needs it.
 	calcMissing func() ([]map[int][]rowResult, error)
 
+	parts      []string              // the sheets' names in the archive, by sheet
+	calculated []map[int][]rowResult // by sheet, those its rows show
+
 	stop     chan struct{}
 	stopOnce sync.Once
 	wg       sync.WaitGroup
@@ -137,6 +140,9 @@ func Open(path string) (*Workbook, error) {
 		merges:  make([][]cellRange, len(names)),
 		stop:    make(chan struct{}),
 		loaded:  make([]chan struct{}, len(names)),
+
+		parts:      make([]string, len(names)),
+		calculated: make([]map[int][]rowResult, len(names)),
 
 		mergeSpare: mergeFillSpare,
 	}
@@ -293,6 +299,12 @@ func (wb *Workbook) sheetToCSV(i int) (content []byte, merges []cellRange, fille
 	}
 	if err := rows.Error(); err != nil {
 		return nil, nil, nil, err
+	}
+	if seen {
+		results, _ := missing() // no error: the rows have them
+		wb.mu.Lock()
+		wb.calculated[i] = results
+		wb.mu.Unlock()
 	}
 	w.Flush()
 	if err := w.Error(); err != nil {

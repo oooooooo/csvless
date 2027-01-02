@@ -52,30 +52,15 @@ func TestNumbers(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = wb.Close() })
-			n := wb.Numbers(0)
+			n, err := wb.Numbers(0, func() bool { return false })
+			if err != nil {
+				t.Fatal(err)
+			}
 			none := math.Inf(1)
 			for at, want := range map[gridCell]float64{{1, 1}: none, {1, 2}: 1234.5, {1, 3}: none, {1, 4}: none, {1, 5}: -7, {1, 6}: -7, {2, 2}: 45300, {3, 2}: none, {1, 99}: none} {
 				got, date, ok := n.At(at.row-1, at.col-1)
 				if ok != (want != none) || ok && (got != want || date != (at.col == 2)) {
 					t.Errorf("%v = %v, %v, %v, want %v", at, got, date, ok, want)
-				}
-			}
-			for _, tc := range []struct {
-				at           gridCell
-				value, shown string
-				want         float64
-			}{
-				{gridCell{1, 2}, "5.25", "$5", 5.25},
-				{gridCell{1, 2}, "=B2", "$45,300", 45300},
-				{gridCell{1, 4}, "", "$45,300", 45300}, // a formula's, reached by an edit
-				{gridCell{2, 3}, "45301", "2024-01-10", 45301},
-				{gridCell{2, 3}, "=B2", "2024-01-09", 45300},
-				{gridCell{1, 2}, "abc", "abc", none},
-				{gridCell{1, 2}, "=1/0", "#DIV/0!", none},
-				{gridCell{3, 2}, "5", "5", none},
-			} {
-				if got, _, ok := n.Edited(tc.at.row-1, tc.at.col-1, tc.value, tc.shown); ok != (tc.want != none) || ok && got != tc.want {
-					t.Errorf("%v edited to %s = %v, %v, want %v", tc.at, tc.value, got, ok, tc.want)
 				}
 			}
 		})

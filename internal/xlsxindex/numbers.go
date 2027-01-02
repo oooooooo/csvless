@@ -2,7 +2,8 @@ package xlsxindex
 
 import (
 	"bytes"
-	"math"
+	"cmp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -11,52 +12,97 @@ import (
 // a cell shows "$1,234", "60%" or a date, which sorts as a text, and may show
 // its number rounded.
 type Numbers struct {
-	entries *entryFormats
-	columns map[int]*numberColumn // by column, 0-based
+	columns map[int][]numberCell // by column, 0-based, then row
 }
 
-// numberColumn holds the cells of a column by row, 0-based.
-type numberColumn struct {
-	numbers []float64 // NaN for none
-	styles  []int32   // 0 for none of these formats
+type numberCell struct {
+	number float64
+	row    int32 // 0-based
+	date   bool
 }
 
-// Numbers reads those of sheet. They are read once, when first asked for,
-// and only the cells with a number format are kept.
-func (wb *Workbook) Numbers(sheet int) *Numbers {
+// Numbers reads those of sheet as it was opened. They are read once, when
+// first asked for, and only the cells with a number format are kept. It
+// gives up with ErrStopped once stop reports true, and fails with
+// csvindex.ErrMoved if what is needed was not kept in memory and another
+// program has written over the file.
+func (wb *Workbook) Numbers(sheet int, stop func() bool) (*Numbers, error) {
 	wb.numbersMu.Lock()
 	defer wb.numbersMu.Unlock()
 	if n := wb.numbers[sheet]; n != nil {
-		return n
+		return n, nil
 	}
-	n := &Numbers{entries: &wb.entries, columns: map[int]*numberColumn{}}
-	// What can't be read has no numbers: its cells sort by what they show.
-	if data, _, err := wb.sheetXML(sheet, "<"); err == nil {
-		n.read(wb, tidied(data))
+	data, err := wb.openedXML(sheet)
+	if err != nil {
+		return nil, err
 	}
-	for from, r := range wb.filledMerges(sheet, nil) {
-		number, style := n.cell(from.row-1, from.col-1)
-		if style == 0 {
-			continue
-		}
-		for row := r.r1; row <= r.r2; row++ {
-			for col := r.c1; col <= r.c2; col++ {
-				n.set(row-1, col-1, number, style)
+	n := &Numbers{columns: map[int][]numberCell{}}
+	if !n.read(wb, tidied(data), stop) {
+		return nil, ErrStopped
+	}
+	n.inOrder()
+	filled := wb.filledMerges(sheet, nil)
+	wb.mu.RLock()
+	calculated := wb.calculated[sheet]
+	wb.mu.RUnlock()
+	for row, results := range calculated {
+		for _, r := range results {
+			if number, date, ok := wb.CalculatedNumber(r.PreviewValue); ok {
+				n.add(row-1, r.col-1, number, date)
 			}
 		}
 	}
+	n.inOrder()
+	// Apart, as At needs n in order.
+	copies := &Numbers{columns: map[int][]numberCell{}}
+	for from, r := range filled {
+		number, date, ok := n.At(from.row-1, from.col-1)
+		for row := r.r1; ok && row <= r.r2; row++ {
+			for col := r.c1; col <= r.c2; col++ {
+				if (gridCell{col, row}) != from {
+					copies.add(row-1, col-1, number, date)
+				}
+			}
+		}
+	}
+	for col, cells := range copies.columns {
+		n.columns[col] = append(n.columns[col], cells...)
+	}
+	n.inOrder()
 	if wb.numbers == nil {
 		wb.numbers = map[int]*Numbers{}
 	}
 	wb.numbers[sheet] = n
-	return n
+	return n, nil
 }
 
-func (n *Numbers) read(wb *Workbook, data []byte) {
+// openedXML is a sheet's XML as it was when the workbook was opened.
+// excelize keeps it in memory, but for one of more than 16 MiB.
+func (wb *Workbook) openedXML(sheet int) ([]byte, error) {
+	wb.mu.RLock()
+	part := wb.parts[sheet]
+	wb.mu.RUnlock()
+	if data, _ := wb.xf.Pkg.Load(part); data != nil {
+		if data, ok := data.([]byte); ok && len(data) > 0 {
+			return toUTF8(data)
+		}
+	}
+	data, _, err := wb.sheetXML(sheet, "<")
+	if moved := wb.changed(); moved != nil {
+		return nil, moved
+	}
+	return data, err
+}
+
+func (n *Numbers) read(wb *Workbook, data []byte, stop func() bool) (finished bool) {
 	kinds := map[int]entryKind{}
 	s := tagScanner{data: data}
+	tags := 0
 	for c, ok := s.next(); ok; c, ok = s.next() {
-		if !c.opens || localName(c.name) != "c" {
+		if tags++; tags%4096 == 0 && stop() {
+			return false
+		}
+		if !c.opens || c.ends || localName(c.name) != "c" {
 			continue
 		}
 		tag := data[c.start:c.end]
@@ -72,23 +118,20 @@ func (n *Numbers) read(wb *Workbook, data []byte) {
 		}
 		at, _ := quickAttr(tag, "r")
 		place := parseRef(at)
-		if kind == generalEntry || place.row < 1 || place.col < 1 {
+		if t, typed := quickAttr(tag, "t"); kind == generalEntry || place.row < 1 || place.col < 1 || typed && t != "n" {
 			continue
 		}
-		number := math.NaN()
-		if t, typed := quickAttr(tag, "t"); (!typed || t == "n") && !c.ends {
-			for v, ok := s.next(); ok && (v.opens || localName(v.name) != "c"); v, ok = s.next() {
-				if !v.opens || v.ends || localName(v.name) != "v" {
-					continue
-				}
-				text, _, _ := bytes.Cut(data[v.end:], []byte("<"))
-				if f, err := strconv.ParseFloat(strings.TrimSpace(string(text)), 64); err == nil {
-					number = f
-				}
+		for v, ok := s.next(); ok && (v.opens || localName(v.name) != "c"); v, ok = s.next() {
+			if !v.opens || v.ends || localName(v.name) != "v" {
+				continue
+			}
+			text, _, _ := bytes.Cut(data[v.end:], []byte("<"))
+			if f, err := strconv.ParseFloat(strings.TrimSpace(string(text)), 64); err == nil {
+				n.add(place.row-1, place.col-1, f, kind == dateEntry)
 			}
 		}
-		n.set(place.row-1, place.col-1, number, int32(style))
 	}
+	return true
 }
 
 // quickAttr is attrOf for the many tags that are written the usual way.
@@ -103,60 +146,50 @@ func quickAttr(tag []byte, name string) (string, bool) {
 	return "", false
 }
 
-func (n *Numbers) set(row, col int, number float64, style int32) {
-	c := n.columns[col]
-	if c == nil {
-		c = &numberColumn{}
-		n.columns[col] = c
-	}
-	for len(c.numbers) <= row {
-		c.numbers, c.styles = append(c.numbers, math.NaN()), append(c.styles, 0)
-	}
-	c.numbers[row], c.styles[row] = number, style
+func (n *Numbers) add(row, col int, number float64, date bool) {
+	n.columns[col] = append(n.columns[col], numberCell{number, int32(row), date})
 }
 
-func (n *Numbers) cell(row, col int) (number float64, style int32) {
-	c := n.columns[col]
-	if c == nil || row < 0 || row >= len(c.numbers) {
-		return math.NaN(), 0
+// inOrder sorts what add added, for At.
+func (n *Numbers) inOrder() {
+	byRow := func(a, b numberCell) int { return cmp.Compare(a.row, b.row) }
+	for _, cells := range n.columns {
+		if !slices.IsSortedFunc(cells, byRow) {
+			slices.SortStableFunc(cells, byRow)
+		}
 	}
-	return c.numbers[row], c.styles[row]
 }
 
 // At is the number in the cell at row and column, and whether its format
 // makes a date or a time of it. ok is false for any other cell, which is as
 // it shows.
 func (n *Numbers) At(row, col int) (number float64, date, ok bool) {
-	number, style := n.cell(row, col)
-	if style == 0 || math.IsNaN(number) {
+	cells := n.columns[col]
+	i, ok := slices.BinarySearchFunc(cells, row, func(c numberCell, row int) int { return cmp.Compare(int(c.row), row) })
+	if !ok {
 		return 0, false, false
 	}
-	return number, n.format(style).kind == dateEntry, true
+	return cells[i].number, cells[i].date, true
 }
 
-// Edited is At for a cell that an edit, its own or one a formula reads,
-// made show shown. value is the cell's own edit, or "".
-func (n *Numbers) Edited(row, col int, value, shown string) (number float64, date, ok bool) {
-	_, style := n.cell(row, col)
-	if style == 0 {
+// EditedNumber is Numbers.At for a cell edited to value, which is no formula.
+func (wb *Workbook) EditedNumber(sheet, dr, col, headerRows int, value string) (number float64, date, ok bool) {
+	if !isNumberEdit(value, false, false) {
 		return 0, false, false
 	}
-	format := n.format(style)
-	if value == "" || strings.HasPrefix(value, "=") {
-		// Only what a formula shows is known.
-		if value, ok = n.entries.parse(format, shown); !ok {
-			return 0, false, false
-		}
-	}
-	if !isNumberEdit(value, false, false) {
+	format, _, ok := wb.entryOf(sheet, dr, col, headerRows)
+	if !ok || format.kind == generalEntry {
 		return 0, false, false
 	}
 	number, err := strconv.ParseFloat(value, 64)
 	return number, format.kind == dateEntry, err == nil
 }
 
-func (n *Numbers) format(style int32) entryFormat {
-	n.entries.mu.Lock()
-	defer n.entries.mu.Unlock()
-	return n.entries.byStyle[int(style)]
+// CalculatedNumber is Numbers.At for a cell that shows v.
+func (wb *Workbook) CalculatedNumber(v PreviewValue) (number float64, date, ok bool) {
+	if v.number == "" {
+		return 0, false, false
+	}
+	number, err := strconv.ParseFloat(v.number, 64)
+	return number, wb.entries.of(wb.xf, v.style).kind == dateEntry, err == nil
 }

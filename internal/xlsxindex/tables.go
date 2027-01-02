@@ -87,7 +87,7 @@ func (wb *Workbook) renameColumns(cells []cellEdit, headerRows int) (tables map[
 			data, at, err := renameColumnsIn(data, edited)
 			for _, c := range at {
 				heads[headerEdit{sheet, c.at}] = true
-				if err == nil && c.was != "" && wb.namedInFormula(zr, c.was) {
+				if err == nil && c.was != "" && wb.namedInFormula(zr, c.was, values) {
 					err = &badHeader{c.at, ` heads a table column a formula names`}
 				}
 			}
@@ -202,8 +202,9 @@ func escapeName(s string) string   { return lineBreakNames.Replace(escapeText(s)
 func unescapeName(s string) string { return lineBreaksNamed.Replace(s) }
 
 // namedInFormula reports whether a formula may name the table column name,
-// as in Table1[name] or [@name]: whether that is anywhere in the workbook.
-func (wb *Workbook) namedInFormula(zr *zip.Reader, name string) bool {
+// as in Table1[name] or [@name], with the edits in values, by sheet, made:
+// whether that is in one of them or anywhere else in the workbook.
+func (wb *Workbook) namedInFormula(zr *zip.Reader, name string, values map[int]map[gridCell]string) bool {
 	// Escaped as any of the programs that write one may: for the formula
 	// with a quote before it, and for XML.
 	const quote = "(?:'|&apos;|&#39;)"
@@ -223,6 +224,17 @@ func (wb *Workbook) namedInFormula(zr *zip.Reader, name string) bool {
 	if err != nil {
 		return true
 	}
+	sheets := map[string]map[gridCell]string{}
+	for sheet, edited := range values {
+		for _, value := range edited {
+			if strings.HasPrefix(value, "=") && used.MatchString(value) {
+				return true
+			}
+		}
+		if part, err := sheetPart(zr, wb.names[sheet]); err == nil {
+			sheets[partKey(part)] = edited
+		}
+	}
 	for _, f := range zr.File {
 		key := partKey(f.Name)
 		if !strings.HasSuffix(key, ".xml") || strings.HasSuffix(key, "sharedstrings.xml") {
@@ -232,9 +244,33 @@ func (wb *Workbook) namedInFormula(zr *zip.Reader, name string) bool {
 		if err == nil {
 			data, err = toUTF8(data)
 		}
-		if err == nil && used.Match(data) {
+		if err == nil && used.Match(data) && used.Match(withoutCells(data, sheets[key])) {
 			return true
 		}
 	}
 	return false
+}
+
+// withoutCells is a sheet's XML without the cells in edited, whose formulas
+// a save takes away. Those with a shared formula stay: it goes on in the
+// other cells.
+func withoutCells(data []byte, edited map[gridCell]string) []byte {
+	if len(edited) == 0 {
+		return data
+	}
+	data = tidied(data)
+	var changes []change
+	s := tagScanner{data: data}
+	for c, ok := s.next(); ok; c, ok = s.next() {
+		if !c.opens || localName(c.name) != "c" {
+			continue
+		}
+		at, _ := quickAttr(data[c.start:c.end], "r")
+		ref := parseRef(at)
+		end, ok := s.end(c)
+		if _, is := edited[gridCell{ref.col, ref.row}]; is && ok && !bytes.Contains(data[c.start:end.end], []byte("shared")) {
+			changes = append(changes, change{c.start, end.end, ""})
+		}
+	}
+	return changed(data, changes)
 }

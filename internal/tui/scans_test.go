@@ -1,7 +1,9 @@
 package tui
 
 import (
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -217,5 +219,143 @@ func TestCount_TooLong(t *testing.T) {
 	}
 	if n, ok := countOf("99999999999999999999"); !ok || n < 1<<30 {
 		t.Errorf("countOf = %d, %v", n, ok)
+	}
+}
+
+// numbersModel is a workbook whose sheet build fills, with a header row.
+func numbersModel(t *testing.T, build func(xf *excelize.File, style func(format string) int)) (string, *Model) {
+	t.Helper()
+	xf := excelize.NewFile()
+	defer func() { _ = xf.Close() }()
+	build(xf, func(format string) int {
+		id, err := xf.NewStyle(&excelize.Style{CustomNumFmt: &format})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	})
+	path := filepath.Join(t.TempDir(), "n.xlsx")
+	if err := xf.SaveAs(path); err != nil {
+		t.Fatal(err)
+	}
+	m := newTestWorkbookModelOpening(t, path)
+	m.headerRows = 1
+	resize(m, 200, 12)
+	return path, m
+}
+
+func must(t *testing.T, errs ...error) {
+	t.Helper()
+	for _, err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// profile is what S shows of the column the cursor is in.
+func profile(t *testing.T, m *Model) string {
+	t.Helper()
+	m.sumCol = -1
+	press(t, m, "S")
+	return ansi.Strip(m.renderFooter(200))
+}
+
+// TestNumbers_OfFormulas: what a format shows of a result doesn't tell the
+// number (thousands, a day without its year), and a file may hold none.
+func TestNumbers_OfFormulas(t *testing.T) {
+	_, m := numbersModel(t, func(xf *excelize.File, style func(string) int) {
+		must(t,
+			xf.SetSheetRow("Sheet1", "A1", &[]any{"n", "thousands", "day"}),
+			xf.SetSheetRow("Sheet1", "A2", &[]any{1234567, nil, 45300}),
+			xf.SetSheetRow("Sheet1", "A3", &[]any{1, 2500000, 44900}),
+			xf.SetCellStyle("Sheet1", "B2", "B3", style("#,##0,")),
+			xf.SetCellStyle("Sheet1", "C2", "D3", style("d-mmm")),
+			xf.SetCellFormula("Sheet1", "B2", "A2"),
+			xf.SetCellFormula("Sheet1", "D2", "C2"),
+			xf.SetCellFormula("Sheet1", "D3", "C3"))
+	})
+	for _, want := range []string{"sum:3734567", "sum:3734568"} {
+		m.col = 1
+		if got := profile(t, m); !strings.Contains(got, want) {
+			t.Errorf("%s, want %s", got, want)
+		}
+		m.sortCol, m.col = -1, 3
+		press(t, m, "s")
+		if got := shownColumn(m, 0); !strings.HasPrefix(got, "1 ") {
+			t.Errorf("days out of order: %s", shownColumn(m, 3))
+		}
+		m.order.sort, m.sortCol = nil, -1
+		m.row, m.col = 0, 0
+		typeCell(t, m, "1234568")
+		settlePreview(t, m)
+		m.col = 2
+		typeCell(t, m, "2024-01-10")
+		settlePreview(t, m)
+	}
+}
+
+// TestNumbers_OfAnEditWhereNoCellWas: its format is the column's.
+func TestNumbers_OfAnEditWhereNoCellWas(t *testing.T) {
+	_, m := numbersModel(t, func(xf *excelize.File, style func(string) int) {
+		percent := style("0%")
+		must(t,
+			xf.SetColStyle("Sheet1", "C", percent), // first: it gives the cells there are one
+			xf.SetSheetCol("Sheet1", "A1", &[]any{"a", 1, 2, 3}),
+			xf.SetCellValue("Sheet1", "C2", 0.5), xf.SetCellValue("Sheet1", "C4", 1),
+			xf.SetCellStyle("Sheet1", "C2", "C2", percent), xf.SetCellStyle("Sheet1", "C4", "C4", percent))
+	})
+	m.row, m.col = 1, 2
+	typeCell(t, m, "60%")
+	settlePreview(t, m)
+	if got := profile(t, m); !strings.Contains(got, "sum:2.1 ") {
+		t.Error(got)
+	}
+	press(t, m, "s")
+	if got := shownColumn(m, 2); got != "50% 60% 100%" {
+		t.Error(got)
+	}
+}
+
+// TestNumbers_OfTheFileAsOpened: one written over in place since gave the
+// numbers of other cells than those shown.
+func TestNumbers_OfTheFileAsOpened(t *testing.T) {
+	book := func(values ...any) (string, *Model) {
+		return numbersModel(t, func(xf *excelize.File, style func(string) int) {
+			must(t, xf.SetSheetCol("Sheet1", "A1", &values), xf.SetCellStyle("Sheet1", "A2", "A4", style(`"$"0`)))
+		})
+	}
+	path, m := book("a", 3, 1, 2)
+	other, _ := book("a", 300, 200, 100)
+	data, err := os.ReadFile(other)
+	must(t, err)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Skip(err)
+	}
+	if got := profile(t, m); !strings.Contains(got, "sum:6 ") {
+		t.Error(got)
+	}
+	press(t, m, "s")
+	if got := shownColumn(m, 0); got != "$1 $2 $3" {
+		t.Error(got)
+	}
+}
+
+// TestNumbers_OfFarCells: each column took room for every row above.
+func TestNumbers_OfFarCells(t *testing.T) {
+	_, m := numbersModel(t, func(xf *excelize.File, style func(string) int) {
+		must(t, xf.SetCellValue("Sheet1", "A1", "a"), xf.SetCellStyle("Sheet1", "A9000", "GR9000", style("0.00")))
+		for col := range 200 {
+			at, _ := excelize.CoordinatesToCellName(col+1, 9000)
+			must(t, xf.SetCellValue("Sheet1", at, 1))
+		}
+	})
+	numbers := m.scanNumbers()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	must(t, numbers.read(func() bool { return false }))
+	runtime.ReadMemStats(&after)
+	if used := after.TotalAlloc - before.TotalAlloc; used > 10<<20 {
+		t.Errorf("%d bytes for 200 cells", used)
 	}
 }

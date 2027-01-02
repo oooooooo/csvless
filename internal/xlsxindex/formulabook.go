@@ -79,7 +79,7 @@ type bookFormula struct {
 }
 
 // readFormulaBook reads wb's source as it is now. It gives up with
-// errStopped once stop reports true.
+// ErrStopped once stop reports true.
 func (wb *Workbook) readFormulaBook(stop func() bool) (*formulaBook, error) {
 	zr, err := wb.src.archive()
 	if err != nil {
@@ -94,7 +94,7 @@ func (wb *Workbook) readFormulaBook(stop func() bool) (*formulaBook, error) {
 	}
 	for i := range wb.names {
 		if stop() {
-			return nil, errStopped
+			return nil, ErrStopped
 		}
 		formulas, errs := len(b.formulas), len(b.errors)
 		err := b.readSheet(wb, zr, i, stop)
@@ -212,7 +212,7 @@ func (b *formulaBook) readSheet(wb *Workbook, zr *zip.Reader, i int, stop func()
 	kind := "" // the cell's t
 	for n := 0; ; n++ {
 		if n%4096 == 0 && stop() {
-			return errStopped
+			return ErrStopped
 		}
 		tok, err := s.next()
 		if err == io.EOF {

@@ -1933,6 +1933,7 @@ type sortResultMsg struct {
 	order []uint32
 	// noRoom is a sort given up for lack of memory (see sortWithin).
 	noRoom bool
+	err    error // why there is no order
 }
 
 // searchResultMsg reports where an async search scan (see startSearch)
@@ -2052,6 +2053,10 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.sorting = false
 		m.endBusyNotice(busySorting)
+		if msg.err != nil && !errors.Is(msg.err, xlsxindex.ErrStopped) {
+			m.scanFailed(msg.err)
+			return m, nil
+		}
 		if msg.noRoom {
 			m.setStatus(statusError, "not enough memory to sort by this column")
 			return m, nil
@@ -2068,6 +2073,10 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.filtering = false
 		m.endBusyNotice(busyFiltering)
+		if msg.err != nil {
+			m.scanFailed(msg.err)
+			return m, nil
+		}
 		m.rowsChanged()
 		m.filterQuery = msg.query
 		m.filterExtended = msg.extended
@@ -2081,6 +2090,12 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case sumResultMsg:
 		if msg.gen != m.viewGen || msg.job.stopped() {
+			return m, nil
+		}
+		if msg.err != nil {
+			m.summing = false
+			m.endBusyNotice(busySumming)
+			m.scanFailed(msg.err)
 			return m, nil
 		}
 		if msg.edits != m.editsKey() && msg.col == m.col {
@@ -4607,6 +4622,7 @@ type filterResultMsg struct {
 	query    string
 	extended bool
 	rows     []uint32
+	err      error // no rows then
 }
 
 // startFilterScan dispatches an async scan of the entire (unfiltered) file
@@ -4631,6 +4647,11 @@ func (m *Model) startFilterScan(query string, extended bool, re *regexp.Regexp) 
 	numbers := m.scanNumbers()
 	gen := m.sheetGen
 	return func() tea.Msg {
+		if extended && re == nil { // it compares
+			if err := numbers.read(j.stopped); err != nil {
+				return filterResultMsg{gen: gen, job: j, err: err}
+			}
+		}
 		rows := filterRows(j, file, edited, numbers, n, headerRows, query, extended, re)
 		return filterResultMsg{gen: gen, job: j, query: query, extended: extended, rows: rows}
 	}
@@ -4744,9 +4765,6 @@ func filterRows(j *job, file *csvindex.File, edited *edits.Overlay, numbers cell
 		}
 	}
 
-	if hasOp {
-		numbers.read()
-	}
 	results := parallel.Map(n, func(start, end int) []uint32 {
 		var local []uint32
 		for i := start; i < end && !j.stopped(); i++ {
@@ -4851,8 +4869,11 @@ func (m *Model) startSort(col int, dir sortview.Order) tea.Cmd {
 	freeMemory := m.freeMemory
 	gen := m.viewGen
 	return func() tea.Msg {
+		var failed error
 		order, ok := sortWithin(freeMemory, n, func(giveUp *atomic.Bool) []uint32 {
-			numbers.read()
+			if failed = numbers.read(func() bool { return j.stopped() || giveUp.Load() }); failed != nil {
+				return nil
+			}
 			keys := extractSortKeys(j, giveUp, file, edited, numbers, universe, n, col, headerRows)
 			numeric := sortview.LooksNumeric(keys)
 			if !numeric && numbers.sheet != nil {
@@ -4864,7 +4885,7 @@ func (m *Model) startSort(col int, dir sortview.Order) tea.Cmd {
 			}
 			return sortview.Compute(n, keys, dir, numeric, j.stopped)
 		})
-		return sortResultMsg{gen: gen, job: j, col: col, dir: dir, order: order, noRoom: !ok}
+		return sortResultMsg{gen: gen, job: j, col: col, dir: dir, order: order, noRoom: !ok, err: failed}
 	}
 }
 
@@ -4889,7 +4910,7 @@ func extractSortKeys(j *job, giveUp *atomic.Bool, file *csvindex.File, edited *e
 			if !ok {
 				v, _ = file.FieldAt(dr+headerRows, col)
 			}
-			if number, _, ok := numbers.at(dr, col, v); ok {
+			if number, _, ok := numbers.at(dr, col); ok {
 				v = strconv.FormatFloat(number, 'g', -1, 64)
 			}
 			keys[i] = v
@@ -4939,6 +4960,7 @@ type sumResultMsg struct {
 	job   *job
 	col   int
 	edits string // editsKey of the edits it counts
+	err   error  // no stats then
 	stats sumStats
 }
 
@@ -4988,6 +5010,9 @@ func (m *Model) startSum(col int) tea.Cmd {
 	room, freeMemory := m.profileRoom, m.freeMemory
 	gen := m.viewGen
 	return func() tea.Msg {
+		if err := numbers.read(j.stopped); err != nil {
+			return sumResultMsg{gen: gen, job: j, err: err}
+		}
 		return sumResultMsg{gen: gen, job: j, col: col, edits: key, stats: computeSum(j, profileRoom(room, freeMemory), file, edited, numbers, universe, n, col, headerRows)}
 	}
 }
@@ -5039,7 +5064,6 @@ func computeSum(j *job, room int64, file *csvindex.File, edited *edits.Overlay, 
 	if n == 0 {
 		return sumStats{}
 	}
-	numbers.read()
 
 	type partial struct {
 		nonNull, numeric int
@@ -5069,7 +5093,7 @@ func computeSum(j *job, room int64, file *csvindex.File, edited *edits.Overlay, 
 			// tolerate real spreadsheet-export formatting
 			// strconv.ParseFloat itself rejects outright — see
 			// parseNumericField's doc.
-			f, date, formatted := numbers.at(dr, col, v)
+			f, date, formatted := numbers.at(dr, col)
 			if !formatted || date { // a sum of dates means nothing
 				f, ok = parseNumericField(v)
 				formatted = false
