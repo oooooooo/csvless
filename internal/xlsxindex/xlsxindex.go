@@ -9,6 +9,7 @@
 package xlsxindex
 
 import (
+	"archive/zip"
 	"bytes"
 	"cmp"
 	"encoding/csv"
@@ -60,6 +61,9 @@ type Workbook struct {
 	shared   map[int]*sharedFormulas // see sharedFormulaAt
 
 	entries entryFormats
+
+	// archived is the archive's as opened, see changed.
+	archived []zip.FileHeader
 
 	// calcMissing is calculateMissing, run once, when a sheet needs it.
 	calcMissing func() ([]map[int][]rowResult, error)
@@ -132,6 +136,11 @@ func Open(path string) (*Workbook, error) {
 
 	for i := range wb.loaded {
 		wb.loaded[i] = make(chan struct{})
+	}
+	if wb.archived, err = archiveEntries(src); err != nil {
+		_ = xf.Close()
+		_ = src.close()
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	wb.calcMissing = sync.OnceValues(wb.calculateMissing)
 
@@ -319,6 +328,9 @@ func (wb *Workbook) Save(w io.Writer, overlays map[int]*edits.Overlay, headerRow
 	if err := checkTexts(overlays, headerRows); err != nil {
 		return err
 	}
+	if err := wb.changed(); err != nil {
+		return err
+	}
 	sheets := map[int][]byte{}
 	for i, ov := range overlays {
 		if ov == nil || ov.Len() == 0 {
@@ -345,7 +357,35 @@ func (wb *Workbook) Save(w io.Writer, overlays map[int]*edits.Overlay, headerRow
 	if err != nil {
 		return err
 	}
-	return writeKeeping(w, xf, kw)
+	if err := writeKeeping(w, xf, kw); err != nil {
+		return err
+	}
+	return wb.changed()
+}
+
+// changed is csvindex.ErrMoved once another program has written another
+// workbook over the file in place: the edits are of the cells of the one
+// opened, and a save would put them among those of the new one.
+func (wb *Workbook) changed() error {
+	now, err := archiveEntries(wb.src)
+	if err != nil || !slices.EqualFunc(now, wb.archived, func(a, b zip.FileHeader) bool {
+		return a.Name == b.Name && a.CRC32 == b.CRC32 && a.UncompressedSize64 == b.UncompressedSize64
+	}) {
+		return csvindex.ErrMoved
+	}
+	return nil
+}
+
+func archiveEntries(src source) ([]zip.FileHeader, error) {
+	zr, err := src.archive()
+	if err != nil {
+		return nil, err
+	}
+	entries := make([]zip.FileHeader, len(zr.File))
+	for i, f := range zr.File {
+		entries[i] = f.FileHeader
+	}
+	return entries, nil
 }
 
 // mergesOf is the merged ranges of a sheet, which MergeHome goes by.

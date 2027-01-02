@@ -166,6 +166,7 @@ type File struct {
 	cutOnce  sync.Once
 	cutLimit atomic.Int64
 	moved    atomic.Bool
+	edges    edges // see Moved; none for a File that isn't one of its own
 
 	groups groupCache // of a thinned index
 }
@@ -243,6 +244,7 @@ func (f *File) load(opts Options) (failed *loadError) {
 		f.startIndexing(opts.Delimiter)
 		return nil
 	}
+	f.edges = edgesOf(f.data)
 	raw, hadBOM := trimBOM(f.data)
 	f.hadBOM = hadBOM
 	want := opts.Encoding
@@ -416,7 +418,7 @@ func OpenGrowing(path string, writerDone <-chan struct{}, opts Options) (*File, 
 // ctx does, with ctx's error: input that never comes must not keep a
 // signal from ending csvless.
 func OpenGrowingFile(ctx context.Context, osFile *os.File, writerDone <-chan struct{}, opts Options) (*File, error) {
-	f := &File{osFile: osFile, delimiter: opts.Delimiter, rows: newRowIndex(opts)}
+	f := &File{osFile: osFile, opts: opts, delimiter: opts.Delimiter, rows: newRowIndex(opts)}
 	f.stop = make(chan struct{})
 	indexEnded := make(chan struct{})
 	f.wg.Go(func() {
@@ -984,7 +986,7 @@ func (f *File) rawRow(i int, last *sjisCheckpoint) (raw, terminator []byte, ok b
 	// Looked for after the copy: a save must not write the zeros of a cut
 	// made during it.
 	f.findCut(end)
-	if !f.readable(min(end+1, int64(len(f.content)))) {
+	if !f.readable(min(end+1, int64(len(f.content)))) || !f.endsRow(end) {
 		return nil, nil, false
 	}
 	return raw, terminator, true

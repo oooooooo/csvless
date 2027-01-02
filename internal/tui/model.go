@@ -7,7 +7,9 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"os"
@@ -300,6 +302,13 @@ type Model struct {
 	// there: all an overwrite ("o", or "y" at the save prompt) may
 	// replace.
 	refused map[string]*foundVersion
+	// failed is why the last save to a buffer's own file failed, per path,
+	// when it was the file's or its folder's doing (see fileFailure): "w"
+	// then asks whether to try again or save a copy elsewhere.
+	failed map[string]string
+	// questionFailed is that reason while "w" asks so, "" while it asks
+	// about a conflict.
+	questionFailed string
 	// questionPermit is the permit an open overwrite question (or the
 	// save prompt) will give its save, fixed when it was opened: a
 	// refusal arriving meanwhile doesn't change what the screen showed.
@@ -685,6 +694,20 @@ type saveOrder struct {
 	runMu   sync.Mutex
 	running sync.WaitGroup
 	closed  bool
+	// landed is, per buffer, the edits its own file holds since the last
+	// save there, for KeepUnsaved: the result of a save that ended as the
+	// session did is never handled. runMu guards it.
+	landed map[int]*edits.Overlay
+}
+
+// holds records saved as what the buffers' own files hold now.
+func (o *saveOrder) holds(saved map[int]*edits.Overlay) {
+	o.runMu.Lock()
+	defer o.runMu.Unlock()
+	if o.landed == nil {
+		o.landed = map[int]*edits.Overlay{}
+	}
+	maps.Copy(o.landed, saved)
 }
 
 // errSessionEnding refuses a save that starts once the session is
@@ -1174,6 +1197,7 @@ func New(filename, savePath string, file *csvindex.File, colorColumns, border, n
 		writeLinked:     make(map[string]bool),
 		mustSave:        make(map[int]bool),
 		refused:         make(map[string]*foundVersion),
+		failed:          make(map[string]string),
 		autosaveDue:     make(map[int]bool),
 		cutWatched:      make(map[*csvindex.File]bool),
 		cutAnswered:     make(map[*csvindex.File]bool),
@@ -1915,6 +1939,9 @@ type saveResultMsg struct {
 	found *foundVersion
 	// warn is what a save that landed could not keep (see replace).
 	warn error
+	// openWith are the flags the saved file needs to be read as it was
+	// written (see csvindex.File.OpenWith).
+	openWith string
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -3147,8 +3174,15 @@ func (m *Model) startSaveOrPrompt() (cmd tea.Cmd, started bool) {
 	m.refreshRefusal(m.savePath)
 	if m.conflicts[key] {
 		m.mode = modeConfirmConflict
+		m.questionFailed = ""
 		m.questionPermit = m.refused[key]
 		m.questionShown, m.questionFile = questionPath(m.savePath, m.questionPermit)
+		return nil, true
+	}
+	if why := m.failed[key]; why != "" {
+		m.mode = modeConfirmConflict
+		m.questionFailed, m.questionPermit = why, nil
+		m.questionShown, m.questionFile = questionPath(m.savePath, nil)
 		return nil, true
 	}
 	m.mode = modeNormal
@@ -3166,13 +3200,23 @@ func (m *Model) takeQuitAfterSave() bool {
 // handleConfirmConflictKey answers modeConfirmConflict, "w" on a file
 // that changed on disk: "o" overwrites that change with this session's
 // version, "c" saves a copy elsewhere instead (the save prompt), and any
-// other key cancels, along with a quit waiting on the save.
+// other key cancels, along with a quit waiting on the save. After a save
+// that failed, "w" tries again in place of "o".
 func (m *Model) handleConfirmConflictKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	m.mode = modeNormal
-	switch msg.String() {
-	case "o", "O":
+	answer := strings.ToLower(msg.String())
+	if m.questionFailed != "" {
+		switch answer {
+		case "w":
+			return m, m.requestSave(m.savePath, nil, m.takeQuitAfterSave())
+		case "o":
+			answer = ""
+		}
+	}
+	switch answer {
+	case "o":
 		return m, m.requestSave(m.savePath, m.questionPermit, m.takeQuitAfterSave())
-	case "c", "C":
+	case "c":
 		m.input = newInput()
 		m.input.Prompt = "save a copy to: "
 		m.mode = modeSavePrompt
@@ -3482,7 +3526,30 @@ func saveFailure(name, path string, err error) string {
 	if pe, ok := err.(*fs.PathError); ok && pe.Op == "save" && pe.Path == path {
 		err = pe.Err
 	}
+	if why := fileFailure(err); why != "" {
+		return fmt.Sprintf("%s: save failed: %s", name, why)
+	}
 	return fmt.Sprintf("%s: save failed: %v", name, err)
+}
+
+// fileFailure is why a save couldn't write its file, without the path of
+// the temp file it writes, which pushed the reason out of the footer; "" for
+// an error of what was to be written, which saving elsewhere gives too.
+func fileFailure(err error) string {
+	if errors.Is(err, csvindex.ErrMoved) || errors.Is(err, csvindex.ErrCutShort) {
+		return ""
+	}
+	var pe *fs.PathError
+	var le *os.LinkError
+	switch {
+	case errors.As(err, &pe) && (pe.Op == "open" || pe.Op == "createtemp"):
+		return fmt.Sprintf("can't write in its folder: %v", pe.Err)
+	case pe != nil:
+		return pe.Err.Error()
+	case errors.As(err, &le):
+		return le.Err.Error()
+	}
+	return ""
 }
 
 // saveFailureName is what saveFailure calls path: its name only, as the
@@ -3542,7 +3609,12 @@ func (m *Model) handleSaveResult(msg saveResultMsg) (tea.Model, tea.Cmd) {
 			m.refused[key] = msg.found
 			m.setRefusedStatus(msg.path, msg.found, !msg.req.toOpened && m.ownKey(msg.req.owner) != "")
 		default:
-			m.setStatus(statusError, "%s", saveFailure(m.saveFailureName(msg.path), msg.path, msg.err))
+			said := saveFailure(m.saveFailureName(msg.path), msg.path, msg.err)
+			m.setStatus(statusError, "%s", said)
+			if why := fileFailure(msg.err); why != "" && msg.req.toOpened {
+				m.failed[key] = why
+				m.setWordings(said+" — w to try again or save a copy", said+" — w: retry or copy", said)
+			}
 		}
 		// The buffers this save was for stay unsaved, even if their
 		// overlay now matches what an earlier save wrote: that is no
@@ -3562,6 +3634,7 @@ func (m *Model) handleSaveResult(msg saveResultMsg) (tea.Model, tea.Cmd) {
 	m.recordYes(key, msg.req.permit)
 	delete(m.conflicts, key)
 	delete(m.refused, key)
+	delete(m.failed, key)
 	// A copy (c, to a path other than the buffer's own file) doesn't make
 	// the buffer saved: its own file still doesn't hold the edits, and a
 	// copy elsewhere can be replaced without this session noticing.
@@ -3573,6 +3646,10 @@ func (m *Model) handleSaveResult(msg saveResultMsg) (tea.Model, tea.Cmd) {
 		}
 	} else {
 		m.setStatus(statusSuccess, "saved to %s", msg.path)
+		if msg.openWith != "" && msg.warn == nil {
+			m.setStatus(statusError, "saved to %s; open it with %s from now on", msg.path, msg.openWith)
+			m.setWordings(m.statusMsg, "saved; open it with "+msg.openWith+" from now on", "saved; now needs "+msg.openWith)
+		}
 		if msg.warn != nil {
 			m.setStatus(statusError, "saved to %s, but %v", msg.path, msg.warn)
 		}
@@ -3799,6 +3876,7 @@ func (m *Model) runSave(req saveRequest) tea.Cmd {
 	}
 	saves := m.saves
 	path := req.path
+	own := req.toOpened || m.ownKey(req.owner) == "" // not a copy
 	// Every data row in the file, not dataRowCount: that is how many rows
 	// the current filter shows, and a save covers the whole file.
 	headerRows = min(headerRows, file.RowCount()) // an empty file has no header either
@@ -3817,28 +3895,11 @@ func (m *Model) runSave(req saveRequest) tea.Cmd {
 			return saveResultMsg{path: path, req: req, saved: saved, err: err}
 		}
 		tmpPath := tmp.Name()
-		// Reproduce the source's framing around the rows: a UTF-8 BOM up
-		// front if it had one. The rows come in the source's own encoding
-		// (see edits.WriteCSV), so a save changes only edited cells and not
-		// how the file itself is framed.
-		if preamble := file.Preamble(); preamble != nil {
-			if _, err = tmp.Write(preamble); err != nil {
-				_ = tmp.Close()
-				removeTemp(tmpPath)
-				return saveResultMsg{path: path, req: req, saved: saved, err: err}
-			}
-		}
-		err = edits.WriteCSV(tmp, file, headerRows, n, overlay)
-		if err != nil {
+		if err := writeBuffer(tmp, file, headerRows, n, overlay); err != nil {
 			_ = tmp.Close()
 			removeTemp(tmpPath)
-			// The rows past the cut can't be read: WriteCSV says only
-			// which one it stopped at. It can stop at an edited row before
-			// the cut too, one written over so that it splits differently,
-			// so look for the cut first.
-			file.HasRow(file.RowCount() - 1)
-			if isCut(file) {
-				err = &fs.PathError{Op: "save", Path: path, Err: file.LostRows()}
+			if errors.Is(err, csvindex.ErrMoved) || errors.Is(err, csvindex.ErrCutShort) {
+				err = &fs.PathError{Op: "save", Path: path, Err: err}
 			}
 			return saveResultMsg{path: path, req: req, saved: saved, err: explainSaveError(err)}
 		}
@@ -3847,8 +3908,44 @@ func (m *Model) runSave(req saveRequest) tea.Cmd {
 			removeTemp(tmpPath)
 			return saveResultMsg{path: path, req: req, saved: saved, err: err, found: found}
 		}
-		return saveResultMsg{path: path, req: req, saved: saved, warn: warn, written: landed}
+		if own {
+			saves.holds(saved)
+		}
+		return saveResultMsg{path: path, req: req, saved: saved, warn: warn, written: landed, openWith: file.OpenWith(dest)}
 	}
+}
+
+// writeBuffer writes a CSV buffer to w as a save does. The error is
+// file.LostRows if the rows can't be read any more.
+func writeBuffer(w io.Writer, file *csvindex.File, headerRows, dataRows int, overlay *edits.Overlay) error {
+	// Asked before too, not to write gigabytes for nothing.
+	if file.Moved() {
+		return file.LostRows()
+	}
+	// Reproduce the source's framing around the rows: a UTF-8 BOM up
+	// front if it had one. The rows come in the source's own encoding
+	// (see edits.WriteCSV), so a save changes only edited cells and not
+	// how the file itself is framed.
+	if preamble := file.Preamble(); preamble != nil {
+		if _, err := w.Write(preamble); err != nil {
+			return err
+		}
+	}
+	if err := edits.WriteCSV(w, file, headerRows, dataRows, overlay); err != nil {
+		// The rows past the cut can't be read: WriteCSV says only
+		// which one it stopped at. It can stop at an edited row before
+		// the cut too, one written over so that it splits differently,
+		// so look for the cut first.
+		file.HasRow(file.RowCount() - 1)
+		if isCut(file) {
+			return file.LostRows()
+		}
+		return err
+	}
+	if file.Moved() {
+		return file.LostRows()
+	}
+	return nil
 }
 
 // bufferOf is sheet's file, overlay and header row count: the screen's
@@ -3947,6 +4044,9 @@ func (m *Model) runSaveWorkbook(req saveRequest) tea.Cmd {
 		if err != nil {
 			removeTemp(tmpPath)
 			return saveResultMsg{path: path, req: req, saved: overlays, err: err, found: found}
+		}
+		if req.toOpened {
+			saves.holds(overlays)
 		}
 		return saveResultMsg{path: path, req: req, workbook: true, saved: overlays, warn: warn, written: landed}
 	}
@@ -5273,6 +5373,10 @@ func (m *Model) View() tea.View {
 	case m.mode == modeConfirmConflict:
 		reason, keys := "changed on disk", "o: overwrite with this session's version, c: save a copy, other: cancel"
 		short := "o: overwrite, c: copy, other: cancel"
+		if m.questionFailed != "" {
+			reason = "save failed, " + m.questionFailed
+			keys, short = "w: try again, c: save a copy, other: cancel", "w: retry, c: copy, other: cancel"
+		}
 		if p := m.questionPermit; p != nil && p.needsYes() {
 			reason, keys = questionReason(p), "o: overwrite it anyway"+breaksLink(p)+", c: save a copy, other: cancel"
 			short = "o: overwrite" + breaksLinkShort(p) + ", c: copy, other: cancel"
