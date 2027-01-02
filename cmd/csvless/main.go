@@ -217,6 +217,9 @@ func run(ctx context.Context) error {
 		printHelp(os.Stdout)
 		return nil
 	}
+	if *sheet != "" {
+		return errors.New("-sheet only applies to .xlsx/.xlsm files, not to piped input")
+	}
 	if err := checkStdinOptions(opts); err != nil {
 		return err
 	}

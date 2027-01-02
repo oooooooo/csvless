@@ -129,13 +129,13 @@ func TestScans_StopReading(t *testing.T) {
 	if row, _, _ := findMatch(stopped, m.file, edited, 4, m.order, 1, re, "a", true, true, 0, 0); row != -1 {
 		t.Errorf("the search went on to row %d", row)
 	}
-	if rows := filterRows(stopped, m.file, edited, 4, 1, "a", false, nil); len(rows) != 0 {
+	if rows := filterRows(stopped, m.file, edited, cellNumbers{}, 4, 1, "a", false, nil); len(rows) != 0 {
 		t.Errorf("the filter went on: %v", rows)
 	}
-	if keys := extractSortKeys(stopped, new(atomic.Bool), m.file, edited, nil, 4, 0, 1); strings.Join(keys, "") != "" {
+	if keys := extractSortKeys(stopped, new(atomic.Bool), m.file, edited, cellNumbers{}, nil, 4, 0, 1); strings.Join(keys, "") != "" {
 		t.Errorf("the sort went on: %q", keys)
 	}
-	if sum := computeSum(stopped, maxProfileRoom, m.file, edited, nil, 4, 0, 1); sum.nonNull != 0 {
+	if sum := computeSum(stopped, maxProfileRoom, m.file, edited, cellNumbers{}, nil, 4, 0, 1); sum.nonNull != 0 {
 		t.Errorf("the profile went on: %+v", sum)
 	}
 }

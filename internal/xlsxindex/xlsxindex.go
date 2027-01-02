@@ -63,6 +63,9 @@ type Workbook struct {
 
 	entries entryFormats
 
+	numbersMu sync.Mutex
+	numbers   map[int]*Numbers // see Numbers
+
 	// archived is the archive's as opened, see changed.
 	archived []zip.FileHeader
 

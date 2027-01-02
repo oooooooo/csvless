@@ -114,7 +114,9 @@ func TestOpen_ChartSheets(t *testing.T) {
 	// Chart1, Sheet1, Data, Chart2, More.
 	path := t.TempDir() + "/charts.xlsx"
 	rewriteArchive(t, src, path, func(s string) string {
-		sheet := func(name string) string { return regexp.MustCompile(`<sheet name="` + name + `"[^>]*>(</sheet>)?`).FindString(s) }
+		sheet := func(name string) string {
+			return regexp.MustCompile(`<sheet name="` + name + `"[^>]*>(</sheet>)?`).FindString(s)
+		}
 		first, second, more := sheet("Chart1"), sheet("Chart2"), sheet("More")
 		if first == "" {
 			return s
