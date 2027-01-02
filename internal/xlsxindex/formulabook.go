@@ -139,6 +139,9 @@ func (b *formulaBook) readNames(zr *zip.Reader, sheets []string) error {
 	b.names = bookNames{sheets: sheets, defined: map[string][]definedName{}, tables: map[string]sheetRange{}}
 	part := bookPart(zr)
 	var book struct {
+		Sheets []struct {
+			Name string `xml:"name,attr"`
+		} `xml:"sheets>sheet"`
 		Names []struct {
 			Name  string `xml:"name,attr"`
 			Sheet *int   `xml:"localSheetId,attr"`
@@ -151,7 +154,13 @@ func (b *formulaBook) readNames(zr *zip.Reader, sheets []string) error {
 	for _, n := range book.Names {
 		d := definedName{-1, n.Text}
 		if n.Sheet != nil {
-			d.sheet = *n.Sheet
+			// It counts chart sheets, too.
+			if *n.Sheet < 0 || *n.Sheet >= len(book.Sheets) {
+				continue
+			}
+			if d.sheet = slices.Index(sheets, book.Sheets[*n.Sheet].Name); d.sheet < 0 {
+				continue
+			}
 		}
 		key := strings.ToLower(n.Name)
 		b.names.defined[key] = append(b.names.defined[key], d)

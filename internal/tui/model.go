@@ -215,6 +215,8 @@ type fileSource interface {
 	sheetSource
 	Path(i int) string
 	NoHeader(i int) bool
+	// Asked reports whether Sheet was ever asked for file i.
+	Asked(i int) bool
 	// Reopen opens file i again, as it is now, in place of the one open.
 	Reopen(i int) (*csvindex.File, error)
 	// Detach detaches the files that are of (see csvindex.File.Detach).
@@ -655,6 +657,9 @@ type Model struct {
 	// the sheet finishes loading, rather than making the user notice and
 	// press gt/gT again themselves.
 	pendingSheet int
+	// failedSheet is the sheet the last gt or gT couldn't open, or -1, and
+	// failedDelta its direction: the next one goes on from there.
+	failedSheet, failedDelta int
 
 	// sheetOverlays/sheetDirty hold every sheet's overlay/dirty state
 	// except the current one's, which always lives in overlay/dirty
@@ -1198,6 +1203,7 @@ func New(filename, savePath string, file *csvindex.File, colorColumns, border, n
 		input:           newInput(),
 		rowCache:        make(map[int]shownRow),
 		pendingSheet:    -1,
+		failedSheet:     -1,
 		sheetOverlays:   make(map[int]*edits.Overlay),
 		sheetDirty:      make(map[int]bool),
 		saves:           newSaveOrder(),
@@ -1673,10 +1679,15 @@ func (m *Model) switchSheet(delta, steps int) {
 	if around == 0 {
 		around = n
 	}
-	target := nextVisibleSheet(m.sheets, m.sheetIndex, delta, n)
+	from := m.sheetIndex
+	if m.failedSheet >= 0 && delta == m.failedDelta {
+		from = m.failedSheet // what can't be opened is not in the way
+	}
+	target := nextVisibleSheet(m.sheets, from, delta, n)
 	for range (steps - 1) % around {
 		target = nextVisibleSheet(m.sheets, target, delta, n)
 	}
+	m.failedSheet, m.failedDelta = -1, delta
 	if target == m.sheetIndex {
 		m.pendingSheet = -1
 		return
@@ -1703,6 +1714,7 @@ func (m *Model) switchToSheet(n int) {
 		return
 	}
 	_, visIndices, _ := visibleSheetsForTabs(m.sheets, m.sheetNames, m.sheetIndex)
+	m.failedSheet, m.failedDelta = -1, 0
 	m.loadSheet(visIndices[clamp(n, 1, len(visIndices))-1])
 }
 
@@ -1800,6 +1812,7 @@ func (m *Model) applySheet(idx int, file *csvindex.File, err error) {
 	m.pendingSheet = -1
 	if err != nil {
 		m.setStatus(statusError, "%s %q: %v", m.sheetKind(), m.sheetNames[idx], err)
+		m.failedSheet = idx
 		return
 	}
 
@@ -1986,7 +1999,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.setStatus(statusError, "indexing failed: %v — rows may be missing", err)
 		}
 
-		if m.pendingSheet >= 0 && m.sheets != nil {
+		if m.pendingSheet >= 0 && m.sheets != nil && !m.answering() {
 			if file, ready, err := m.sheets.Sheet(m.pendingSheet); ready {
 				m.applySheet(m.pendingSheet, file, err)
 			}
@@ -3073,6 +3086,17 @@ func (m *Model) startExternalEdit() tea.Cmd {
 // and the function it returns called once csvless has it back.
 func (m *Model) OnEditor(start func() (ended func())) { m.onEditor = start }
 
+// answering reports whether a prompt or a question is open whose answer is
+// for the sheet on screen: another that lands then would get it instead. The
+// question whether to reopen a file goes with the file (see noticeCut).
+func (m *Model) answering() bool {
+	switch m.mode {
+	case modeNormal, modeExpandedCell, modeHelp, modeConfirmReopen:
+		return false
+	}
+	return true
+}
+
 // quitBlocked reports whether a quit decided when a save lands (q or "w"
 // at the quit prompt, waiting for it) must not go ahead: a prompt or
 // overlay is open, so the next keys belong to it rather than to a quit
@@ -3259,6 +3283,11 @@ func (m *Model) handleSavePromptKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.quitAfterSave = false
 			return m, nil
 		}
+		if why := m.wrongExtension(path); why != "" {
+			m.setStatus(statusError, "not saved: %s", why)
+			m.quitAfterSave = false
+			return m, nil
+		}
 		// A save can only replace a regular file (see saveOrder.replace);
 		// asking whether to overwrite a FIFO or a directory would offer
 		// what can't be done.
@@ -3304,6 +3333,21 @@ func (m *Model) handleSavePromptKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.requestSave(path, m.questionPermit, m.takeQuitAfterSave())
 	}
 	return m, m.updatePrompt(msg)
+}
+
+// wrongExtension is why a save can't be to path, for its extension: a
+// workbook is written as the type it is, which Excel refuses under the
+// extension of another, and a CSV isn't a workbook.
+func (m *Model) wrongExtension(path string) string {
+	ext := strings.ToLower(filepath.Ext(path))
+	if m.workbook != nil {
+		if own := strings.ToLower(filepath.Ext(m.savePath)); ext != own {
+			return "this is an " + own + " file; give it a name that ends in " + own
+		}
+	} else if ext == ".xlsx" || ext == ".xlsm" {
+		return "a CSV can't be saved as " + ext
+	}
+	return ""
 }
 
 // handleConfirmOverwriteKey answers modeConfirmOverwrite: "y" replaces
@@ -3693,10 +3737,11 @@ func (m *Model) handleSaveResult(msg saveResultMsg) (tea.Model, tea.Cmd) {
 		m.saveEditsMadeMeanwhile(msg.req.owner)
 	}
 	// Another open file whose own file this save just replaced (a copy
-	// saved over it) no longer has its saved edits there.
-	if !msg.workbook {
+	// saved over it) no longer has its saved edits there. One not opened
+	// yet will be read as it is now.
+	if !msg.workbook && m.files != nil {
 		for sheet := range m.sheetNames {
-			if _, wrote := msg.saved[sheet]; !wrote && m.ownKey(sheet) == key {
+			if _, wrote := msg.saved[sheet]; !wrote && m.ownKey(sheet) == key && m.files.Asked(sheet) {
 				m.markUnsaved(sheet)
 			}
 		}
