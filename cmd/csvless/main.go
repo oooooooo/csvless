@@ -694,6 +694,9 @@ func withoutColumns(row []string, cols []int) []string {
 func runProgram(ctx context.Context, model *tui.Model) (err error) {
 	defer func() {
 		model.Close(ctx)
+		for _, note := range model.EndNotes() {
+			fmt.Fprintln(os.Stderr, "csvless:", layout.EscapeControls(note, ""))
+		}
 		if err != nil || ctx.Err() != nil {
 			for _, note := range model.KeepUnsaved() {
 				fmt.Fprintln(os.Stderr, "csvless:", layout.EscapeControls(note, ""))

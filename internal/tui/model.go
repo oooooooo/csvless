@@ -306,6 +306,9 @@ type Model struct {
 	// when it was the file's or its folder's doing (see fileFailure): "w"
 	// then asks whether to try again or save a copy elsewhere.
 	failed map[string]string
+	// openWith are, per path saved to, the flags the file is to be opened
+	// with from now on (see EndNotes).
+	openWith map[string]string
 	// questionFailed is that reason while "w" asks so, "" while it asks
 	// about a conflict.
 	questionFailed string
@@ -698,6 +701,14 @@ type saveOrder struct {
 	// save there, for KeepUnsaved: the result of a save that ended as the
 	// session did is never handled. runMu guards it.
 	landed map[int]*edits.Overlay
+}
+
+// forget drops landed before the next save starts: what an older one left
+// there may be gone, and the result of each but the last was handled.
+func (o *saveOrder) forget() {
+	o.runMu.Lock()
+	defer o.runMu.Unlock()
+	o.landed = nil
 }
 
 // holds records saved as what the buffers' own files hold now.
@@ -1198,6 +1209,7 @@ func New(filename, savePath string, file *csvindex.File, colorColumns, border, n
 		mustSave:        make(map[int]bool),
 		refused:         make(map[string]*foundVersion),
 		failed:          make(map[string]string),
+		openWith:        make(map[string]string),
 		autosaveDue:     make(map[int]bool),
 		cutWatched:      make(map[*csvindex.File]bool),
 		cutAnswered:     make(map[*csvindex.File]bool),
@@ -3615,6 +3627,11 @@ func (m *Model) handleSaveResult(msg saveResultMsg) (tea.Model, tea.Cmd) {
 				m.failed[key] = why
 				m.setWordings(said+" — w to try again or save a copy", said+" — w: retry or copy", said)
 			}
+			if m.workbook != nil && errors.Is(msg.err, csvindex.ErrMoved) {
+				// A workbook isn't reopened in the session (see reopen).
+				changed := m.saveFailureName(msg.path) + ": not saved: changed by another program"
+				m.setWordings(changed+" since it was opened — quit and open it again", changed+"; open it again", changed)
+			}
 		}
 		// The buffers this save was for stay unsaved, even if their
 		// overlay now matches what an earlier save wrote: that is no
@@ -3635,12 +3652,20 @@ func (m *Model) handleSaveResult(msg saveResultMsg) (tea.Model, tea.Cmd) {
 	delete(m.conflicts, key)
 	delete(m.refused, key)
 	delete(m.failed, key)
+	delete(m.openWith, msg.path)
+	if msg.openWith != "" {
+		m.openWith[msg.path] = msg.openWith
+	}
 	// A copy (c, to a path other than the buffer's own file) doesn't make
 	// the buffer saved: its own file still doesn't hold the edits, and a
 	// copy elsewhere can be replaced without this session noticing.
 	copied := !msg.req.toOpened && m.ownKey(msg.req.owner) != ""
 	if copied {
 		m.setStatus(statusSuccess, "saved a copy to %s; %s still has unsaved edits", msg.path, m.filename)
+		if msg.openWith != "" && msg.warn == nil {
+			m.setStatus(statusError, "saved a copy to %s; open it with %s", msg.path, msg.openWith)
+			m.setWordings(m.statusMsg, "copy saved; open it with "+msg.openWith)
+		}
 		if msg.warn != nil {
 			m.setStatus(statusError, "saved a copy to %s, but %v", msg.path, msg.warn)
 		}
@@ -3858,6 +3883,7 @@ func (m *Model) startNextSave() tea.Cmd {
 // runSave starts req's save, taking its owner's contents now.
 func (m *Model) runSave(req saveRequest) tea.Cmd {
 	m.saveRunning = &req
+	m.saves.forget()
 	if m.workbook != nil {
 		return m.runSaveWorkbook(req)
 	}

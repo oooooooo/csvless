@@ -102,14 +102,68 @@ func TestKeepUnsaved(t *testing.T) {
 	})
 	t.Run("rows that are gone", func(t *testing.T) {
 		m := open(t)
-		m.overlay.Set(1, 0, "EDIT")
+		m.overlay.Set(1, 0, "EDIT, x")
 		m.dirty = true
 		cutTo(t, "t.csv", "other\nrows\n")
-		if said := endUnasked(m); !strings.Contains(said, "1 unsaved edit(s) of t.csv are lost: ") {
+		said := endUnasked(m)
+		if got := readFile(t, "t.csv.edits"); got != "cell,value\nA3,\"EDIT, x\"\n" {
+			t.Errorf("the edits kept are %q (%s)", got, said)
+		}
+		if !strings.Contains(said, "changed by another program") && !strings.Contains(said, "cut short") || !strings.Contains(said, "t.csv.edits") {
 			t.Errorf("said %q", said)
 		}
 		if got, _ := filepath.Glob("*.save*"); got != nil {
 			t.Errorf("left %q", got)
+		}
+	})
+	t.Run("a value the encoding hasn't", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		writeSJIS(t, "t.csv", "h\n\x82\xa0\nb\n")
+		m := openWithOptions(t, "t.csv", csvindex.Options{Encoding: csvindex.EncodingShiftJIS}, false)
+		m.overlay.Set(0, 0, "GOOD")
+		m.overlay.Set(1, 0, "😀")
+		m.dirty = true
+		said := endUnasked(m)
+		if got := readFile(t, "t.csv.edits"); got != "cell,value\nA2,GOOD\nA3,😀\n" {
+			t.Errorf("the edits kept are %q (%s)", got, said)
+		}
+	})
+	t.Run("a long name", func(t *testing.T) {
+		m := open(t)
+		m.savePath = strings.Repeat("あ", 83) + ".csv"
+		m.overlay.Set(1, 0, "EDIT")
+		m.dirty = true
+		said := endUnasked(m)
+		kept, _ := filepath.Glob("あ*.save")
+		if len(kept) != 1 || readFile(t, kept[0]) != want {
+			t.Errorf("kept %q (%s)", kept, said)
+		}
+	})
+	t.Run("a save that failed after one that landed", func(t *testing.T) {
+		m := open(t)
+		m.row = 1
+		runCmd(t, m, typeCell(t, m, "EDIT"))
+		replaceFile(t, "t.csv", "theirs\n")
+		pressSave(t, m, "w") // refused
+		setForTest(t, &syncFile, func(*os.File) error { return os.ErrPermission })
+		m.Update(key("w"))
+		_, save := m.Update(key("o"))
+		save() // fails, and the session ends before its result arrives
+		syncFile = (*os.File).Sync
+		endUnasked(m)
+		if got := readFile(t, "t.csv.save"); got != want {
+			t.Errorf("t.csv.save is %q, want %q", got, want)
+		}
+	})
+	t.Run("piped input still coming", func(t *testing.T) {
+		m, finish := newGrowingTestModel(t, "h\na\n")
+		t.Chdir(t.TempDir())
+		m.savePath = ""
+		m.overlay.Set(0, 0, "EDIT")
+		m.dirty = true
+		finish() // its sender ends by the same signal
+		if said := endUnasked(m); !strings.Contains(said, "may not be all") {
+			t.Errorf("said %q", said)
 		}
 	})
 }
@@ -150,5 +204,21 @@ func TestKeepUnsaved_Workbook(t *testing.T) {
 	_ = wb.Close()
 	if got := savedCell(t, kept, 0, 1, 0); got != "EDIT" {
 		t.Errorf("the cell kept is %q, want EDIT", got)
+	}
+}
+
+// TestEndNotes: the footer's word on how a saved file is opened goes with the
+// screen when the save is the one before quitting.
+func TestEndNotes(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeSJIS(t, "t.csv", "3;4,5\n1,5;2,5\n")
+	m := openWithOptions(t, "t.csv", csvindex.Options{}, false)
+	runCmd(t, m, typeCell(t, m, "2"))
+	if got, want := strings.Join(m.EndNotes(), "\n"), "open t.csv with -d ';' from now on"; got != want {
+		t.Errorf("the notes are %q, want %q", got, want)
+	}
+	runCmd(t, m, typeCell(t, m, "1,5"))
+	if got := m.EndNotes(); len(got) != 0 {
+		t.Errorf("the notes are %q once it is as before", got)
 	}
 }
