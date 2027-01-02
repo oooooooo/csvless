@@ -1205,6 +1205,10 @@
   以内に戻る」テストは、索引全体が 30 ms で終わるので中止が壊れても通り、逆に遅い CI のディスクでは壊れていなくても落ちて、公開を止めた
 - **Windows のテスト**: WSL からは `task test-windows` で、Windows のプログラムとして全テストが動く。GitHub では `test-windows.yml` が PR ごとと
   リリース前に動かす。csvless が表示中のファイルを切り詰めるテストは、Windows では起こり得ないので飛ばす(`testenv.SkipIfMapped`)
+- **openpyxl のテスト**: 保存した xlsx を、保存に使う excelize とは別のライブラリで読み、編集した所だけが違うことを確かめる
+  (`openpyxl_test.go`)。元のファイルは Excel 16 が保存したもの。Python か openpyxl が無ければ skip し、GitHub では `lint.yml` の
+  `test-openpyxl` が PR ごとに必ず動かす。openpyxl も excelize も、Excel が拒むファイル(テーブルの列名と見出しの食い違いなど)を
+  エラーなく開くので、その食い違いは自分で調べる。Excel だけが拒む未知の不正は見つからない: xlsx の保存を変えたら Excel でも開く。
 - **Windows で標準入力がリダイレクトされているときのキー入力**(`readKeysFromConsole`): Bubble Tea は自分でコンソールを開くが、標準入力でない
   コンソールの読み取りは止められない(ReadConsole で待ったまま)。そのため `q` の後に別のキーを押すまで終わらず、`$EDITOR` に打ったキーを csvless が
   読み、画面サイズの変更にも気づかなかった(Bubble Tea v2.4.1 だけの最小プログラムでも終わらない)。less と同じく `CONIN$` を開き、それを標準入力に
