@@ -23,3 +23,20 @@ jobs:
       - uses: golangci/golangci-lint-action@v9.3.0
         with:
           version: v2.15.0
+
+  # Here rather than in a workflow of its own: release.yml needs no Python.
+  test-openpyxl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --require-hashes --only-binary :all: -r internal/xlsxindex/testdata/requirements.txt
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - run: go test ./internal/xlsxindex -run Openpyxl -v
+        env:
+          CSVLESS_TEST_OPENPYXL: "1"
