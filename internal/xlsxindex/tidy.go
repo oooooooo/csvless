@@ -19,6 +19,9 @@ func (wb *Workbook) tidySheet(xf *excelize.File, i int) error {
 	if err != nil {
 		return nil //nolint:nilerr // excelize says what is wrong with it
 	}
+	wb.mu.Lock()
+	wb.parts[i] = part
+	wb.mu.Unlock()
 	if data, _ := xf.Pkg.Load(part); data != nil {
 		if data, ok := data.([]byte); ok {
 			xf.Pkg.Store(part, tidied(data))

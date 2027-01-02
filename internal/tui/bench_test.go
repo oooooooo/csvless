@@ -234,7 +234,7 @@ func BenchmarkFilterRows_Extended_WideRows(b *testing.B) {
 	n := m.dataRowCount()
 	b.ReportAllocs()
 	for b.Loop() {
-		got := filterRows(nil, m.file, edits.New(), n, m.headerRows, "needle", true, re)
+		got := filterRows(nil, m.file, edits.New(), cellNumbers{}, n, m.headerRows, "needle", true, re)
 		if len(got) != 1 || got[0] != rows-1 {
 			b.Fatalf("filterRows = %v, want [%d]", got, rows-1)
 		}

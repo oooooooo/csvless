@@ -124,14 +124,14 @@ func TestSave_SharedFormulaEdits(t *testing.T) {
 	}{
 		{"a follower", map[[2]int]string{{1, 1}: "=7"}, map[string]string{
 			"B1": `<c r="B1"><f>Sheet2!A1*2+$A$1</f></c>`,
-			"B2": `<c r="B2" t="str"><f>=7</f></c>`,
+			"B2": `<c r="B2" t="str"><f>7</f></c>`,
 		}},
 		{"another cell", map[[2]int]string{{0, 0}: "=7"}, map[string]string{"B2": b2Kept}},
 		{"the first cell and a follower", map[[2]int]string{{0, 1}: "=8", {1, 1}: "=7"}, map[string]string{
-			"B1": `<c r="B1" t="str"><f>=8</f></c>`, "B2": `<c r="B2" t="str"><f>=7</f></c>`, "B3": b3Kept, "B4": b4Kept,
+			"B1": `<c r="B1" t="str"><f>8</f></c>`, "B2": `<c r="B2" t="str"><f>7</f></c>`, "B3": b3Kept, "B4": b4Kept,
 		}},
 		{"every cell", map[[2]int]string{{0, 1}: "=1", {1, 1}: "=2", {2, 1}: "=3", {3, 1}: "=4"}, map[string]string{
-			"B1": `<c r="B1" t="str"><f>=1</f></c>`, "B4": `<c r="B4" t="str"><f>=4</f></c>`,
+			"B1": `<c r="B1" t="str"><f>1</f></c>`, "B4": `<c r="B4" t="str"><f>4</f></c>`,
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

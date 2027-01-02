@@ -117,7 +117,7 @@ func readStringKinds(zr *zip.Reader, stop func() bool) ([]cellKind, error) {
 		}
 		if se, ok := tok.(xml.StartElement); ok && se.Name.Local == "si" {
 			if len(kinds)%4096 == 0 && stop() {
-				return nil, errStopped
+				return nil, ErrStopped
 			}
 			var si sharedString
 			if err := d.DecodeElement(&si, &se); err != nil {

@@ -66,7 +66,7 @@ func TestSave_ChangesOnlyTheEditedCell(t *testing.T) {
 		{"a row after the last", map[string]string{"A9": "x"}, `</sheetData>`, `<row r="9">` + text("A9") + `</row></sheetData>`},
 		{"a picture", map[string]string{"A6": "x"}, `<c r="A6" t="e" vm="1" cm="1"><v>#VALUE!</v></c>`, text("A6")},
 		{"a number", map[string]string{"C2": "4"}, `<c r="C2" t='n'><v>3.0</v></c>`, `<c r="C2"><v>4</v></c>`},
-		{"a formula", map[string]string{"C2": "=1+1"}, `<c r="C2" t='n'><v>3.0</v></c>`, `<c r="C2" t="str"><f>=1+1</f></c>`},
+		{"a formula", map[string]string{"C2": "=1+1"}, `<c r="C2" t='n'><v>3.0</v></c>`, `<c r="C2" t="str"><f>1+1</f></c>`},
 		{"a cell with more in it", map[string]string{"A8": "x"}, `<c r="a8" foo="1" vm="1"><v>8</v><extLst><ext uri="k"/></extLst></c>`, `<c r="a8" foo="1" t="s"><v>2</v><extLst><ext uri="k"/></extLst></c>`},
 		{"a cell before a row's extension", map[string]string{"B8": "x"}, `<extLst><ext uri="r"/></extLst></row>`, text("B8") + `<extLst><ext uri="r"/></extLst></row>`},
 		{"a text that is there", map[string]string{"C2": "one"}, `<c r="C2" t='n'><v>3.0</v></c>`, `<c r="C2" t="s"><v>0</v></c>`},

@@ -106,8 +106,8 @@ func newDecoder(r io.Reader) *xml.Decoder {
 	return d
 }
 
-// errStopped reports a read abandoned because its stop said so.
-var errStopped = errors.New("stopped")
+// ErrStopped reports a read abandoned because its stop said so.
+var ErrStopped = errors.New("stopped")
 
 func attr(se xml.StartElement, name string) string {
 	for _, a := range se.Attr {

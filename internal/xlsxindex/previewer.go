@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/xuri/excelize/v2"
 )
 
 // PreviewCell is one cell of a workbook: a sheet index, and a zero-based
@@ -31,6 +33,10 @@ type PreviewSnapshot struct {
 type PreviewValue struct {
 	Value string
 	Err   error
+	// number is the result's digits where Value shows it in the number
+	// format of style, or "" (see CalculatedNumber).
+	number string
+	style  int
 }
 
 // PreviewResult answers one request: a value for every edited formula of
@@ -216,7 +222,7 @@ func (p *Previewer) calculate(req *previewRequest) (res PreviewResult, ok bool) 
 			p.beforeRead()
 		}
 		book, err := p.wb.readFormulaBook(p.replaced)
-		if errors.Is(err, errStopped) {
+		if errors.Is(err, ErrStopped) {
 			return res, false
 		}
 		if err != nil {
@@ -269,6 +275,17 @@ func (wb *Workbook) run(rc *recalc, stop func() bool, beforeBuild, afterCalc fun
 	for part, data := range rc.sheetsXML() {
 		xf.Pkg.Store(part, data)
 	}
+	rc.raw = func(sheet int, at gridCell) (number string, style int) {
+		style = rc.book.sheets[sheet].styleOf(at)
+		if style == 0 || wb.entries.of(wb.xf, style).kind == generalEntry {
+			return "", 0
+		}
+		number, err := xf.CalcCellValue(wb.names[sheet], at.String(), excelize.Options{RawCellValue: true})
+		if err != nil || kindOfText(number) != numericText {
+			return "", 0
+		}
+		return number, style
+	}
 	return rc.calculate(func(sheet int, at gridCell) (string, error) {
 		v, err := xf.CalcCellValue(wb.names[sheet], at.String())
 		if afterCalc != nil {
@@ -302,7 +319,7 @@ func failedResult(req *previewRequest, planned *recalc, err error) PreviewResult
 	}
 	for c, v := range req.snap.Edits {
 		if strings.HasPrefix(v, "=") {
-			res.Values[c] = PreviewValue{v, err}
+			res.Values[c] = PreviewValue{Value: v, Err: err}
 		}
 	}
 	return res

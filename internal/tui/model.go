@@ -215,6 +215,8 @@ type fileSource interface {
 	sheetSource
 	Path(i int) string
 	NoHeader(i int) bool
+	// Asked reports whether Sheet was ever asked for file i.
+	Asked(i int) bool
 	// Reopen opens file i again, as it is now, in place of the one open.
 	Reopen(i int) (*csvindex.File, error)
 	// Detach detaches the files that are of (see csvindex.File.Detach).
@@ -540,6 +542,8 @@ type Model struct {
 	filtering bool
 
 	sumCol int // -1 = no sum shown; otherwise the column sumResult was computed for
+	// sumEdits is the editsKey of the edits sumResult counts.
+	sumEdits string
 	// summing mirrors sorting/searching/filtering's guard (see sorting's
 	// doc): true from dispatch of an async sum scan until its
 	// sumResultMsg comes back, refusing a second sum dispatch in between.
@@ -655,6 +659,9 @@ type Model struct {
 	// the sheet finishes loading, rather than making the user notice and
 	// press gt/gT again themselves.
 	pendingSheet int
+	// failedSheet is the sheet the last gt or gT couldn't open, or -1, and
+	// failedDelta its direction: the next one goes on from there.
+	failedSheet, failedDelta int
 
 	// sheetOverlays/sheetDirty hold every sheet's overlay/dirty state
 	// except the current one's, which always lives in overlay/dirty
@@ -1198,6 +1205,7 @@ func New(filename, savePath string, file *csvindex.File, colorColumns, border, n
 		input:           newInput(),
 		rowCache:        make(map[int]shownRow),
 		pendingSheet:    -1,
+		failedSheet:     -1,
 		sheetOverlays:   make(map[int]*edits.Overlay),
 		sheetDirty:      make(map[int]bool),
 		saves:           newSaveOrder(),
@@ -1673,10 +1681,15 @@ func (m *Model) switchSheet(delta, steps int) {
 	if around == 0 {
 		around = n
 	}
-	target := nextVisibleSheet(m.sheets, m.sheetIndex, delta, n)
+	from := m.sheetIndex
+	if m.failedSheet >= 0 && delta == m.failedDelta {
+		from = m.failedSheet // what can't be opened is not in the way
+	}
+	target := nextVisibleSheet(m.sheets, from, delta, n)
 	for range (steps - 1) % around {
 		target = nextVisibleSheet(m.sheets, target, delta, n)
 	}
+	m.failedSheet, m.failedDelta = -1, delta
 	if target == m.sheetIndex {
 		m.pendingSheet = -1
 		return
@@ -1703,6 +1716,7 @@ func (m *Model) switchToSheet(n int) {
 		return
 	}
 	_, visIndices, _ := visibleSheetsForTabs(m.sheets, m.sheetNames, m.sheetIndex)
+	m.failedSheet, m.failedDelta = -1, 0
 	m.loadSheet(visIndices[clamp(n, 1, len(visIndices))-1])
 }
 
@@ -1800,6 +1814,7 @@ func (m *Model) applySheet(idx int, file *csvindex.File, err error) {
 	m.pendingSheet = -1
 	if err != nil {
 		m.setStatus(statusError, "%s %q: %v", m.sheetKind(), m.sheetNames[idx], err)
+		m.failedSheet = idx
 		return
 	}
 
@@ -1875,6 +1890,17 @@ func (m *Model) rowsChanged() {
 	m.stopRowScans()
 }
 
+// reordered goes to the top of the same rows in another order. A search of
+// the old order is stopped: where it ends is another cell now, and the next
+// match another one.
+func (m *Model) reordered() {
+	m.row, m.viewportTop = 0, 0
+	if m.searching {
+		m.stopJob(searchJob)
+		m.setStatus(statusNeutral, "search stopped: the order of the rows changed")
+	}
+}
+
 // stopRowScans stops the scans over the rows shown.
 func (m *Model) stopRowScans() {
 	m.stopJob(sortJob)
@@ -1907,6 +1933,7 @@ type sortResultMsg struct {
 	order []uint32
 	// noRoom is a sort given up for lack of memory (see sortWithin).
 	noRoom bool
+	err    error // why there is no order
 }
 
 // searchResultMsg reports where an async search scan (see startSearch)
@@ -1958,10 +1985,19 @@ type saveResultMsg struct {
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	model, cmd := m.update(msg)
+	m.dropOldSum()
 	m.noticeCut()
 	// Every change to the edits passes through here, so this is where a
 	// formula preview of the edits as they now are is asked for.
 	return model, tea.Batch(cmd, m.requestPreview())
+}
+
+// dropOldSum takes a profile off the screen that isn't the one of the column
+// the cursor is in, or that an edit has made wrong.
+func (m *Model) dropOldSum() {
+	if m.sumCol >= 0 && (m.col != m.sumCol || m.sumEdits != m.editsKey()) {
+		m.sumCol = -1
+	}
 }
 
 func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -1986,7 +2022,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.setStatus(statusError, "indexing failed: %v — rows may be missing", err)
 		}
 
-		if m.pendingSheet >= 0 && m.sheets != nil {
+		if m.pendingSheet >= 0 && m.sheets != nil && !m.answering() {
 			if file, ready, err := m.sheets.Sheet(m.pendingSheet); ready {
 				m.applySheet(m.pendingSheet, file, err)
 			}
@@ -2017,6 +2053,10 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.sorting = false
 		m.endBusyNotice(busySorting)
+		if msg.err != nil && !errors.Is(msg.err, xlsxindex.ErrStopped) {
+			m.scanFailed(msg.err)
+			return m, nil
+		}
 		if msg.noRoom {
 			m.setStatus(statusError, "not enough memory to sort by this column")
 			return m, nil
@@ -2024,7 +2064,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.sortCol = msg.col
 		m.sortDir = msg.dir
 		m.order.sort = msg.order
-		m.row, m.viewportTop = 0, 0
+		m.reordered()
 		return m, nil
 
 	case filterResultMsg:
@@ -2033,6 +2073,10 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.filtering = false
 		m.endBusyNotice(busyFiltering)
+		if msg.err != nil {
+			m.scanFailed(msg.err)
+			return m, nil
+		}
 		m.rowsChanged()
 		m.filterQuery = msg.query
 		m.filterExtended = msg.extended
@@ -2048,10 +2092,20 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.gen != m.viewGen || msg.job.stopped() {
 			return m, nil
 		}
+		if msg.err != nil {
+			m.summing = false
+			m.endBusyNotice(busySumming)
+			m.scanFailed(msg.err)
+			return m, nil
+		}
+		if msg.edits != m.editsKey() && msg.col == m.col {
+			return m, m.startSum(msg.col) // of the cells as they are now
+		}
 		m.summing = false
 		m.endBusyNotice(busySumming)
-		m.sumCol = msg.col
-		m.sumResult = msg.stats
+		if msg.col == m.col {
+			m.sumCol, m.sumResult, m.sumEdits = msg.col, msg.stats, msg.edits
+		}
 		return m, nil
 
 	case saveResultMsg:
@@ -2396,6 +2450,13 @@ func (m *Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, m.dispatchAction(action, count)
 }
 
+// countOf is the number typed before a key, if one was. One too large for an
+// int is as good as the largest.
+func countOf(count string) (n int, ok bool) {
+	n, err := strconv.Atoi(count)
+	return n, err == nil || errors.Is(err, strconv.ErrRange)
+}
+
 // dispatchAction performs action once, given count (vi's leading-digit
 // buffer — see its field doc), the same for both handleKey's own immediate
 // dispatch and a keySeqTimeoutMsg's deferred one (see armPendingTimeout).
@@ -2422,7 +2483,7 @@ func (m *Model) dispatchAction(action keymap.Action, count string) tea.Cmd {
 		m.row = 0
 	case keymap.GoToBottom:
 		m.row = m.maxRow()
-		if n, err := strconv.Atoi(count); err == nil {
+		if n, ok := countOf(count); ok {
 			// "<n>G": jump to row n (1-based, vi convention), clamped into
 			// range rather than erroring on an out-of-bounds count.
 			m.row = clamp(n-1, 0, m.maxRow())
@@ -2471,7 +2532,7 @@ func (m *Model) dispatchAction(action keymap.Action, count string) tea.Cmd {
 		// {count}gt semantics) rather than moving relative to the current
 		// one — see switchToSheet's doc for why gT doesn't get the same
 		// treatment.
-		if n, err := strconv.Atoi(count); err == nil {
+		if n, ok := countOf(count); ok {
 			m.switchToSheet(n)
 		} else {
 			m.switchSheet(1, 1)
@@ -2480,7 +2541,7 @@ func (m *Model) dispatchAction(action keymap.Action, count string) tea.Cmd {
 		// "<n>gT": vim's own {count}gT moves backward count tab pages —
 		// relative, not an absolute jump like {count}gt.
 		steps := 1
-		if n, err := strconv.Atoi(count); err == nil && n > 1 {
+		if n, ok := countOf(count); ok && n > 1 {
 			steps = n
 		}
 		m.switchSheet(-1, steps)
@@ -2497,15 +2558,7 @@ func (m *Model) dispatchAction(action keymap.Action, count string) tea.Cmd {
 		return tea.Quit
 	}
 
-	// A shown sum is only ever valid for the column it was computed on
-	// (see toggleSum's doc on why moving off it clears rather than
-	// auto-recomputes): if this action's dispatch above changed the
-	// cursor to a different column, drop it here rather than adding that
-	// check to every column-moving action individually.
-	if m.sumCol >= 0 && m.col != m.sumCol {
-		m.sumCol = -1
-	}
-
+	m.dropOldSum()
 	m.viewportTop = scrollToShow(m.viewportTop, m.row, m.gridRows())
 	return cmd
 }
@@ -3073,6 +3126,17 @@ func (m *Model) startExternalEdit() tea.Cmd {
 // and the function it returns called once csvless has it back.
 func (m *Model) OnEditor(start func() (ended func())) { m.onEditor = start }
 
+// answering reports whether a prompt or a question is open whose answer is
+// for the sheet on screen: another that lands then would get it instead. The
+// question whether to reopen a file goes with the file (see noticeCut).
+func (m *Model) answering() bool {
+	switch m.mode {
+	case modeNormal, modeExpandedCell, modeHelp, modeConfirmReopen:
+		return false
+	}
+	return true
+}
+
 // quitBlocked reports whether a quit decided when a save lands (q or "w"
 // at the quit prompt, waiting for it) must not go ahead: a prompt or
 // overlay is open, so the next keys belong to it rather than to a quit
@@ -3259,6 +3323,11 @@ func (m *Model) handleSavePromptKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.quitAfterSave = false
 			return m, nil
 		}
+		if why := m.wrongExtension(path); why != "" {
+			m.setStatus(statusError, "not saved: %s", why)
+			m.quitAfterSave = false
+			return m, nil
+		}
 		// A save can only replace a regular file (see saveOrder.replace);
 		// asking whether to overwrite a FIFO or a directory would offer
 		// what can't be done.
@@ -3304,6 +3373,21 @@ func (m *Model) handleSavePromptKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.requestSave(path, m.questionPermit, m.takeQuitAfterSave())
 	}
 	return m, m.updatePrompt(msg)
+}
+
+// wrongExtension is why a save can't be to path, for its extension: a
+// workbook is written as the type it is, which Excel refuses under the
+// extension of another, and a CSV isn't a workbook.
+func (m *Model) wrongExtension(path string) string {
+	ext := strings.ToLower(filepath.Ext(path))
+	if m.workbook != nil {
+		if own := strings.ToLower(filepath.Ext(m.savePath)); ext != own {
+			return "this is an " + own + " file; give it a name that ends in " + own
+		}
+	} else if ext == ".xlsx" || ext == ".xlsm" {
+		return "a CSV can't be saved as " + ext
+	}
+	return ""
 }
 
 // handleConfirmOverwriteKey answers modeConfirmOverwrite: "y" replaces
@@ -3693,10 +3777,11 @@ func (m *Model) handleSaveResult(msg saveResultMsg) (tea.Model, tea.Cmd) {
 		m.saveEditsMadeMeanwhile(msg.req.owner)
 	}
 	// Another open file whose own file this save just replaced (a copy
-	// saved over it) no longer has its saved edits there.
-	if !msg.workbook {
+	// saved over it) no longer has its saved edits there. One not opened
+	// yet will be read as it is now.
+	if !msg.workbook && m.files != nil {
 		for sheet := range m.sheetNames {
-			if _, wrote := msg.saved[sheet]; !wrote && m.ownKey(sheet) == key {
+			if _, wrote := msg.saved[sheet]; !wrote && m.ownKey(sheet) == key && m.files.Asked(sheet) {
 				m.markUnsaved(sheet)
 			}
 		}
@@ -4309,6 +4394,12 @@ func editedRowMatch(file *csvindex.File, edited *edits.Overlay, dr, headerRows i
 // The other cells are matched where they are in the file, as
 // rawRowMatchIn does: one can be hundreds of MB.
 func editedRowMatchIn(file *csvindex.File, edited *edits.Overlay, dr, headerRows int, match func([]byte) bool, lo, hi int, forward bool) int {
+	return editedCellMatchIn(file, edited, dr, headerRows, func(_ int, value []byte) bool { return match(value) }, lo, hi, forward)
+}
+
+// editedCellMatchIn is editedRowMatchIn for a match that depends on the
+// column too.
+func editedCellMatchIn(file *csvindex.File, edited *edits.Overlay, dr, headerRows int, match func(col int, value []byte) bool, lo, hi int, forward bool) int {
 	found, width := -1, 0
 	// check matches one column and reports whether to go on to the next.
 	check := func(c int, value []byte) bool {
@@ -4318,7 +4409,7 @@ func editedRowMatchIn(file *csvindex.File, edited *edits.Overlay, dr, headerRows
 		if v, ok := edited.Get(dr, c); ok {
 			value = []byte(v)
 		}
-		if c >= lo && match(value) {
+		if c >= lo && match(c, value) {
 			found = c
 			return !forward
 		}
@@ -4343,8 +4434,8 @@ func editedRowMatchIn(file *csvindex.File, edited *edits.Overlay, dr, headerRows
 
 // editedRowMatches is editedRowMatch for a filter, which only needs to
 // know whether any column matched.
-func editedRowMatches(file *csvindex.File, edited *edits.Overlay, dr, headerRows int, match func([]byte) bool) bool {
-	return editedRowMatch(file, edited, dr, headerRows, match) >= 0
+func editedRowMatches(file *csvindex.File, edited *edits.Overlay, dr, headerRows int, match func(col int, value []byte) bool) bool {
+	return editedCellMatchIn(file, edited, dr, headerRows, match, 0, math.MaxInt, true) >= 0
 }
 
 // wrapIndex is i mod n, always in [0, n) even for negative i — Go's % keeps
@@ -4531,6 +4622,7 @@ type filterResultMsg struct {
 	query    string
 	extended bool
 	rows     []uint32
+	err      error // no rows then
 }
 
 // startFilterScan dispatches an async scan of the entire (unfiltered) file
@@ -4552,9 +4644,15 @@ func (m *Model) startFilterScan(query string, extended bool, re *regexp.Regexp) 
 	if !ready {
 		return m.waitForPreview(-1, unlessStopped(j, func() tea.Cmd { return m.startFilterScan(query, extended, re) }))
 	}
+	numbers := m.scanNumbers()
 	gen := m.sheetGen
 	return func() tea.Msg {
-		rows := filterRows(j, file, edited, n, headerRows, query, extended, re)
+		if extended && re == nil { // it compares
+			if err := numbers.read(j.stopped); err != nil {
+				return filterResultMsg{gen: gen, job: j, err: err}
+			}
+		}
+		rows := filterRows(j, file, edited, numbers, n, headerRows, query, extended, re)
 		return filterResultMsg{gen: gen, job: j, query: query, extended: extended, rows: rows}
 	}
 }
@@ -4600,8 +4698,8 @@ func matchFilterOperator(field, op, operand string) bool {
 	// operand typed after the operator (so "=1000" matches a field that
 	// reads "1,000", and vice versa) — matching computeSum's own fix for
 	// the identical formatting quirk.
-	actual, actualOK := parseNumericField(field)
-	target, targetOK := parseNumericField(operand)
+	_, actualOK := parseNumericField(field)
+	_, targetOK := parseNumericField(operand)
 	if !actualOK || !targetOK {
 		// The exact-match fallback is deliberately just whitespace-
 		// trimmed, not comma-stripped: unlike the numeric comparison
@@ -4611,17 +4709,22 @@ func matchFilterOperator(field, op, operand string) bool {
 		// change in meaning than tolerating a number format.
 		return op == "=" && strings.EqualFold(strings.TrimSpace(field), strings.TrimSpace(operand))
 	}
+	return holds(op, sortview.CompareNumbers(field, operand))
+}
+
+// holds reports whether op is true of two numbers that compare as c.
+func holds(op string, c int) bool {
 	switch op {
 	case ">=":
-		return actual >= target
+		return c >= 0
 	case "<=":
-		return actual <= target
+		return c <= 0
 	case ">":
-		return actual > target
+		return c > 0
 	case "<":
-		return actual < target
+		return c < 0
 	default: // "="
-		return actual == target
+		return c == 0
 	}
 }
 
@@ -4639,7 +4742,7 @@ func matchFilterOperator(field, op, operand string) bool {
 // and then matches each field either against re (regex; re != nil) or, if
 // re is nil, against a comparison expression via
 // splitFilterOperator/matchFilterOperator.
-func filterRows(j *job, file *csvindex.File, edited *edits.Overlay, n, headerRows int, query string, extended bool, re *regexp.Regexp) []uint32 {
+func filterRows(j *job, file *csvindex.File, edited *edits.Overlay, numbers cellNumbers, n, headerRows int, query string, extended bool, re *regexp.Regexp) []uint32 {
 	if n == 0 {
 		return []uint32{}
 	}
@@ -4651,12 +4754,12 @@ func filterRows(j *job, file *csvindex.File, edited *edits.Overlay, n, headerRow
 	}
 	queryBytes := []byte(query)
 
-	fieldMatches := func(value []byte) bool {
+	fieldMatches := func(row, col int, value []byte) bool {
 		switch {
 		case re != nil:
 			return re.Match(value)
 		case hasOp:
-			return matchFilterOperator(string(value), op, operand)
+			return numbers.match(row, col, string(value), op, operand)
 		default:
 			return bytes.Contains(value, queryBytes)
 		}
@@ -4666,7 +4769,7 @@ func filterRows(j *job, file *csvindex.File, edited *edits.Overlay, n, headerRow
 		var local []uint32
 		for i := start; i < end && !j.stopped(); i++ {
 			if edited.HasRow(i) {
-				if editedRowMatches(file, edited, i, headerRows, fieldMatches) {
+				if editedRowMatches(file, edited, i, headerRows, func(col int, value []byte) bool { return fieldMatches(i, col, value) }) {
 					local = append(local, uint32(i))
 				}
 				continue
@@ -4675,8 +4778,8 @@ func filterRows(j *job, file *csvindex.File, edited *edits.Overlay, n, headerRow
 				continue
 			}
 			matched := false
-			file.FieldsFunc(i+headerRows, func(_ int, value []byte) bool {
-				if fieldMatches(value) {
+			file.FieldsFunc(i+headerRows, func(col int, value []byte) bool {
+				if fieldMatches(i, col, value) {
 					matched = true
 					return false
 				}
@@ -4744,7 +4847,7 @@ func (m *Model) toggleSort() tea.Cmd {
 		m.sortCol = -1
 		m.sortDir = sortview.None
 		m.order.sort = nil
-		m.row, m.viewportTop = 0, 0
+		m.reordered()
 		return nil
 	}
 	m.startJob(sortJob)
@@ -4762,17 +4865,27 @@ func (m *Model) startSort(col int, dir sortview.Order) tea.Cmd {
 	if !ready {
 		return m.waitForPreview(m.viewGen, unlessStopped(j, func() tea.Cmd { return m.startSort(col, dir) }))
 	}
+	numbers := m.scanNumbers()
 	freeMemory := m.freeMemory
 	gen := m.viewGen
 	return func() tea.Msg {
+		var failed error
 		order, ok := sortWithin(freeMemory, n, func(giveUp *atomic.Bool) []uint32 {
-			keys := extractSortKeys(j, giveUp, file, edited, universe, n, col, headerRows)
+			if failed = numbers.read(func() bool { return j.stopped() || giveUp.Load() }); failed != nil {
+				return nil
+			}
+			keys := extractSortKeys(j, giveUp, file, edited, numbers, universe, n, col, headerRows)
+			numeric := sortview.LooksNumeric(keys)
+			if !numeric && numbers.sheet != nil {
+				// Texts among them: all by what they show.
+				keys = extractSortKeys(j, giveUp, file, edited, cellNumbers{}, universe, n, col, headerRows)
+			}
 			if giveUp.Load() {
 				return nil
 			}
-			return sortview.Compute(n, keys, dir, sortview.LooksNumeric(keys), j.stopped)
+			return sortview.Compute(n, keys, dir, numeric, j.stopped)
 		})
-		return sortResultMsg{gen: gen, job: j, col: col, dir: dir, order: order, noRoom: !ok}
+		return sortResultMsg{gen: gen, job: j, col: col, dir: dir, order: order, noRoom: !ok, err: failed}
 	}
 }
 
@@ -4788,18 +4901,19 @@ func (m *Model) startSort(col int, dir sortview.Order) tea.Cmd {
 // extraction is also split across worker goroutines, each owning a
 // disjoint slice of keys — see parallel.Chunks for the fan-out shape and
 // why one CPU is left for bubbletea's renderer.
-func extractSortKeys(j *job, giveUp *atomic.Bool, file *csvindex.File, edited *edits.Overlay, universe []uint32, n, col, headerRows int) []string {
+func extractSortKeys(j *job, giveUp *atomic.Bool, file *csvindex.File, edited *edits.Overlay, numbers cellNumbers, universe []uint32, n, col, headerRows int) []string {
 	keys := make([]string, n)
 	parallel.Chunks(n, func(start, end int) {
 		for i := start; i < end && !j.stopped() && !giveUp.Load(); i++ {
 			dr := universeRow(universe, i)
-			if v, ok := edited.Get(dr, col); ok {
-				keys[i] = v
-				continue
+			v, ok := edited.Get(dr, col)
+			if !ok {
+				v, _ = file.FieldAt(dr+headerRows, col)
 			}
-			if v, ok := file.FieldAt(dr+headerRows, col); ok {
-				keys[i] = v
+			if number, _, ok := numbers.at(dr, col); ok {
+				v = strconv.FormatFloat(number, 'g', -1, 64)
 			}
+			keys[i] = v
 		}
 	})
 	return keys
@@ -4831,6 +4945,7 @@ const (
 type sumStats struct {
 	nonNull, unique    int
 	sum, avg, min, max float64
+	whole              wholeStats
 	colType            sumColType
 	topValue           string
 	topCount           int
@@ -4844,6 +4959,8 @@ type sumResultMsg struct {
 	gen   int // viewGen when the job started
 	job   *job
 	col   int
+	edits string // editsKey of the edits it counts
+	err   error  // no stats then
 	stats sumStats
 }
 
@@ -4889,10 +5006,14 @@ func (m *Model) startSum(col int) tea.Cmd {
 	if !ready {
 		return m.waitForPreview(m.viewGen, unlessStopped(j, func() tea.Cmd { return m.startSum(col) }))
 	}
+	numbers, key := m.scanNumbers(), m.editsKey()
 	room, freeMemory := m.profileRoom, m.freeMemory
 	gen := m.viewGen
 	return func() tea.Msg {
-		return sumResultMsg{gen: gen, job: j, col: col, stats: computeSum(j, profileRoom(room, freeMemory), file, edited, universe, n, col, headerRows)}
+		if err := numbers.read(j.stopped); err != nil {
+			return sumResultMsg{gen: gen, job: j, err: err}
+		}
+		return sumResultMsg{gen: gen, job: j, col: col, edits: key, stats: computeSum(j, profileRoom(room, freeMemory), file, edited, numbers, universe, n, col, headerRows)}
 	}
 }
 
@@ -4912,7 +5033,7 @@ func (m *Model) startSum(col int) tea.Cmd {
 func parseNumericField(field string) (float64, bool) {
 	field = strings.ReplaceAll(strings.TrimSpace(field), ",", "")
 	f, err := strconv.ParseFloat(field, 64)
-	return f, err == nil
+	return f, err == nil && !math.IsNaN(f) // "NaN", a text like "N/A"
 }
 
 // computeSum reads column col from every one of the n rows in the current
@@ -4939,7 +5060,7 @@ func parseNumericField(field string) (float64, bool) {
 // of memory tradeoff for the project (an int per entry instead of a
 // zero-size struct{}, to support topValue/topCount below, doesn't change
 // that).
-func computeSum(j *job, room int64, file *csvindex.File, edited *edits.Overlay, universe []uint32, n, col, headerRows int) sumStats {
+func computeSum(j *job, room int64, file *csvindex.File, edited *edits.Overlay, numbers cellNumbers, universe []uint32, n, col, headerRows int) sumStats {
 	if n == 0 {
 		return sumStats{}
 	}
@@ -4947,6 +5068,7 @@ func computeSum(j *job, room int64, file *csvindex.File, edited *edits.Overlay, 
 	type partial struct {
 		nonNull, numeric int
 		sum, min, max    float64
+		whole            wholeStats
 	}
 	values := newValueCounts(room)
 	partials := parallel.Map(n, func(start, end int) partial {
@@ -4971,7 +5093,13 @@ func computeSum(j *job, room int64, file *csvindex.File, edited *edits.Overlay, 
 			// tolerate real spreadsheet-export formatting
 			// strconv.ParseFloat itself rejects outright — see
 			// parseNumericField's doc.
-			if f, ok := parseNumericField(v); ok {
+			f, date, formatted := numbers.at(dr, col)
+			if !formatted || date { // a sum of dates means nothing
+				f, ok = parseNumericField(v)
+				formatted = false
+			}
+			if ok {
+				p.whole.add(v, formatted)
 				p.sum += f
 				if !haveNumeric {
 					p.min, p.max = f, f
@@ -4994,6 +5122,7 @@ func computeSum(j *job, room int64, file *csvindex.File, edited *edits.Overlay, 
 		stats.nonNull += p.nonNull
 		numeric += p.numeric
 		stats.sum += p.sum
+		stats.whole.merge(p.whole)
 		if p.numeric > 0 {
 			if !haveMinMax {
 				stats.min, stats.max = p.min, p.max
@@ -5510,7 +5639,8 @@ func prepareRow(fields []string) {
 func (m *Model) columnWidths(header []string, rows [][]string) []int {
 	widths := make([]int, len(header))
 	for i, h := range header {
-		widths[i] = layout.WidthCapped(h, maxColWidth)
+		// At least one, for the cursor to be seen in an empty column.
+		widths[i] = max(layout.WidthCapped(h, maxColWidth), 1)
 	}
 
 	rowWidths := m.dataRowWidths(rows, len(header))
@@ -5677,7 +5807,9 @@ var (
 	// cursorEditedStyle keeps the cursor's reverse video and adds the edited
 	// cell's underline, so parking the cursor on a modified cell doesn't hide
 	// that it's modified — the one place the two markers have to coexist.
-	cursorEditedStyle = lipgloss.NewStyle().Reverse(true).Underline(true)
+	// Not a lipgloss.Style, which underlines spaces without reversing them:
+	// the cursor was gone in a cell edited to nothing.
+	cursorEditedStyle = ansiStyle("\x1b[4;7m")
 	// hintStyle dims a piece of UI chrome that isn't part of the file's
 	// data or the user's own typed input, so it can't be mistaken for
 	// either — currently only filterPromptHint's "tab for ..." nudge.
@@ -5746,6 +5878,11 @@ var headerColorStyles = buildHeaderColorStyles()
 var columnColorANSI = buildColumnColorANSI()
 
 const ansiReset = "\x1b[0m"
+
+// ansiStyle is a style by its escape sequence.
+type ansiStyle string
+
+func (s ansiStyle) Render(text string) string { return string(s) + text + ansiReset }
 
 // ansiUnderline marks an edited cell in the two branches that build their
 // output from raw escapes rather than lipgloss (see renderRow's comment on
@@ -5917,11 +6054,11 @@ func renderRow(b *strings.Builder, fields []string, widths []int, colOffset, cur
 			}
 			b.WriteString(style.Render(cell + cellPad(w-cellWidth)))
 		case idx == cursorCol:
-			style := cursorStyle
+			render := cursorStyle.Render
 			if edited {
-				style = cursorEditedStyle
+				render = func(s ...string) string { return cursorEditedStyle.Render(s[0]) }
 			}
-			b.WriteString(style.Render(cellPad(leftPad) + cell + cellPad(rightPad)))
+			b.WriteString(render(cellPad(leftPad) + cell + cellPad(rightPad)))
 		case colorColumns:
 			b.WriteString(columnColorANSI[idx%len(columnColorANSI)])
 			if edited {
@@ -6082,10 +6219,10 @@ func sumFooterLine(r sumStats) string {
 	switch r.colType {
 	case sumColNumber, sumColMixed:
 		parts = []string{
-			"sum:" + sumFooterNumber(r.sum),
+			"sum:" + r.sumText(),
 			"avg:" + sumFooterNumber(r.avg),
-			"min:" + sumFooterNumber(r.min),
-			"max:" + sumFooterNumber(r.max),
+			"min:" + r.minText(),
+			"max:" + r.maxText(),
 		}
 		parts = append(parts, fmt.Sprintf("n:%d", r.nonNull))
 	default: // sumColText
@@ -6674,9 +6811,9 @@ func (m *Model) renderFooter(width int) string {
 		return footerErrorStyle.Render(firstFitting(width, m.statusWordings...))
 	}
 	if m.sumCol >= 0 {
-		// The profile owns the line, but not over the unsaved marker or an
-		// error: a save failing while it is shown would otherwise go
-		// unnoticed until S is pressed again.
+		// The profile owns the line, but not over the unsaved marker or a
+		// message: a save failing, or a search finding nothing, while it is
+		// shown would otherwise go unnoticed.
 		var prefix, errText string
 		if m.anyDirty() && width >= len("[+] ") {
 			prefix = "[+] "
@@ -6685,13 +6822,13 @@ func (m *Model) renderFooter(width int) string {
 		if m.inputCutOff() != "" && width >= len(prefix+cutOffLabel)+2 {
 			prefix += cutOffLabel + "  "
 		}
-		if room := width - layout.Width(prefix) - 2; m.statusKind == statusError && m.statusMsg != "" && room > 0 {
+		if room := width - layout.Width(prefix) - 2; m.statusMsg != "" && room > 0 {
 			errText = footerText(m.statusMsg, room)
 			prefix += errText + "  "
 		}
 		line := truncateWithHint(sumFooterLine(m.sumResult), helpMoreHint, max(width-layout.Width(prefix), 0))
 		line = strings.Replace(line, helpMoreHint, hintStyle.Render(helpMoreHint), 1)
-		if errText != "" {
+		if errText != "" && m.statusKind == statusError {
 			// Styled after measuring, as elsewhere: layout.Width isn't
 			// ANSI-aware.
 			prefix = strings.Replace(prefix, errText, footerErrorStyle.Render(errText), 1)
@@ -6922,10 +7059,10 @@ func (m *Model) renderHelpSumDetail() []string {
 	content := []string{"  column: " + m.columnName(m.sumCol)}
 	if r.colType == sumColNumber || r.colType == sumColMixed {
 		content = append(content,
-			fmt.Sprintf("  %-6s %s", "sum", sumFooterNumber(r.sum)),
+			fmt.Sprintf("  %-6s %s", "sum", r.sumText()),
 			fmt.Sprintf("  %-6s %s", "avg", sumFooterNumber(r.avg)),
-			fmt.Sprintf("  %-6s %s", "min", sumFooterNumber(r.min)),
-			fmt.Sprintf("  %-6s %s", "max", sumFooterNumber(r.max)),
+			fmt.Sprintf("  %-6s %s", "min", r.minText()),
+			fmt.Sprintf("  %-6s %s", "max", r.maxText()),
 		)
 	} else if r.topCount > 1 {
 		// Same display-only kana composition the grid gets via

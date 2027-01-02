@@ -35,6 +35,10 @@ type recalc struct {
 	alone bool
 	// results holds what the formulas in order came to, by node.
 	results map[int]string
+	// raw gives the number behind a result shown in a number format;
+	// numbers holds them, by node.
+	raw     func(sheet int, at gridCell) (number string, style int)
+	numbers map[int]PreviewValue
 	// checks are the cells beside the sheets' own that hold the formulas'
 	// errorCheck, by node.
 	checks      map[int]gridCell
@@ -536,7 +540,7 @@ func (b *formulaBook) place(c PreviewCell, headerRows int) bookPlace {
 // (see formulaReads.guarded). It also takes some kinds of cell for others;
 // see formulaReads for which formulas that makes wrong.
 func (rc *recalc) calculate(calc func(sheet int, at gridCell) (string, error), stop func() bool) bool {
-	rc.results = map[int]string{}
+	rc.results, rc.numbers = map[int]string{}, map[int]PreviewValue{}
 	b := rc.book
 	// index finds the formulas in order that read a cell, but for those
 	// ranges except names.
@@ -699,6 +703,11 @@ func (rc *recalc) calculate(calc func(sheet int, at gridCell) (string, error), s
 			}
 		}
 		rc.results[i] = v
+		if rc.raw != nil && err == nil && !n.reads.givesText && v != "TRUE" && v != "FALSE" {
+			if number, style := rc.raw(n.sheet, n.at); number != "" {
+				rc.numbers[i] = PreviewValue{number: number, style: style}
+			}
+		}
 	}
 	return true
 }
@@ -941,9 +950,10 @@ func (rc *recalc) publish(snap PreviewSnapshot, values map[PreviewCell]PreviewVa
 		if !n.dirty {
 			continue
 		}
-		v := PreviewValue{"=" + n.text, errWithheld}
+		v := PreviewValue{Value: "=" + n.text, Err: errWithheld}
 		if result, ok := rc.results[i]; ok && !n.withheld {
-			v = PreviewValue{Value: result}
+			v = rc.numbers[i]
+			v.Value = result
 		}
 		if n.edited {
 			edited[bookPlace{n.sheet, n.at}] = v

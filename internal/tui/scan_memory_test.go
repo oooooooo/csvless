@@ -74,7 +74,7 @@ func TestExtractSortKeys_GivesUp(t *testing.T) {
 	edited, _ := m.scanEdits()
 	giveUp := new(atomic.Bool)
 	giveUp.Store(true)
-	if keys := extractSortKeys(nil, giveUp, m.file, edited, nil, 100, 0, 1); strings.Join(keys, "") != "" {
+	if keys := extractSortKeys(nil, giveUp, m.file, edited, cellNumbers{}, nil, 100, 0, 1); strings.Join(keys, "") != "" {
 		t.Errorf("read on: %q", keys)
 	}
 }

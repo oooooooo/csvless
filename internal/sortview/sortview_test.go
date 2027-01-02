@@ -283,3 +283,16 @@ func TestCommonPrefix_Stopped(t *testing.T) {
 		t.Errorf("told to stop, it went on and found %d bytes alike", got)
 	}
 }
+
+// TestCompute_LongWholeNumbers: whole numbers from 2^53 on, many of which
+// have the same float64, are in the order of all their digits.
+func TestCompute_LongWholeNumbers(t *testing.T) {
+	keys := []string{"9007199254740993", "-9007199254740993", "9007199254740992", "x", "9,007,199,254,740,994", "-9007199254740992", "1", "9007199254740993.5", "1e300", "Inf", "9007199254740993"}
+	assertOrder(t, Compute(len(keys), keys, Asc, true, never), []uint32{1, 5, 6, 2, 0, 10, 7, 4, 8, 9, 3})
+	assertOrder(t, Compute(len(keys), keys, Desc, true, never), []uint32{3, 9, 8, 4, 7, 0, 10, 2, 6, 5, 1})
+	for _, pair := range [][2]string{{"1", "1.0"}, {"9007199254740993", "9007199254740993.0"}, {"-0", "0"}} {
+		if c := CompareNumbers(pair[0], pair[1]); c != 0 {
+			t.Errorf("CompareNumbers(%s, %s) = %d", pair[0], pair[1], c)
+		}
+	}
+}

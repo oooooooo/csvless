@@ -9,6 +9,7 @@ import (
 	"cmp"
 	"encoding/binary"
 	"math"
+	"math/big"
 	"math/bits"
 	"slices"
 	"strconv"
@@ -56,7 +57,7 @@ func Compute(n int, keys []string, dir Order, numeric bool, stopped func() bool)
 		return order
 	}
 
-	keyOf, partial := numberKey, func(key uint64) bool { return key == noNumber }
+	keyOf, partial := numberKey, func(key uint64) bool { return key == noNumber || inexact(key) }
 	if !numeric {
 		keyOf, partial = textKeys(keys[:n], stopped)
 	}
@@ -85,7 +86,13 @@ func Compute(n int, keys []string, dir Order, numeric bool, stopped func() bool)
 			return more
 		}
 		if partial(a.key()) {
-			if c := strings.Compare(keys[a.row], keys[b.row]); c < 0 {
+			c := 0
+			if numeric && inexact(a.key()) {
+				c = exactly(keys[a.row], keys[b.row])
+			} else {
+				c = strings.Compare(keys[a.row], keys[b.row])
+			}
+			if c < 0 {
 				return less
 			} else if c > 0 {
 				return more
@@ -188,6 +195,39 @@ func numberKey(s string) uint64 {
 		return ^bits
 	}
 	return bits | 1<<63
+}
+
+// inexact reports whether key is of a number so large that other whole
+// numbers have the same float: from 2^53 on, as IDs of 17 digits are.
+func inexact(key uint64) bool {
+	const large = 0x4340000000000000 // the bits of 2^53
+	if key&(1<<63) == 0 {
+		key = ^key
+	}
+	key &^= 1 << 63
+	return key >= large && key < 0x7ff0000000000000 // infinite
+}
+
+// exactly compares two numbers with the same float by all their digits.
+func exactly(a, b string) int {
+	if a == b {
+		return 0
+	}
+	x, ok := new(big.Rat).SetString(normalizeNumeric(a))
+	y, yes := new(big.Rat).SetString(normalizeNumeric(b))
+	if !ok || !yes {
+		return 0
+	}
+	return x.Cmp(y)
+}
+
+// CompareNumbers compares two texts that are numbers, as Compute does.
+func CompareNumbers(a, b string) int {
+	x, y := numberKey(a), numberKey(b)
+	if x == y && inexact(x) {
+		return exactly(a, b)
+	}
+	return cmp.Compare(x, y)
 }
 
 // inOrder reports whether entries are sorted already, as in a column with

@@ -9,8 +9,8 @@ import (
 
 // rowResult is what the cell in a column, 1-based, of some row shows.
 type rowResult struct {
-	col   int
-	value string
+	col int
+	PreviewValue
 }
 
 // calculateMissing calculates the formulas the file holds no result of, by
@@ -36,7 +36,7 @@ func (wb *Workbook) calculateMissing() ([]map[int][]rowResult, error) {
 	rc := book.planMissing()
 	finished, err := wb.runRecovering(rc, stop)
 	if err == nil && !finished {
-		return nil, errStopped
+		return nil, ErrStopped
 	}
 	if err != nil {
 		for i := range rc.nodes {
@@ -53,7 +53,7 @@ func (wb *Workbook) calculateMissing() ([]map[int][]rowResult, error) {
 		if bySheet[c.Sheet] == nil {
 			bySheet[c.Sheet] = map[int][]rowResult{}
 		}
-		bySheet[c.Sheet][c.Row+1] = append(bySheet[c.Sheet][c.Row+1], rowResult{c.Col + 1, v.Value})
+		bySheet[c.Sheet][c.Row+1] = append(bySheet[c.Sheet][c.Row+1], rowResult{c.Col + 1, v})
 	}
 	return bySheet, nil
 }
@@ -76,7 +76,7 @@ func fillResults(record []string, results []rowResult) []string {
 			record = append(record, "")
 		}
 		if readsEmpty(record[r.col-1]) {
-			record[r.col-1] = r.value
+			record[r.col-1] = r.Value
 		}
 	}
 	return record

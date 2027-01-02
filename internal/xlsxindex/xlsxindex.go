@@ -14,6 +14,7 @@ import (
 	"cmp"
 	"encoding/csv"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -62,11 +63,17 @@ type Workbook struct {
 
 	entries entryFormats
 
+	numbersMu sync.Mutex
+	numbers   map[int]*Numbers // see Numbers
+
 	// archived is the archive's as opened, see changed.
 	archived []zip.FileHeader
 
 	// calcMissing is calculateMissing, run once, when a sheet needs it.
 	calcMissing func() ([]map[int][]rowResult, error)
+
+	parts      []string              // the sheets' names in the archive, by sheet
+	calculated []map[int][]rowResult // by sheet, those its rows show
 
 	stop     chan struct{}
 	stopOnce sync.Once
@@ -95,11 +102,14 @@ func Open(path string) (*Workbook, error) {
 		return nil, err
 	}
 
-	names := xf.GetSheetList()
-	if len(names) == 0 {
+	names, err := worksheets(xf, src)
+	if err == nil && len(names) == 0 {
+		err = errors.New("workbook has no worksheets")
+	}
+	if err != nil {
 		_ = xf.Close()
 		_ = src.close()
-		return nil, fmt.Errorf("%s: workbook has no sheets", path)
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 
 	// Resolved once here, not queried live later: Excel's own hidden/
@@ -130,6 +140,9 @@ func Open(path string) (*Workbook, error) {
 		merges:  make([][]cellRange, len(names)),
 		stop:    make(chan struct{}),
 		loaded:  make([]chan struct{}, len(names)),
+
+		parts:      make([]string, len(names)),
+		calculated: make([]map[int][]rowResult, len(names)),
 
 		mergeSpare: mergeFillSpare,
 	}
@@ -287,6 +300,12 @@ func (wb *Workbook) sheetToCSV(i int) (content []byte, merges []cellRange, fille
 	if err := rows.Error(); err != nil {
 		return nil, nil, nil, err
 	}
+	if seen {
+		results, _ := missing() // no error: the rows have them
+		wb.mu.Lock()
+		wb.calculated[i] = results
+		wb.mu.Unlock()
+	}
 	w.Flush()
 	if err := w.Error(); err != nil {
 		return nil, nil, nil, err
@@ -348,7 +367,7 @@ func (wb *Workbook) Save(w io.Writer, overlays map[int]*edits.Overlay, headerRow
 	// A workbook of its own, read from the file as opened: writing the
 	// edits into wb.xf instead kept them there, so a later save after U
 	// still wrote an undone edit.
-	xf, edited, err := wb.withEdits(overlays, headerRows, sheets)
+	xf, edited, tables, err := wb.withEdits(overlays, headerRows, sheets)
 	if err != nil {
 		return err
 	}
@@ -356,6 +375,9 @@ func (wb *Workbook) Save(w io.Writer, overlays map[int]*edits.Overlay, headerRow
 	kw, err := wb.keptParts(edited, sheets)
 	if err != nil {
 		return err
+	}
+	for part, data := range tables {
+		kw.parts[partKey(part)] = asItWas(data)
 	}
 	if err := writeKeeping(w, xf, kw); err != nil {
 		return err
@@ -402,22 +424,22 @@ func (wb *Workbook) mergesOf(sheet int) ([]cellRange, error) {
 // withEdits opens a workbook of its own from the file as opened (see
 // source) and writes overlays into it: what Save writes out. places is where,
 // by sheet, in order by row and column: for any cell of a merged range, its
-// top left one, as MergeHome says. sheets is for prepareForEdits.
-func (wb *Workbook) withEdits(overlays map[int]*edits.Overlay, headerRows int, sheets map[int][]byte) (xf *excelize.File, places map[int][]gridCell, err error) {
+// top left one, as MergeHome says. tables is for renameColumns. sheets is for prepareForEdits.
+func (wb *Workbook) withEdits(overlays map[int]*edits.Overlay, headerRows int, sheets map[int][]byte) (xf *excelize.File, places map[int][]gridCell, tables map[string][]byte, err error) {
 	var cells []cellEdit
 	for sheetIdx, ov := range overlays {
 		if ov == nil {
 			continue
 		}
 		ov.Each(func(row, col int, value string) {
-			cells = append(cells, cellEdit{PreviewCell{sheetIdx, row, col}, value})
+			cells = append(cells, cellEdit{cell: PreviewCell{sheetIdx, row, col}, value: value})
 		})
 	}
 	slices.SortFunc(cells, func(a, b cellEdit) int { return a.cell.compare(b.cell) })
 	merges := map[int][]cellRange{}
 	for i := range sheets {
 		if merges[i], err = wb.mergesOf(i); err != nil {
-			return nil, nil, fmt.Errorf("sheet %q: %w", wb.names[i], err)
+			return nil, nil, nil, fmt.Errorf("sheet %q: %w", wb.names[i], err)
 		}
 	}
 	places = map[int][]gridCell{}
@@ -433,8 +455,15 @@ func (wb *Workbook) withEdits(overlays map[int]*edits.Overlay, headerRows int, s
 	for i := range places {
 		places[i] = inOrder(places[i])
 	}
+	tables, heads, err := wb.renameColumns(cells, headerRows)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	for i, c := range cells {
+		cells[i].head = heads[headerEdit{c.cell.Sheet, gridCell{c.cell.Col + 1, c.cell.Row + headerRows + 1}}]
+	}
 	xf, err = wb.withCellEdits(cells, headerRows, sheets)
-	return xf, places, err
+	return xf, places, tables, err
 }
 
 // inOrder is cells by row and column, each once.
@@ -449,6 +478,7 @@ func inOrder(cells []gridCell) []gridCell {
 type cellEdit struct {
 	cell  PreviewCell
 	value string
+	head  bool // of a table's column: always a text (see renameColumns)
 }
 
 // withCellEdits opens a workbook of its own from the file as opened (see
@@ -495,6 +525,9 @@ func (wb *Workbook) applyCellEdits(xf *excelize.File, cells []cellEdit, headerRo
 			continue
 		}
 		var err error
+		if e.head {
+			continue
+		}
 		if numbers[i], err = isNumberIn(xf, wb.names[e.cell.Sheet], e, headerRows); err != nil {
 			return fmt.Errorf("sheet %q: %w", wb.names[e.cell.Sheet], err)
 		}
@@ -507,7 +540,7 @@ func (wb *Workbook) applyCellEdits(xf *excelize.File, cells []cellEdit, headerRo
 			_, bare, err = cellStyle(xf, sheetName, ref)
 		}
 		if err == nil {
-			if strings.HasPrefix(e.value, "=") {
+			if len(e.value) > 1 && e.value[0] == '=' {
 				err = setFormula(xf, sheetName, ref, e.value)
 			} else {
 				if f, _ := xf.GetCellFormula(sheetName, ref); f != "" {
@@ -604,7 +637,9 @@ func setFormula(xf *excelize.File, sheet, ref, formula string) error {
 	if err := xf.SetCellDefault(sheet, ref, ""); err != nil {
 		return err
 	}
-	return xf.SetCellFormula(sheet, ref, formula)
+	// The file has it without the "=", which openpyxl and others would read
+	// as a second one.
+	return xf.SetCellFormula(sheet, ref, strings.TrimPrefix(formula, "="))
 }
 
 const standInCalcChain = `<calcChain xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><c r="none"/></calcChain>`
