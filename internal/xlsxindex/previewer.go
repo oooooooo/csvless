@@ -251,7 +251,7 @@ func (wb *Workbook) run(rc *recalc, stop func() bool, beforeBuild, afterCalc fun
 	if stop() {
 		return false, nil
 	}
-	xf, err := wb.src.open()
+	xf, err := wb.src.openWithStrings()
 	if err != nil {
 		return false, err
 	}

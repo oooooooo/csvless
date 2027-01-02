@@ -38,7 +38,7 @@ type bookSheet struct {
 	root       xml.StartElement
 	cells      []bookCell // by row, then column
 	// anchors are the merged ranges, to find the one a cell is in.
-	anchors []mergedRange
+	anchors []cellRange
 	// rowStyles and colStyles are for cells without a style of their own.
 	rowStyles map[int]string
 	colStyles []colStyle
@@ -345,8 +345,8 @@ func (sh *bookSheet) styleOf(at gridCell) int {
 // cells are all its first one.
 func (sh *bookSheet) target(at gridCell) gridCell {
 	for _, m := range sh.anchors {
-		if at.in(m.cellRange) {
-			return m.anchor
+		if at.in(m) {
+			return gridCell{m.c1, m.r1}
 		}
 	}
 	return at

@@ -65,10 +65,10 @@ func TestSave_DropsResultsFromBeforeTheEdit(t *testing.T) {
 	ov.Set(0, 0, "=9")
 	saved := saveTo(t, wb, ov)
 	checkCells(t, cellsXML(t, saved), map[string]string{
-		"B1": `<c r="B1"><f>A1*10</f></c>`,
+		"B1": `<c r="B1" s="0"><f>A1*10</f></c>`,
 		"C1": `<c r="C1"><f>B1+1</f></c>`,
-		"D1": `<c r="D1"><f>A1&amp;&#34;x&#34;</f></c>`,
-		"E1": `<c r="E1"><f ca="true">A1=7</f></c>`,
+		"D1": `<c r="D1"><f>A1&amp;"x"</f></c>`,
+		"E1": `<c r="E1"><f ca="1">A1=7</f></c>`,
 		"F1": `<c r="F1"><f>1/0</f></c>`,
 		"G1": `<c r="G1"><v>5</v></c>`,
 	})

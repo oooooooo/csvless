@@ -20,7 +20,7 @@ import (
 type sharedFormulas struct {
 	members map[gridCell]sharedMember
 	groups  map[int]*sharedGroup // by index (si)
-	merges  []mergedRange
+	merges  []cellRange
 	sheets  []string // the workbook's, see shiftFormula
 }
 
@@ -38,11 +38,6 @@ type sharedGroup struct {
 	cells   []gridCell // in the sheet's order, master included
 	masters []gridCell // more than one only in a malformed sheet
 	formula string     // the first master's text
-}
-
-type mergedRange struct {
-	cellRange
-	anchor gridCell // where excelize writes any cell of the range
 }
 
 // sharedFormulas reads sheet index sheetIdx's shared formulas from the
@@ -156,9 +151,7 @@ func readSharedFormulas(data []byte) (*sharedFormulas, error) {
 			sf.add(s.at, si, se, text, data[s.start:s.d.InputOffset()], s.start)
 		case "worksheet/mergeCells/mergeCell":
 			if r, ok := parseRange(attr(se, "ref")); ok {
-				first, _, _ := strings.Cut(attr(se, "ref"), ":")
-				a := parseRef(first)
-				sf.merges = append(sf.merges, mergedRange{r, gridCell{a.col, a.row}})
+				sf.merges = append(sf.merges, r)
 			}
 		}
 	}
@@ -203,12 +196,12 @@ func escapeXML(s string) string {
 	return b.String()
 }
 
-// target is the cell a write to at reaches: a merged range's cells are
-// all its first one.
+// target is the cell an edit of at is written to: for any cell of a merged
+// range, its top left one.
 func (sf *sharedFormulas) target(at gridCell) gridCell {
 	for _, m := range sf.merges {
-		if at.in(m.cellRange) {
-			return m.anchor
+		if at.in(m) {
+			return gridCell{m.c1, m.r1}
 		}
 	}
 	return at
