@@ -361,6 +361,9 @@ func (e *entryFormats) parseDate(format entryFormat, typed string) (float64, boo
 		return v, ok
 	}
 	m := dateAndTime.FindStringSubmatch(typed)
+	if m == nil { // more than one line
+		return 0, false
+	}
 	date, timeOfDay := strings.TrimSpace(m[1]), 0.0
 	if m[2] != "" {
 		clock := typedTime.FindStringSubmatch(m[2])
@@ -441,29 +444,38 @@ func (e *entryFormats) dayOf(year, month, day string) (float64, bool) {
 	if date.Year() != y || int(date.Month()) != mon || date.Day() != d || y > 9999 {
 		return 0, false
 	}
+	// Not date.Sub, whose Duration holds no more than 292 years.
+	since := func(y int, m time.Month, d int) float64 {
+		return float64((date.Unix() - time.Date(y, m, d, 0, 0, 0, 0, time.UTC).Unix()) / 86400)
+	}
 	if e.date1904 {
-		n := date.Sub(time.Date(1904, 1, 1, 0, 0, 0, 0, time.UTC)).Hours() / 24
+		n := since(1904, 1, 1)
 		return n, n >= 0
 	}
-	n := date.Sub(time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC)).Hours() / 24
+	n := since(1899, 12, 30)
 	if n <= 60 {
 		n-- // Excel counts a February 29 that 1900 didn't have
 	}
 	return n, n >= 1
 }
 
-// dateText is the day and time v as an editor is given them, if parseDate
-// reads v back from that.
+// dateText is the day and time v as an editor is given them, to the
+// millisecond as Excel keeps a time, if parseDate reads v back from that.
 func (e *entryFormats) dateText(format entryFormat, v float64) (string, bool) {
 	if v < 0 {
 		return "", false
 	}
 	days, rest := math.Modf(v)
-	seconds := int(math.Round(rest * 86400))
+	milliseconds := int(math.Round(rest * 86400 * 1000))
+	seconds := milliseconds / 1000
 	clock := func(hours int) string {
 		n := strconv.Itoa
 		two := func(i int) string { return strings.Repeat("0", 2-min(len(n(i)), 2)) + n(i) }
-		return two(hours+seconds/3600) + ":" + two(seconds/60%60) + ":" + two(seconds%60)
+		text := two(hours+seconds/3600) + ":" + two(seconds/60%60) + ":" + two(seconds%60)
+		if part := milliseconds % 1000; part > 0 {
+			text += "." + n(1000 + part)[1:]
+		}
+		return text
 	}
 	text := ""
 	switch {
@@ -477,10 +489,10 @@ func (e *entryFormats) dateText(format entryFormat, v float64) (string, bool) {
 			return "", false
 		}
 		text = day.Format("2006-01-02")
-		if seconds > 0 {
+		if milliseconds > 0 {
 			text += " " + clock(0)
 		}
 	}
 	back, ok := e.parseDate(format, text)
-	return text, ok && math.Abs(back-v) < 1e-9*max(1, v)
+	return text, ok && math.Abs(back-v) < 1.0/86400/1000
 }

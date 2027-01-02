@@ -297,7 +297,9 @@ func WriteCSV(w io.Writer, src RawSource, headerRows, dataRows int, overlay *Ove
 	quoteAll := false
 	if sniffer, ok := src.(delimiterSniffer); ok && hasOtherDelimiter(overlay, head-headerRows, src.Delimiter()) {
 		detected := func(quoteAll bool) (rune, error) {
-			start := &limitedBuffer{limit: csvindex.SniffBytes}
+			// UTF-16 takes up to twice as many bytes as the text they are
+			// looked at as.
+			start := &limitedBuffer{limit: 2 * csvindex.SniffBytes}
 			if err := writeRows(start, 0, head, quoteAll); err != nil && !errors.Is(err, errBufferFull) {
 				return 0, err
 			}
