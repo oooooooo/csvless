@@ -100,6 +100,14 @@ func (s *Set) Sheet(i int) (file *csvindex.File, ready bool, err error) {
 	return nil, false, nil
 }
 
+// Asked reports whether Sheet was ever asked for file i: it is open, or on
+// its way.
+func (s *Set) Asked(i int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.state[i] != notStarted
+}
+
 // Reopen opens file i again, as it is now, and puts it in place of the
 // one open, which it closes; on an error the open one stays. Its header
 // is detected again, unless noHeader was fixed by -header. File i must

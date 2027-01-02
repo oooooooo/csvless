@@ -38,7 +38,7 @@ type bookSheet struct {
 	root       xml.StartElement
 	cells      []bookCell // by row, then column
 	// anchors are the merged ranges, to find the one a cell is in.
-	anchors []mergedRange
+	anchors []cellRange
 	// rowStyles and colStyles are for cells without a style of their own.
 	rowStyles map[int]string
 	colStyles []colStyle
@@ -79,7 +79,7 @@ type bookFormula struct {
 }
 
 // readFormulaBook reads wb's source as it is now. It gives up with
-// errStopped once stop reports true.
+// ErrStopped once stop reports true.
 func (wb *Workbook) readFormulaBook(stop func() bool) (*formulaBook, error) {
 	zr, err := wb.src.archive()
 	if err != nil {
@@ -94,7 +94,7 @@ func (wb *Workbook) readFormulaBook(stop func() bool) (*formulaBook, error) {
 	}
 	for i := range wb.names {
 		if stop() {
-			return nil, errStopped
+			return nil, ErrStopped
 		}
 		formulas, errs := len(b.formulas), len(b.errors)
 		err := b.readSheet(wb, zr, i, stop)
@@ -139,6 +139,9 @@ func (b *formulaBook) readNames(zr *zip.Reader, sheets []string) error {
 	b.names = bookNames{sheets: sheets, defined: map[string][]definedName{}, tables: map[string]sheetRange{}}
 	part := bookPart(zr)
 	var book struct {
+		Sheets []struct {
+			Name string `xml:"name,attr"`
+		} `xml:"sheets>sheet"`
 		Names []struct {
 			Name  string `xml:"name,attr"`
 			Sheet *int   `xml:"localSheetId,attr"`
@@ -151,7 +154,13 @@ func (b *formulaBook) readNames(zr *zip.Reader, sheets []string) error {
 	for _, n := range book.Names {
 		d := definedName{-1, n.Text}
 		if n.Sheet != nil {
-			d.sheet = *n.Sheet
+			// It counts chart sheets, too.
+			if *n.Sheet < 0 || *n.Sheet >= len(book.Sheets) {
+				continue
+			}
+			if d.sheet = slices.Index(sheets, book.Sheets[*n.Sheet].Name); d.sheet < 0 {
+				continue
+			}
 		}
 		key := strings.ToLower(n.Name)
 		b.names.defined[key] = append(b.names.defined[key], d)
@@ -203,7 +212,7 @@ func (b *formulaBook) readSheet(wb *Workbook, zr *zip.Reader, i int, stop func()
 	kind := "" // the cell's t
 	for n := 0; ; n++ {
 		if n%4096 == 0 && stop() {
-			return errStopped
+			return ErrStopped
 		}
 		tok, err := s.next()
 		if err == io.EOF {
@@ -345,8 +354,8 @@ func (sh *bookSheet) styleOf(at gridCell) int {
 // cells are all its first one.
 func (sh *bookSheet) target(at gridCell) gridCell {
 	for _, m := range sh.anchors {
-		if at.in(m.cellRange) {
-			return m.anchor
+		if at.in(m) {
+			return gridCell{m.c1, m.r1}
 		}
 	}
 	return at

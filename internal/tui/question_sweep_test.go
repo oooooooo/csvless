@@ -36,6 +36,8 @@ const (
 	overwriteKeys       = "y: overwrite, other: cancel"
 	overwriteLinkedKeys = "y: overwrite (breaks the hard link), other: cancel"
 	overwriteLinked     = "y: overwrite (breaks hard link), other: cancel"
+	failedKeys          = "w: try again, c: save a copy, other: cancel"
+	failedShort         = "w: retry, c: copy, other: cancel"
 	reopenKeys          = "y: reopen, n: keep this view, q: quit"
 	reopenShort         = "y: reopen, n: keep, q: quit"
 	reopenEditedKeys    = "y: reopen (drops 1 unsaved edit(s)), n: keep this view, q: quit"
@@ -84,6 +86,11 @@ func questionVariants() []questionVariant {
 		t.Cleanup(func() { _ = os.Chmod(path, 0o644) })
 	}
 	linked := func(t *testing.T, path string) { hardLink(t, path, "other.csv") }
+	failing := func(t *testing.T, _ string) {
+		setForTest(t, &syncFile, func(*os.File) error {
+			return &os.PathError{Op: "sync", Path: "x", Err: os.ErrPermission}
+		})
+	}
 	both := func(a, b func(*testing.T, string)) func(*testing.T, string) {
 		return func(t *testing.T, path string) { a(t, path); b(t, path) }
 	}
@@ -150,6 +157,7 @@ func questionVariants() []questionVariant {
 		{"w: all three", conflict(all), asIs, "changed on disk, read-only, hard-linked", conflictLinkedKeys, conflictLinkedShort},
 		{"w: symlink", conflictVia("link.csv"), via("link.csv"), "changed on disk", conflictKeys, conflictShort},
 		{"w: symlink with a long name", conflictVia(longLink), via(longLink), "changed on disk", conflictKeys, conflictShort},
+		{"w: save failed", conflict(failing), asIs, "save failed, permission denied", failedKeys, failedShort},
 		{"prompt: file exists", overwrite(nothing), asIs, "file exists", overwriteKeys, overwriteKeys},
 		{"prompt: read-only", overwrite(readOnly), asIs, "read-only", overwriteKeys, overwriteKeys},
 		{"prompt: hard-linked", overwrite(linked), asIs, "hard-linked", overwriteLinkedKeys, overwriteLinked},

@@ -81,7 +81,7 @@ const (
 		`<row r="4"><c r="B4" t="e"><f t="shared" si="0"></f><v>#N/A</v></c></row>`
 
 	b2Kept = `<c r="B2"><f>Sheet2!A2*2+$A$1</f></c>`
-	b3Kept = `<c r="B3"><f ca="true">Sheet2!A3*2+$A$1</f></c>`
+	b3Kept = `<c r="B3"><f ca="1">Sheet2!A3*2+$A$1</f></c>`
 	b4Kept = `<c r="B4"><f>Sheet2!A4*2+$A$1</f></c>`
 )
 
@@ -124,14 +124,14 @@ func TestSave_SharedFormulaEdits(t *testing.T) {
 	}{
 		{"a follower", map[[2]int]string{{1, 1}: "=7"}, map[string]string{
 			"B1": `<c r="B1"><f>Sheet2!A1*2+$A$1</f></c>`,
-			"B2": `<c r="B2" t="str"><f>=7</f></c>`,
+			"B2": `<c r="B2" t="str"><f>7</f></c>`,
 		}},
 		{"another cell", map[[2]int]string{{0, 0}: "=7"}, map[string]string{"B2": b2Kept}},
 		{"the first cell and a follower", map[[2]int]string{{0, 1}: "=8", {1, 1}: "=7"}, map[string]string{
-			"B1": `<c r="B1" t="str"><f>=8</f></c>`, "B2": `<c r="B2" t="str"><f>=7</f></c>`, "B3": b3Kept, "B4": b4Kept,
+			"B1": `<c r="B1" t="str"><f>8</f></c>`, "B2": `<c r="B2" t="str"><f>7</f></c>`, "B3": b3Kept, "B4": b4Kept,
 		}},
 		{"every cell", map[[2]int]string{{0, 1}: "=1", {1, 1}: "=2", {2, 1}: "=3", {3, 1}: "=4"}, map[string]string{
-			"B1": `<c r="B1" t="str"><f>=1</f></c>`, "B4": `<c r="B4" t="str"><f>=4</f></c>`,
+			"B1": `<c r="B1" t="str"><f>1</f></c>`, "B4": `<c r="B4" t="str"><f>4</f></c>`,
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -179,7 +179,10 @@ func TestSave_CellsWithoutReferences(t *testing.T) {
 	wb := sharedBook(t, `<row><c><v>1</v></c><c><f t="shared" ref="B1:B2" si="0">A1*2</f></c></row><row><c><v>3</v></c><c><f t="shared" si="0"/></c></row>`, "")
 	ov := edits.New()
 	ov.Set(0, 1, "x")
-	checkCells(t, cellsXML(t, saveTo(t, wb, ov)), map[string]string{"B2": `<c r="B2"><f>A2*2</f></c>`})
+	const want = `<sheetData><row><c><v>1</v></c><c t="s"><v>1</v></c></row><row><c><v>3</v></c><c><f>A2*2</f></c></row></sheetData>`
+	if got := sheetDataXML.FindString(partOf(t, saveTo(t, wb, ov), "xl/worksheets/sheet1.xml")); got != want {
+		t.Errorf("saved as %s\nwant %s", got, want)
+	}
 }
 
 // TestSave_RefusesWhatItCannotUnshare covers formulas that would be lost

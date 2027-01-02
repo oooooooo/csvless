@@ -89,7 +89,7 @@ func (f *File) copyPiece(buf []byte, p piece) (_ []byte, next piece) {
 	}
 	// Looked for after the copy: a save must not write the zeros of a cut
 	// made during it.
-	if !f.readable(rowEnd) {
+	if !f.readable(rowEnd) || p.last && !f.endsRow(p.end) {
 		return buf, failed
 	}
 	return buf, p

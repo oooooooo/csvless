@@ -68,7 +68,7 @@ func (wb *Workbook) entryOf(sheet, dr, col, headerRows int) (format entryFormat,
 			return entryFormat{}, ref, false
 		}
 	}
-	style, err := wb.xf.GetCellStyle(name, ref)
+	style, _, err := cellStyle(wb.xf, name, ref)
 	if err != nil || isTextStyle(wb.xf, style) {
 		return entryFormat{}, ref, false
 	}

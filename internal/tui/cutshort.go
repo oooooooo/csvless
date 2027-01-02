@@ -171,6 +171,7 @@ func (m *Model) reopen() tea.Cmd {
 	if key := m.ownKey(owner); key != "" {
 		delete(m.conflicts, key)
 		delete(m.refused, key)
+		delete(m.failed, key)
 	}
 	m.resetView()
 	m.setStatus(statusNeutral, "reopened %s", m.filename)

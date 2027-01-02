@@ -11,8 +11,9 @@ import (
 
 // TestPreviewer_RereadsAFileChangedInPlace covers another program
 // rewriting the workbook file in place (same file, new contents) during
-// a session: a save reads the new contents, so the formulas and values read
-// for an earlier request must not be used any more.
+// a session: the formulas and values read for an earlier request must not be
+// used any more. The values are checked against a session of the new file, as
+// this one's save is refused (see Workbook.changed).
 func TestPreviewer_RereadsAFileChangedInPlace(t *testing.T) {
 	write := func(path string, a1 int) string {
 		xf := excelize.NewFile()
@@ -48,5 +49,10 @@ func TestPreviewer_RereadsAFileChangedInPlace(t *testing.T) {
 	b1, c1 := PreviewCell{0, 0, 1}, PreviewCell{0, 0, 2}
 	checkAgainstSave(t, wb, p, PreviewSnapshot{Edits: map[PreviewCell]string{b1: "=A1"}}, 1)
 	write(path, 2000) // a different size too
-	checkAgainstSave(t, wb, p, PreviewSnapshot{Edits: map[PreviewCell]string{b1: "=A1", c1: "=A1+1"}}, 2)
+	now, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = now.Close() })
+	checkAgainstSave(t, now, p, PreviewSnapshot{Edits: map[PreviewCell]string{b1: "=A1", c1: "=A1+1"}}, 2)
 }

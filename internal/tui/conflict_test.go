@@ -56,9 +56,12 @@ func readFile(t *testing.T, path string) string {
 // newer file, and the other changes were lost without a word. The save is
 // now refused and the file left as it is.
 func TestStartSave_RefusesAFileChangedOnDisk(t *testing.T) {
+	const writtenInPlace = "written in place, same size"
 	cases := map[string]func(t *testing.T, path string){
 		"replaced": func(t *testing.T, path string) { replaceFile(t, path, "h\nOTHER\n") },
-		"written in place, same size": func(t *testing.T, path string) {
+		// The version opened can't be read any more, so there is no
+		// overwriting with it either.
+		writtenInPlace: func(t *testing.T, path string) {
 			writeInPlace(t, path, "h\nb\n")
 			later := time.Now().Add(time.Hour)
 			if err := os.Chtimes(path, later, later); err != nil {
@@ -79,8 +82,12 @@ func TestStartSave_RefusesAFileChangedOnDisk(t *testing.T) {
 			before := readFile(t, path)
 
 			msg := m.startSave(path)().(saveResultMsg)
-			if !errors.Is(msg.err, ErrChangedOnDisk) {
-				t.Errorf("save err = %v, want ErrChangedOnDisk", msg.err)
+			want := ErrChangedOnDisk
+			if name == writtenInPlace {
+				want = csvindex.ErrMoved
+			}
+			if !errors.Is(msg.err, want) {
+				t.Errorf("save err = %v, want %v", msg.err, want)
 			}
 			if got := readFile(t, path); got != before {
 				t.Errorf("file = %q after the refused save, want %q", got, before)

@@ -86,12 +86,7 @@ func readStringKinds(zr *zip.Reader, stop func() bool) ([]cellKind, error) {
 	if err != nil {
 		return nil, err
 	}
-	part := ""
-	for _, r := range rels {
-		if strings.HasSuffix(r.Type, "/sharedStrings") {
-			part = r.part(path.Dir(bookPart(zr)))
-		}
-	}
+	part := stringsIn(rels, path.Dir(bookPart(zr)))
 	if part == "" {
 		return nil, nil
 	}
@@ -122,7 +117,7 @@ func readStringKinds(zr *zip.Reader, stop func() bool) ([]cellKind, error) {
 		}
 		if se, ok := tok.(xml.StartElement); ok && se.Name.Local == "si" {
 			if len(kinds)%4096 == 0 && stop() {
-				return nil, errStopped
+				return nil, ErrStopped
 			}
 			var si sharedString
 			if err := d.DecodeElement(&si, &se); err != nil {
@@ -140,8 +135,10 @@ type sharedString struct {
 }
 
 // String is the text with its _xHHHH_ escapes decoded, as excelize reads it.
-func (s sharedString) String() string {
-	return stringEscape.ReplaceAllStringFunc(s.T+strings.Join(s.R, ""), func(esc string) string {
+func (s sharedString) String() string { return unescapeText(s.T + strings.Join(s.R, "")) }
+
+func unescapeText(s string) string {
+	return stringEscape.ReplaceAllStringFunc(s, func(esc string) string {
 		n, _ := strconv.ParseUint(esc[2:6], 16, 16)
 		return string(rune(n))
 	})

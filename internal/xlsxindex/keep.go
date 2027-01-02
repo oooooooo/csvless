@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -21,9 +22,10 @@ import (
 // is not all there is: it drops a sort in an autofilter or the password of a
 // protected workbook, and writes a sheet protection that leaves out what it
 // forbids as one that allows it. So a save takes from excelize only what an
-// edit changes, the cells of the edited sheets, and keeps the rest of those
-// sheets, the workbook and its styles as the file has them. EPPlus and
-// Apache POI keep a sheet's XML around its cells in the same way.
+// edit changes, the edited cells and the texts new to the shared strings, and
+// keeps the rest of the sheets, the workbook and its styles as the file has
+// them. EPPlus and Apache POI keep a sheet's XML around its cells in the same
+// way.
 
 // writeKeeping writes xf to w through kw (see keptParts).
 func writeKeeping(w io.Writer, xf *excelize.File, kw *keepingWriter) error {
@@ -108,9 +110,10 @@ func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
 func partKey(name string) string { return strings.ToLower(strings.TrimPrefix(name, "/")) }
 
-// keptParts is what a save with edits on the sheets edited keeps, by
-// partKey.
-func (wb *Workbook) keptParts(edited map[int]bool) (*keepingWriter, error) {
+// keptParts is what a save keeps, with edits at the cells edited of each
+// sheet, by index, in order by row and column. sheets is the XML of those
+// sheets, as prepareForEdits leaves it.
+func (wb *Workbook) keptParts(edited map[int][]gridCell, sheets map[int][]byte) (*keepingWriter, error) {
 	zr, err := wb.src.archive()
 	if err != nil {
 		return nil, err
@@ -150,12 +153,31 @@ func (wb *Workbook) keptParts(edited map[int]bool) (*keepingWriter, error) {
 		parts[partKey(r.part(dir))] = asItWas(part)
 	}
 
-	for i := range edited {
-		data, part, err := wb.sheetXML(i, "<")
+	texts := stringsIn(rels, dir)
+	for _, f := range zr.File {
+		if partKey(f.Name) != partKey(texts) || len(edited) == 0 {
+			continue
+		}
+		data, err := readPart(zr, f.Name)
+		if err == nil {
+			data, err = toUTF8(data)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", f.Name, err)
+		}
+		if keep, ok := keepStrings(data); ok {
+			parts[partKey(stringsPart)] = keep // see findStrings
+		}
+	}
+
+	places := map[string][]gridCell{} // two sheets may be the same part
+	for _, i := range slices.Sorted(maps.Keys(edited)) {
+		part, err := sheetPart(zr, wb.names[i])
 		if err != nil {
 			return nil, err
 		}
-		keep, err := keepAroundCells(data)
+		places[part] = inOrder(append(places[part], edited[i]...))
+		keep, err := keepUnedited(sheets[i], places[part])
 		if errors.Is(err, errNoCells) {
 			continue // not a valid sheet; excelize writes one
 		}
@@ -189,6 +211,29 @@ func readPart(zr *zip.Reader, name string) ([]byte, error) {
 	}
 	defer func() { _ = f.Close() }()
 	return io.ReadAll(f)
+}
+
+// keepUnedited is the keptPart of a sheet, whose XML without formula
+// results is data: that, with excelize's cells at places.
+func keepUnedited(data []byte, places []gridCell) (keptPart, error) {
+	around, err := keepAroundCells(data)
+	if err != nil {
+		return nil, err
+	}
+	return func(out io.Writer, written []byte) error {
+		var changes []change
+		cells, err := writtenCells(written, places)
+		if err == nil {
+			changes, err = spliceCells(data, cells)
+		}
+		if errors.Is(err, errUnclear) {
+			return around(out, written)
+		}
+		if err != nil {
+			return err
+		}
+		return writeChanged(out, data, changes)
+	}, nil
 }
 
 const sheetDataPlace = "worksheet/sheetData"

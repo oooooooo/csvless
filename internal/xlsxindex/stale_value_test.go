@@ -56,8 +56,8 @@ func TestSave_FormulaOverAValueDropsTheOldValue(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = xf.Close() })
-			if got, err := xf.GetCellFormula("Sheet1", "B1"); err != nil || got != "=A1*3" {
-				t.Errorf("saved formula = %q, %v, want =A1*3", got, err)
+			if got, err := xf.GetCellFormula("Sheet1", "B1"); err != nil || got != "A1*3" {
+				t.Errorf("saved formula = %q, %v, want A1*3", got, err)
 			}
 			if got, err := xf.GetCellValue("Sheet1", "B1", excelize.Options{RawCellValue: true}); err != nil || got != "" {
 				t.Errorf("saved result = %q, %v, want none", got, err)

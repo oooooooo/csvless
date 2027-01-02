@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -63,6 +64,9 @@ type clipState struct {
 	// made meanwhile, started once copying is taken in.
 	copying  *copyJob
 	copyNext *string
+	// copied is the latest y's value if that ends in a line break (see
+	// pastedValue), or "".
+	copied string
 
 	closed bool // Close has run
 }
@@ -89,6 +93,19 @@ type clipboardWrittenMsg struct{ job *copyJob }
 
 const copyingStatus = "copying to the clipboard…"
 
+// pastedValue is what p makes of text, the clipboard's: a program's output
+// ends in a line break that is no part of the value, so one is left out, as
+// VisiData does. It stays in what y copied from a cell, which has it.
+func (m *Model) pastedValue(text string) string {
+	if m.clip.copied != "" && withLF(text) == withLF(m.clip.copied) {
+		return text
+	}
+	if line, ok := strings.CutSuffix(text, "\n"); ok {
+		return strings.TrimSuffix(line, "\r")
+	}
+	return text
+}
+
 // cancelCopies drops the copies of earlier y's still waiting, for a
 // formula's result or behind the copy running: the latest y wins, a
 // refused or failed one too, and one waiting would land after it.
@@ -108,6 +125,10 @@ func (m *Model) clipCtx() context.Context {
 // startCopy puts value on the clipboard in the background, after the copy
 // running now, if any.
 func (m *Model) startCopy(value string) tea.Cmd {
+	m.clip.copied = ""
+	if strings.HasSuffix(value, "\n") {
+		m.clip.copied = value
+	}
 	m.setStatus(statusNeutral, copyingStatus)
 	if m.clip.copying != nil {
 		m.clip.copyNext = &value

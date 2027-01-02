@@ -520,20 +520,35 @@ func TestCutShort_RepeatedSearchFindsTheCut(t *testing.T) {
 func TestCutShort_WhileIndexing(t *testing.T) {
 	t.Chdir(t.TempDir())
 	content := "h\n" + strings.Repeat("1234567\n", 4_000_000)
-	writeSJIS(t, "t.csv", content)
-	f, err := csvindex.Open("t.csv", csvindex.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	var m *Model
+	var f *csvindex.File
 	t.Cleanup(func() { _ = f.Close() })
-	m := New("t.csv", "t.csv", f, true, false, false, false)
-	m.width, m.height = 80, 10
-	m.Init()
-	// One truncate, as the file was up to there: cutTo empties the file
-	// before writing, and the indexer may find it empty.
-	if err := os.Truncate("t.csv", 2+8*5); err != nil {
-		testenv.SkipIfMapped(t, err)
-		t.Fatal(err)
+	for try := 1; ; try++ {
+		writeSJIS(t, "t.csv", content)
+		var err error
+		if f, err = csvindex.Open("t.csv", csvindex.Options{}); err != nil {
+			t.Fatal(err)
+		}
+		m = New("t.csv", "t.csv", f, true, false, false, false)
+		m.width, m.height = 80, 10
+		m.Init()
+		// One truncate, as the file was up to there: cutTo empties the file
+		// before writing, and the indexer may find it empty.
+		if err := os.Truncate("t.csv", 2+8*5); err != nil {
+			testenv.SkipIfMapped(t, err)
+			t.Fatal(err)
+		}
+		if !f.Indexed() || isCut(f) {
+			break
+		}
+		// The indexer was done before the cut, with nothing left to find.
+		if try == 20 {
+			t.Skip("the file is always indexed before it is cut")
+		}
+		_ = f.Close()
+		if err := os.Remove("t.csv"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	awaitReopenQuestion(t, m, "t.csv", 0)
 	m.handleKey(key("n"))

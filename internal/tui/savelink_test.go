@@ -1085,7 +1085,8 @@ func mustStat(t *testing.T, path string) os.FileInfo {
 // link and then rewritten through its other name: the question went on
 // saying only "hard-linked", and its "o", refused as changed on disk,
 // said so too, so a second "o" overwrote the outside change without the
-// user ever being told of it. The question names the change.
+// user ever being told of it. The question names the change. "o" can't
+// save either: the session reads its rows from the file written over.
 func TestSave_HardLinkedThenChangedOnDisk(t *testing.T) {
 	t.Chdir(t.TempDir())
 	if err := os.WriteFile("test.csv", []byte("h\na\n"), 0o644); err != nil {
@@ -1103,8 +1104,14 @@ func TestSave_HardLinkedThenChangedOnDisk(t *testing.T) {
 	}
 	_, save := m.handleKey(key("o"))
 	runCmd(t, m, save)
-	if got := readFile(t, "test.csv"); got != "h\nEDIT\n" {
-		t.Errorf("file = %q, want o (asked about the change) to have saved (%s)", got, m.statusMsg)
+	if got := readFile(t, "test.csv"); got != "h\nEXTERNAL CHANGE\n" {
+		t.Errorf("file = %q, want the outside change kept (%s)", got, m.statusMsg)
+	}
+	if got, _ := m.overlay.Get(0, 0); got != "EDIT" {
+		t.Errorf("the edit is %q, want it kept", got)
+	}
+	if frame := m.View().Content; !strings.Contains(frame, "changed by another program") || !strings.Contains(frame, "y: reopen") {
+		t.Errorf("the screen doesn't ask to reopen:\n%s", frame)
 	}
 	if got := readFile(t, "other.csv"); got != "h\nEXTERNAL CHANGE\n" {
 		t.Errorf("the other name = %q, want the outside change kept there", got)
@@ -1122,7 +1129,10 @@ func TestSave_ChangedAgainAfterTheQuestion(t *testing.T) {
 	m := newTestModelOpening(t, "test.csv")
 	hardLink(t, "test.csv", "other.csv")
 	editAndAutosave(t, m, 0, 0, "a", "EDIT")
-	writeInPlace(t, "other.csv", "h\nFIRST CHANGE\n")
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes("other.csv", later, later); err != nil {
+		t.Fatal(err)
+	}
 	m.handleKey(key("w"))
 	replaceFile(t, "test.csv", "h\nSECOND CHANGE\n")
 	_, save := m.handleKey(key("o"))
@@ -1347,9 +1357,12 @@ func TestSave_OpenedSymlinkToNothingAtAll(t *testing.T) {
 			if save != nil {
 				runCmd(t, m, save)
 			}
-			if _, cmd := m.handleKey(key("w")); cmd != nil {
-				runCmd(t, m, cmd)
+			m.handleKey(key("w"))
+			if frame := m.View().Content; !strings.Contains(frame, "save failed, symbolic link to an empty path") || !strings.Contains(frame, "w: try again") {
+				t.Errorf("w doesn't ask about the failed save:\n%s", frame)
 			}
+			_, again := m.handleKey(key("w"))
+			runCmd(t, m, again)
 			_ = m.View()
 			if !m.dirty || m.statusKind != statusError || !strings.Contains(m.statusMsg, "empty path") {
 				t.Errorf("dirty = %v, status = %q; want the edits kept and the empty link named", m.dirty, m.statusMsg)
