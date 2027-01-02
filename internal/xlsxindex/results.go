@@ -67,7 +67,7 @@ func (wb *Workbook) prepareSheet(xf *excelize.File, sheetIdx int, edited []gridC
 		if part, err = sheetPart(zr, wb.names[sheetIdx]); err != nil {
 			return err
 		}
-		xf.Pkg.Store(part, withoutMerges(whole))
+		xf.Pkg.Store(part, withReferences(withoutMerges(whole)))
 		return nil
 	}
 	sf, err := readSharedFormulas(data)
@@ -84,7 +84,7 @@ func (wb *Workbook) prepareSheet(xf *excelize.File, sheetIdx int, edited []gridC
 	}
 	if whole != nil {
 		sheets[sheetIdx] = data
-		data = withoutMerges(data)
+		data = withReferences(withoutMerges(data))
 	}
 	xf.Pkg.Store(part, data)
 	if edited == nil {

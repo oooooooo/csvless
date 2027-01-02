@@ -232,6 +232,9 @@ func (wb *Workbook) filledMerges(sheet int, stop <-chan struct{}) map[gridCell]c
 //     returns the ranges, and those it did so for.
 func (wb *Workbook) sheetToCSV(i int) (content []byte, merges []cellRange, filled map[gridCell]cellRange, err error) {
 	xf, sheet := wb.xf, wb.names[i]
+	if err := wb.tidySheet(xf, i); err != nil {
+		return nil, nil, nil, err
+	}
 	rows, err := xf.Rows(sheet)
 	if err != nil {
 		return nil, nil, nil, err
