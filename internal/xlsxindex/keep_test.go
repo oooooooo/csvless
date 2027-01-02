@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"io"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -113,7 +114,9 @@ func TestSave_KeepsAllButTheCells(t *testing.T) {
 				return string(b)
 			}
 
-			rest := func(s string) string { return sheetDataXML.ReplaceAllString(strings.Replace(s, "<!-- </sheetData> in -->", "", 1), "|") }
+			rest := func(s string) string {
+				return sheetDataXML.ReplaceAllString(strings.Replace(s, "<!-- </sheetData> in -->", "", 1), "|")
+			}
 			was, is := decode(path, "xl/worksheets/sheet1.xml"), decode(saved, "xl/worksheets/sheet1.xml")
 			if rest(was) != rest(is) || !strings.Contains(rest(is), "|") {
 				t.Errorf("beside its cells, Sheet1 was\n%s\nis\n%s", rest(was), rest(is))
@@ -187,6 +190,117 @@ func checkXML(t *testing.T, path string) {
 				}
 			}
 		}
+	}
+}
+
+// TestSave_StrictOnlyInNames covers a Strict workbook whose calculation
+// chain excelize writes anew, a cell holding the name of the other form, and
+// a Transitional workbook that only mentions Strict.
+func TestSave_StrictOnlyInNames(t *testing.T) {
+	strict := strings.NewReplacer(transitionalMain, strictMain, transitionalRels, strictRels)
+	for name, change := range map[string]func(string) string{
+		"Strict": func(s string) string {
+			return strings.ReplaceAll(strict.Replace(s), "TEXT", ` xmlns="`+transitionalMain+`"`)
+		},
+		"Strict in a comment": func(s string) string {
+			return strings.ReplaceAll(strings.Replace(s, "</workbook>", "<!-- "+strictMain+" --></workbook>", 1), "TEXT", transitionalMain)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			src := buildWorkbook(t, func(xf *excelize.File) {
+				set(t, xf, "A1", "TEXT")
+				set(t, xf, "A2", "other")
+				for _, c := range []string{"B1", "B2"} {
+					if err := xf.SetCellFormula("Sheet1", c, "=1+1"); err != nil {
+						t.Fatal(err)
+					}
+				}
+			})
+			path := t.TempDir() + "/strict.xlsx"
+			rewriteArchive(t, src, path, change)
+			addCalcChain(t, path, strings.Contains(partOf(t, path, "xl/_rels/workbook.xml.rels"), strictRels))
+			wb, err := Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = wb.Close() })
+			ov := edits.New()
+			ov.Set(0, 1, "edited")
+			saved := saveTo(t, wb, ov)
+			main := partRoot(t, saved, "xl/workbook.xml")
+			for _, part := range []string{"xl/calcChain.xml", "xl/sharedStrings.xml", "xl/worksheets/sheet1.xml"} {
+				if got := partRoot(t, saved, part); got != main {
+					t.Errorf("%s is in %q, the workbook in %q", part, got, main)
+				}
+			}
+			if was, is := shown(t, path), shown(t, saved); was[0][0] != is[0][0] || !strings.Contains(is[0][0], transitionalMain) {
+				t.Errorf("A1 was %q, is %q", was[0][0], is[0][0])
+			}
+			// Opening it again hides a changed text: excelize reads either
+			// name as the Transitional one.
+			if sst := partOf(t, saved, "xl/sharedStrings.xml"); !strings.Contains(strings.SplitN(sst, "<si>", 2)[1], transitionalMain) {
+				t.Errorf("shared strings = %s", sst)
+			}
+			if rels := partOf(t, saved, "xl/_rels/workbook.xml.rels"); strings.Contains(rels, strictRels) != (main == strictMain) || strings.Contains(rels, transitionalRels) == (main == strictMain) {
+				t.Errorf("relationships = %s", rels)
+			}
+		})
+	}
+}
+
+// partRoot is the namespace of a part's first element.
+func partRoot(t *testing.T, path, name string) string {
+	t.Helper()
+	d := xml.NewDecoder(strings.NewReader(partOf(t, path, name)))
+	for {
+		tok, err := d.Token()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if se, ok := tok.(xml.StartElement); ok {
+			return se.Name.Space
+		}
+	}
+}
+
+// addCalcChain adds the list of formula cells Excel writes, for B1 and B2,
+// to the workbook at path.
+func addCalcChain(t *testing.T, path string, strict bool) {
+	t.Helper()
+	main, rels := transitionalMain, transitionalRels
+	if strict {
+		main, rels = strictMain, strictRels
+	}
+	chain := `<calcChain xmlns="` + main + `"><c r="B1" i="1"/><c r="B2" i="1"/></calcChain>`
+	out := path + ".new"
+	rewriteArchive(t, path, out, strings.NewReplacer(
+		"docProps/app.xml", "xl/calcChain.xml", // in place of a part no save needs
+	).Replace)
+	zr, err := zip.OpenReader(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = zr.Close() }()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, e := range zr.File {
+		text := partOf(t, out, e.Name)
+		switch e.Name {
+		case "xl/calcChain.xml":
+			text = chain
+		case "xl/_rels/workbook.xml.rels":
+			text = strings.Replace(text, "</Relationships>", `<Relationship Id="rId99" Type="`+rels+`/calcChain" Target="calcChain.xml"/></Relationships>`, 1)
+		}
+		w, err := zw.Create(e.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(w, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(zw.Close(), os.WriteFile(path, buf.Bytes(), 0o600)); err != nil {
+		t.Fatal(err)
 	}
 }
 

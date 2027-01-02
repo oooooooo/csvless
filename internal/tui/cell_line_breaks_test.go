@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,7 +56,10 @@ func TestEdit_KeepsTheLineBreaksOfACell(t *testing.T) {
 		{"both kinds", "a\r\nb\nc", "a\nb\nc\n", "c", "C", "a\r\nb\nC"},
 		{"both kinds, a line more", "a\r\nb\nc\r\nd", "a\nb\nc\nd\n", "b", "b\nx", "a\r\nb\nx\r\nc\r\nd"},
 		{"both kinds, a line less", "a\r\nb\nc\r\nd", "a\nb\nc\nd\n", "b\n", "", "a\r\nc\r\nd"},
-		{"both kinds, two lines and one more", "a\nb\r\nc\nd\r\ne", "a\nb\nc\nd\ne\n", "b\nc\nd", "B\nx\nc\nD", "a\nB\r\nx\r\nc\nD\r\ne"},
+		{"both kinds, two lines and one more", "a\nb\r\nc\nd\r\ne", "a\nb\nc\nd\ne\n", "b\nc\nd", "B\nx\nc\nD", "a\nB\r\nx\nc\nD\r\ne"},
+		{"both kinds, a line more and one less", "a\r\nb\nc\r\nd", "a\nb\nc\nd\n", "b\nc\nd", "x\nb\nc", "a\r\nx\nb\nc"},
+		{"both kinds, two lines changed", "a\r\nb\nc\r\nd", "a\nb\nc\nd\n", "b\nc", "B\nC", "a\r\nB\nC\r\nd"},
+		{"both kinds, two lines swapped", "a\nb\r\nc\nd", "a\nb\nc\nd\n", "b\nc", "c\nb", "a\nc\nb\r\nd"},
 		{"a CR typed", "a\nb", "a\nb\n", "a", "a\r", "a\r\nb"},
 		{"CRs before a CRLF", "a\r\r\nb", "a\nb\n", "b", "B", "a\r\r\nB"},
 		{"LF", "a\nb", "a\nb\n", "b", "B", "a\nB"},
@@ -77,7 +82,7 @@ func TestEdit_KeepsTheLineBreaksOfACell(t *testing.T) {
 				t.Errorf("shown as %q, want %q", got, shown)
 			}
 			scanned, _ := m.scanEdits()
-			if got, ok := scanned.Get(row, 0); ok && got != shown {
+			if got, ok := scanned.Get(row, 0); tc.old != tc.changed && (!ok || got != shown) {
 				t.Errorf("searched as %q, want %q", got, shown)
 			}
 			again := strings.ReplaceAll(strings.ReplaceAll(shown, "\r\n", "\n"), "\r\n", "\n") + "\n"
@@ -111,7 +116,7 @@ func TestEdit_KeepsTheLineBreaksOfACell(t *testing.T) {
 				t.Errorf("shown as %q, want %q", got, shown)
 			}
 			scanned, _ := m.scanEdits()
-			if got, ok := scanned.Get(0, 0); ok && got != shown {
+			if got, ok := scanned.Get(0, 0); tc.old != tc.changed && (!ok || got != shown) {
 				t.Errorf("searched as %q, want %q", got, shown)
 			}
 			pressSave(t, m, "w")
@@ -158,6 +163,45 @@ func TestEdit_AnEditorThatOnlySavesChangesNothing(t *testing.T) {
 			}
 			if got, err := readEditTempFile(path, v); err != nil || got != v {
 				t.Errorf("%s: %q became %q, %v", name, v, got, err)
+			}
+		}
+	}
+}
+
+// TestRestoreLineBreaks_EveryLineLeftKeepsItsOwn changes, adds and removes
+// lines at random in cells with both kinds of line break.
+func TestRestoreLineBreaks_EveryLineLeftKeepsItsOwn(t *testing.T) {
+	r := rand.New(rand.NewPCG(1, 2))
+	for range 20000 {
+		breaks := map[string]string{}
+		var original, edited []string
+		n := 2 + r.IntN(8)
+		for i := range n {
+			line := fmt.Sprint("line", i)
+			breaks[line] = []string{"\n", "\r\n", "\r\r\n"}[r.IntN(3)]
+			original = append(original, line)
+			switch r.IntN(6) {
+			case 0: // removed
+			case 1:
+				edited = append(edited, fmt.Sprint("changed", i))
+			case 2:
+				edited = append(edited, fmt.Sprint("new", i), line)
+			default:
+				edited = append(edited, line)
+			}
+		}
+		var was strings.Builder
+		for _, line := range original[:n-1] {
+			was.WriteString(line + breaks[line])
+		}
+		was.WriteString(original[n-1])
+		got := restoreLineBreaks(was.String(), strings.Join(edited, "\n"))
+		if text := editorText(got); text != strings.Join(edited, "\n") {
+			t.Fatalf("%q edited to %q became %q", was.String(), edited, got)
+		}
+		for _, line := range edited[:max(len(edited)-1, 0)] {
+			if want, ok := breaks[line]; ok && line != original[n-1] && !strings.Contains("\n"+got, "\n"+line+want) {
+				t.Fatalf("%q edited to %q became %q: %s had %q", was.String(), edited, got, line, want)
 			}
 		}
 	}

@@ -2915,12 +2915,13 @@ func restoreLineBreaks(original, edited string) string {
 		wasEnd--
 		isEnd--
 	}
-	// Where original has each line between those, if lines came or went.
-	at := map[string][]int{}
-	if wasEnd-from != isEnd-from {
-		for i := from; i < wasEnd; i++ {
-			at[was[i]] = append(at[was[i]], i)
-		}
+	// Where original has each line between those, and edited has it last.
+	at, last := map[string][]int{}, map[string]int{}
+	for i := from; i < wasEnd; i++ {
+		at[was[i]] = append(at[was[i]], i)
+	}
+	for i := from; i < isEnd; i++ {
+		last[is[i]] = i
 	}
 	var out strings.Builder
 	next := from // the first line of original not yet passed
@@ -2933,14 +2934,20 @@ func restoreLineBreaks(original, edited string) string {
 		switch {
 		case i >= isEnd:
 			k = i - isEnd + wasEnd
-		case i >= from && wasEnd != isEnd:
+		case i >= from:
 			places := at[line]
 			n, _ := slices.BinarySearch(places, next)
-			if same = n < len(places); same {
-				next = places[n] + 1
+			switch {
+			case n < len(places): // not changed
 				k = places[n]
-			} else {
+				next = k + 1
+			case n > 0: // moved up
+				k = places[n-1]
+			case next < wasEnd && last[was[next]] <= i: // in place of one gone
 				k = next
+				next++
+			default: // new
+				k, same = next, false
 			}
 		}
 		if k >= len(crs) {

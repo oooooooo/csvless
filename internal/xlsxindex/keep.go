@@ -10,9 +10,11 @@ import (
 	"io/fs"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/xuri/excelize/v2"
+	"golang.org/x/net/html/charset"
 )
 
 // excelize writes a part it has read anew from what it knows of it, which
@@ -59,10 +61,14 @@ type keepingWriter struct {
 	err    error // excelize loses that of a part
 }
 
+// rewritten are the parts, beside relationships and those of keptParts, that
+// excelize may write anew for an edit.
+var rewritten = []string{"xl/sharedstrings.xml", "xl/calcchain.xml"}
+
 func (w *keepingWriter) Create(name string) (io.Writer, error) {
 	out, err := w.Writer.Create(name)
 	keep := w.parts[partKey(name)]
-	if keep == nil && w.strict && (strings.HasSuffix(partKey(name), ".rels") || partKey(name) == "xl/sharedstrings.xml") {
+	if keep == nil && w.strict && (strings.HasSuffix(partKey(name), ".rels") || slices.Contains(rewritten, partKey(name))) {
 		keep = func(out io.Writer, written []byte) error {
 			_, err := toStrict.WriteString(out, string(written))
 			return err
@@ -82,11 +88,13 @@ func (w *keepingWriter) Create(name string) (io.Writer, error) {
 
 // toStrict undoes what excelize does to the names in the parts it writes
 // anew: it knows only those of the Transitional form, and a workbook with
-// both is in neither.
+// both is in neither. With the quote, which excelize escapes in a text, they
+// are found only where they are names.
 var toStrict = strings.NewReplacer(
-	transitionalRels+"/extended-properties", strictRels+"/extendedProperties",
-	transitionalRels, strictRels,
-	transitionalMain, strictMain,
+	` Type="`+transitionalRels+`/extended-properties"`, ` Type="`+strictRels+`/extendedProperties"`,
+	` Type="`+transitionalRels+`/`, ` Type="`+strictRels+`/`,
+	` xmlns:r="`+transitionalRels+`"`, ` xmlns:r="`+strictRels+`"`,
+	` xmlns="`+transitionalMain+`"`, ` xmlns="`+strictMain+`"`,
 )
 
 const (
@@ -120,7 +128,7 @@ func (wb *Workbook) keptParts(edited map[int]bool) (*keepingWriter, error) {
 		}
 	}
 	parts[partKey(book)] = asItWas(data)
-	kw.strict = bytes.Contains(data, []byte(strictMain))
+	kw.strict = rootSpace(data) == strictMain
 
 	// No edit adds a style, so a cell's stays the one of its number.
 	dir, file := path.Split(book)
@@ -157,6 +165,21 @@ func (wb *Workbook) keptParts(edited map[int]bool) (*keepingWriter, error) {
 		parts[partKey(part)] = keep
 	}
 	return kw, nil
+}
+
+// rootSpace is the namespace of the first element of data, or "".
+func rootSpace(data []byte) string {
+	d := xml.NewDecoder(bytes.NewReader(data))
+	d.CharsetReader = charset.NewReaderLabel
+	for {
+		tok, err := d.Token()
+		if err != nil {
+			return ""
+		}
+		if se, ok := tok.(xml.StartElement); ok {
+			return se.Name.Space
+		}
+	}
 }
 
 func readPart(zr *zip.Reader, name string) ([]byte, error) {
