@@ -830,6 +830,13 @@ func (f *File) Cell(i, col int) (value string, err error) {
 	return readRow(f, i, func(span []byte) (string, error) { return cellOf(span, col, f.delimiter), nil })
 }
 
+// CellAsWritten is Cell with the line breaks inside quotes as the file has
+// them, where Cell has an LF for a CRLF: what an edit of the cell starts
+// from, so that it changes no other.
+func (f *File) CellAsWritten(i, col int) (value string, err error) {
+	return readRow(f, i, func(span []byte) (string, error) { return cellAsWrittenOf(span, col, f.delimiter), nil })
+}
+
 // readRow decodes row i of f from its bytes.
 func readRow[T any](f *File, i int, decode func(span []byte) (T, error)) (row T, err error) {
 	mu := f.mu.row(i)

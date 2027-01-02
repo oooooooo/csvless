@@ -52,16 +52,17 @@ func (m *Model) computedValue(dr, col int) (value string, ok bool) {
 // a number shows in the cell's number format, as it will once saved, and one
 // starting with "=" shows what it calculates to, not the "=..." text, so
 // a formula typed into a cell visibly became a calculation. While it is
-// being calculated it shows previewPendingText. It falls back to the raw
+// being calculated it shows previewPendingText. A CRLF shows as an LF, as in
+// a cell read from the file. It falls back to the raw
 // text for a plain CSV session, a value that isn't formula-shaped, or a
 // formula that failed to calculate: better to show what was typed than
 // nothing.
 func (m *Model) previewOverlayValue(dr, col int, raw string) string {
 	if m.workbook == nil {
-		return raw
+		return withLF(raw)
 	}
 	if !strings.HasPrefix(raw, "=") {
-		return m.workbook.ShownEdit(m.sheetIndex, dr, col, m.headerRows, raw)
+		return withLF(m.workbook.ShownEdit(m.sheetIndex, dr, col, m.headerRows, raw))
 	}
 	if !m.previewReady() {
 		return previewPendingText
