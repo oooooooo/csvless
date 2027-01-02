@@ -1,6 +1,7 @@
 package xlsxindex
 
 import (
+	"fmt"
 	"math"
 	"regexp"
 	"strconv"
@@ -459,40 +460,42 @@ func (e *entryFormats) dayOf(year, month, day string) (float64, bool) {
 	return n, n >= 1
 }
 
-// dateText is the day and time v as an editor is given them, to the
-// millisecond as Excel keeps a time, if parseDate reads v back from that.
+// dateText is the day and time v as an editor is given them, if parseDate
+// reads v back from that. The seconds have as many decimals as v needs: what
+// is left out here is lost from the cell when another part of it is edited.
 func (e *entryFormats) dateText(format entryFormat, v float64) (string, bool) {
 	if v < 0 {
 		return "", false
 	}
 	days, rest := math.Modf(v)
-	milliseconds := int(math.Round(rest * 86400 * 1000))
-	seconds := milliseconds / 1000
-	clock := func(hours int) string {
-		n := strconv.Itoa
-		two := func(i int) string { return strings.Repeat("0", 2-min(len(n(i)), 2)) + n(i) }
-		text := two(hours+seconds/3600) + ":" + two(seconds/60%60) + ":" + two(seconds%60)
-		if part := milliseconds % 1000; part > 0 {
-			text += "." + n(1000 + part)[1:]
-		}
-		return text
-	}
-	text := ""
+	hours, day := 0, ""
 	switch {
 	case format.elapsed && days < 400:
-		text = clock(int(days) * 24)
+		hours = int(days) * 24
 	case days == 0 && rest > 0:
-		text = clock(0)
 	default:
-		day, err := excelize.ExcelDateToTime(days, e.date1904)
+		date, err := excelize.ExcelDateToTime(days, e.date1904)
 		if err != nil {
 			return "", false
 		}
-		text = day.Format("2006-01-02")
-		if milliseconds > 0 {
-			text += " " + clock(0)
+		day = date.Format("2006-01-02")
+	}
+	// One in the last of the 15 digits a number is kept to, and what the
+	// arithmetic adds.
+	near := 1.01 * math.Pow(10, math.Floor(math.Log10(max(v, 1e-9)))-14)
+	for decimals, unit := 0, 1; decimals <= 11; decimals, unit = decimals+1, unit*10 {
+		units := int(math.Round(rest * 86400 * float64(unit)))
+		seconds := units / unit
+		text := day
+		if day == "" || units > 0 {
+			text = strings.TrimSpace(fmt.Sprintf("%s %02d:%02d:%02d", day, hours+seconds/3600, seconds/60%60, seconds%60))
+		}
+		if decimals > 0 {
+			text += fmt.Sprintf(".%0*d", decimals, units%unit)
+		}
+		if back, ok := e.parseDate(format, text); ok && math.Abs(back-v) <= near {
+			return text, true
 		}
 	}
-	back, ok := e.parseDate(format, text)
-	return text, ok && math.Abs(back-v) < 1.0/86400/1000
+	return "", false
 }
