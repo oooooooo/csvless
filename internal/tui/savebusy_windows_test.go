@@ -208,6 +208,7 @@ func TestSave_HeldFile(t *testing.T) {
 	if left, err := os.ReadDir(filepath.Dir(path)); err != nil || len(left) != 1 {
 		t.Errorf("the folder holds %v, %v, want test.csv only", left, err)
 	}
+	m.handleKey(key("w")) // asks: try again, or save a copy
 	_, again := m.handleKey(key("w"))
 	runCmd(t, m, again)
 	if got := readFile(t, path); got != "h\nEDIT\n" {

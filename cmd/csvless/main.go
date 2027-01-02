@@ -687,9 +687,21 @@ func withoutColumns(row []string, cols []int) []string {
 // Bubble Tea's own SIGINT and SIGTERM handler is off: it got the signal
 // too, and could end Run before ctx kept the signal, and csvless then
 // exited 0 (SIGTERM) or 1 (SIGINT) instead of by the signal.
-func runProgram(ctx context.Context, model *tui.Model) error {
+//
+// Edits not saved yet when a signal or a failure ends it, rather than the
+// user's answer, are kept in files of their own, as nano's are in
+// <name>.save and vim's in its swap file.
+func runProgram(ctx context.Context, model *tui.Model) (err error) {
 	defer func() {
 		model.Close(ctx)
+		for _, note := range model.EndNotes() {
+			fmt.Fprintln(os.Stderr, "csvless:", layout.EscapeControls(note, ""))
+		}
+		if err != nil || ctx.Err() != nil {
+			for _, note := range model.KeepUnsaved() {
+				fmt.Fprintln(os.Stderr, "csvless:", layout.EscapeControls(note, ""))
+			}
+		}
 		for _, path := range model.KeptEdits() {
 			fmt.Fprintln(os.Stderr, "csvless: the text of an edit not made is in", layout.EscapeControls(path, ""))
 		}
@@ -699,7 +711,7 @@ func runProgram(ctx context.Context, model *tui.Model) error {
 	}
 	readKeysFromConsole()
 	model.OnEditor(lendTerminal)
-	_, err := newProgram(model, tea.WithContext(ctx), tea.WithoutSignalHandler()).Run()
+	_, err = newProgram(model, tea.WithContext(ctx), tea.WithoutSignalHandler()).Run()
 	return err
 }
 
