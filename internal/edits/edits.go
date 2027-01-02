@@ -450,7 +450,7 @@ func writeSpliced(bw *bufio.Writer, src RawSource, rawRow func(int) ([]byte, []b
 			}
 			continue
 		}
-		quoted, err := serializeField(sb, src.ReadBack(cell), width, src.Delimiter(), quoteAll)
+		quoted, err := serializeField(sb, src.ReadBack(cell), width, src.Delimiter(), needsQuotes(cell, fileRow, col, src.Delimiter(), quoteAll))
 		if err != nil {
 			return err
 		}
@@ -602,7 +602,7 @@ func writeWhole(bw *bufio.Writer, src RawSource, fileRow int, fields []string, t
 	quoted := make([]string, len(fields))
 	for i, f := range fields {
 		var err error
-		if quoted[i], err = serializeField(sb, src.ReadBack(f), len(fields), src.Delimiter(), quoteAll); err != nil {
+		if quoted[i], err = serializeField(sb, src.ReadBack(f), len(fields), src.Delimiter(), needsQuotes(f, fileRow, i, src.Delimiter(), quoteAll)); err != nil {
 			return err
 		}
 	}
@@ -652,14 +652,24 @@ func serializeRecord(sb *strings.Builder, fields []string, delimiter rune) (stri
 // fields, quoted as serializeRecord quotes it there: alone, an empty cell
 // is `""`; in a wider record a second, empty field stands in for the
 // rest, so an empty cell stays unquoted, and the delimiter it leaves
-// after cell is cut off. quoteAll quotes a cell with any delimiter a file
-// can be detected with in it, not only its own.
-func serializeField(sb *strings.Builder, cell string, fieldCount int, delimiter rune, quoteAll bool) (string, error) {
+// after cell is cut off. quote quotes a cell encoding/csv wouldn't (see
+// needsQuotes).
+func serializeField(sb *strings.Builder, cell string, fieldCount int, delimiter rune, quote bool) (string, error) {
 	quoted, err := serializeCell(sb, cell, fieldCount, delimiter)
-	if err == nil && quoteAll && !strings.HasPrefix(quoted, `"`) && mayReadAsDelimiter(cell, delimiter) {
+	if err == nil && quote && !strings.HasPrefix(quoted, `"`) {
 		quoted = `"` + quoted + `"` // without a quote in it, or it would have them
 	}
 	return quoted, err
+}
+
+// needsQuotes reports whether cell, to be written at fileRow and col, would
+// read as something else without quotes around it that encoding/csv doesn't
+// put there: as the file's byte order mark, which a U+FEFF at its very
+// start is taken for (PapaParse quotes one too), or, with quoteAll, as
+// cells separated by another delimiter.
+func needsQuotes(cell string, fileRow, col int, delimiter rune, quoteAll bool) bool {
+	return fileRow == 0 && col == 0 && strings.HasPrefix(cell, "\ufeff") ||
+		quoteAll && mayReadAsDelimiter(cell, delimiter)
 }
 
 func serializeCell(sb *strings.Builder, cell string, fieldCount int, delimiter rune) (string, error) {
