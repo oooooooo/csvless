@@ -138,6 +138,17 @@ func fieldStartsOf(span []byte, delimiter rune, limit int) ([]string, error) {
 // cellOf is the whole value of field col of fieldStartsOf(span), "" if
 // span has fewer fields.
 func cellOf(span []byte, col int, delimiter rune) (value string) {
+	return decodedCellOf(span, col, delimiter, decodeQuotedFieldBytes)
+}
+
+// cellAsWrittenOf is cellOf with a CRLF left as it is.
+func cellAsWrittenOf(span []byte, col int, delimiter rune) (value string) {
+	return decodedCellOf(span, col, delimiter, func(raw []byte) []byte {
+		return replacePairs(raw[1:len(raw)-1], `""`, '"')
+	})
+}
+
+func decodedCellOf(span []byte, col int, delimiter rune, unquote func(raw []byte) []byte) (value string) {
 	span = withoutLastCR(span)
 	if col < 0 || len(span) == 0 {
 		return ""
@@ -149,7 +160,7 @@ func cellOf(span []byte, col int, delimiter rune) (value string) {
 			return true
 		}
 		if quoted {
-			field = decodeQuotedFieldBytes(field)
+			field = unquote(field)
 		}
 		value = string(field)
 		return false

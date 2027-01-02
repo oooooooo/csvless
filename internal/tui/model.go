@@ -2680,7 +2680,7 @@ func (m *Model) scanEdits() (edited *edits.Overlay, ready bool) {
 	if !m.previewReady() {
 		return nil, false
 	}
-	if m.workbook == nil || m.shownEdits().Len() == 0 {
+	if m.shownEdits().Len() == 0 {
 		return m.shownEdits().Clone(), true
 	}
 	c := edits.New()
@@ -2814,7 +2814,7 @@ func trimEditorOutput(b []byte, original string) string {
 	if !strings.HasPrefix(original, bom) {
 		s = strings.TrimPrefix(s, bom)
 	}
-	if !strings.Contains(original, "\r") && allCRLF(s) {
+	if !strings.Contains(original, "\r\n") && !strings.HasSuffix(original, "\r") && allCRLF(s) {
 		s = strings.ReplaceAll(s, "\r\n", "\n")
 	}
 	if t, ok := strings.CutSuffix(s, "\n"); ok {
@@ -2862,7 +2862,7 @@ func writeEditTempFile(value string) (path string, err error) {
 		return "", err
 	}
 	path = tmp.Name()
-	_, writeErr := tmp.WriteString(value + "\n")
+	_, writeErr := tmp.WriteString(editorText(value) + "\n")
 	closeErr := tmp.Close()
 	if writeErr != nil || closeErr != nil {
 		_ = os.Remove(path)
@@ -2878,8 +2878,88 @@ func readEditTempFile(path, original string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return trimEditorOutput(content, original), nil
+	return restoreLineBreaks(original, trimEditorOutput(content, editorText(original))), nil
 }
+
+// crBreaks matches a line break with CRs in front of its LF: more than one
+// is what writing a CRLF as text on Windows makes.
+var crBreaks = regexp.MustCompile(`\r+\n`)
+
+// editorText is a cell's value as an editor is given it: without the CRs in
+// front of an LF, which restoreLineBreaks puts back. They can't be left for
+// the editor to keep: nano makes every line break of a file the same as it
+// saves, Windows editors write CRLFs, and the file ends in an LF (see
+// trimEditorOutput), so others would show each CR of a CRLF cell.
+func editorText(value string) string { return crBreaks.ReplaceAllString(value, "\n") }
+
+// restoreLineBreaks gives each line of edited, made from editorText of
+// original, the line break it had in original. A changed line keeps its own,
+// and a new one gets that of the line beside it. A CR the user typed in
+// front of an LF stays as it is.
+func restoreLineBreaks(original, edited string) string {
+	if !strings.Contains(original, "\r\n") {
+		return edited
+	}
+	was, is := strings.Split(original, "\n"), strings.Split(edited, "\n")
+	crs := make([]string, len(was)-1) // of each line break, in front of its LF
+	for i := range crs {
+		text := strings.TrimRight(was[i], "\r")
+		was[i], crs[i] = text, was[i][len(text):]
+	}
+	from := 0
+	for from < min(len(was), len(is)) && was[from] == is[from] {
+		from++
+	}
+	wasEnd, isEnd := len(was), len(is)
+	for wasEnd > from && isEnd > from && was[wasEnd-1] == is[isEnd-1] {
+		wasEnd--
+		isEnd--
+	}
+	// Where original has each line between those, if lines came or went.
+	at := map[string][]int{}
+	if wasEnd-from != isEnd-from {
+		for i := from; i < wasEnd; i++ {
+			at[was[i]] = append(at[was[i]], i)
+		}
+	}
+	var out strings.Builder
+	next := from // the first line of original not yet passed
+	for i, line := range is {
+		out.WriteString(line)
+		if i == len(is)-1 {
+			break
+		}
+		k, same := i, true // the line of original whose line break it gets
+		switch {
+		case i >= isEnd:
+			k = i - isEnd + wasEnd
+		case i >= from && wasEnd != isEnd:
+			places := at[line]
+			n, _ := slices.BinarySearch(places, next)
+			if same = n < len(places); same {
+				next = places[n] + 1
+				k = places[n]
+			} else {
+				k = next
+			}
+		}
+		if k >= len(crs) {
+			k, same = len(crs)-1, false
+		}
+		cr := crs[k]
+		if !same && cr != "" {
+			cr = "\r"
+		}
+		if !strings.HasSuffix(line, "\r") {
+			out.WriteString(cr)
+		}
+		out.WriteByte('\n')
+	}
+	return out.String()
+}
+
+// withLF is s with an LF for every CRLF, as the grid shows a cell.
+func withLF(s string) string { return strings.ReplaceAll(s, "\r\n", "\n") }
 
 // startExternalEdit opens the current cell in $EDITOR (or defaultEditor if unset):
 // its value is written to a temp file, the editor runs with the terminal
@@ -6597,19 +6677,26 @@ func (m *Model) cellFormula(dr, col int) (string, bool) {
 // has the computed result, with no way to tell it apart from a plain value
 // cell holding that same string — and the whole number behind one in a
 // number format, which may show it rounded (see xlsxindex.Workbook.EditText).
-// Falls back to cellValue for every other cell. ok is false when the cell can't be
-// read.
+// Any other cell is given as it is, with the line breaks it has, where
+// cellValue has an LF for a CRLF. ok is false when the cell can't be read.
 func (m *Model) editSeedValue(dr, col int) (value string, ok bool) {
 	if formula, ok := m.cellFormula(dr, col); ok {
 		return formula, true
 	}
+	edit, edited := m.shownEdits().Get(dr, col)
 	if m.workbook != nil {
-		edit, edited := m.shownEdits().Get(dr, col)
 		if text, ok := m.workbook.EditText(m.sheetIndex, dr, col, m.headerRows, edit, edited); ok {
 			return text, true
 		}
 	}
-	return m.cellValue(dr, col)
+	if edited && strings.Contains(edit, "\r\n") {
+		return edit, true
+	}
+	if value, ok := m.editedValue(dr, col); ok {
+		return value, true
+	}
+	value, err := m.file.CellAsWritten(dr+m.headerRows, col)
+	return value, err == nil
 }
 
 // enteredValue is the edit that typed typed into data row dr, column col of

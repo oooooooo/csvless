@@ -315,6 +315,20 @@ func (wb *Workbook) Save(w io.Writer, overlays map[int]*edits.Overlay, headerRow
 	if err := checkTexts(overlays, headerRows); err != nil {
 		return err
 	}
+	edited := map[int]bool{}
+	for i, ov := range overlays {
+		if ov != nil && ov.Len() > 0 {
+			if i < 0 || i >= len(wb.names) {
+				return fmt.Errorf("sheet index %d out of range", i)
+			}
+			edited[i] = true
+		}
+	}
+	// Before the workbook is in memory as well: this reads the sheets' XML.
+	kw, err := wb.keptParts(edited)
+	if err != nil {
+		return err
+	}
 	// A workbook of its own, read from the file as opened: writing the
 	// edits into wb.xf instead kept them there, so a later save after U
 	// still wrote an undone edit.
@@ -323,7 +337,7 @@ func (wb *Workbook) Save(w io.Writer, overlays map[int]*edits.Overlay, headerRow
 		return err
 	}
 	defer func() { _ = xf.Close() }()
-	return xf.Write(w)
+	return writeKeeping(w, xf, kw)
 }
 
 // withEdits opens a workbook of its own from the file as opened (see

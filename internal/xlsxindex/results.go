@@ -45,15 +45,7 @@ func (wb *Workbook) prepareForEdits(xf *excelize.File, cells []cellEdit, headerR
 			return fmt.Errorf("sheet %q: %w", name, err)
 		}
 	}
-	// Ask for a calculation, as openpyxl does. The other settings are read
-	// first because excelize drops some when given only this one.
-	calc, err := xf.GetCalcProps()
-	if err != nil {
-		return err
-	}
-	full := true
-	calc.FullCalcOnLoad = &full
-	return xf.SetCalcProps(&calc)
+	return nil
 }
 
 func (wb *Workbook) prepareSheet(xf *excelize.File, sheetIdx int, edited []gridCell) error {

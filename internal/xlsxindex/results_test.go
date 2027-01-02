@@ -150,7 +150,7 @@ func TestSave_KeepsCalculationSettings(t *testing.T) {
 	ov := edits.New()
 	ov.Set(0, 0, "x")
 	got := regexp.MustCompile(`<calcPr[^>]*>`).FindString(partOf(t, saveTo(t, wb, ov), "xl/workbook.xml"))
-	for _, want := range []string{`calcId="191029"`, `calcMode="manual"`, `iterate="true"`, `iterateCount="7"`, `iterateDelta="0.5"`, `fullCalcOnLoad="true"`} {
+	for _, want := range []string{`calcId="191029"`, `calcMode="manual"`, `iterate="1"`, `iterateCount="7"`, `iterateDelta="0.5"`, `fullCalcOnLoad="true"`} {
 		if !strings.Contains(got, want) {
 			t.Errorf("calcPr = %s, want %s", got, want)
 		}
