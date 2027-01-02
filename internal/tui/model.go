@@ -2835,7 +2835,7 @@ func (m *Model) pasteFromClipboard() tea.Cmd {
 		return nil
 	}
 	dr, col := m.editHome(m.sheetIndex, m.dataRow(m.row), m.col)
-	m.overlay.Set(dr, col, m.enteredValue(m.sheetIndex, dr, col, value))
+	m.overlay.Set(dr, col, m.enteredValue(m.sheetIndex, dr, col, m.pastedValue(value)))
 	m.dirty = true
 	m.invalidateRow(dr)
 	m.setStatus(statusSuccess, "pasted from clipboard")

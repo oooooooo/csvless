@@ -1390,6 +1390,8 @@
 - `y` は現在セルの値(Overlay 優先、`cellValue`)をシステムクリップボードへコピー、`p` はクリップボードの内容を現在セルへ書き込む
   (`copyCellToClipboard`/`pasteFromClipboard`)。`p` は `v` の確定と
   同じ扱いで、自動保存の条件も同じ
+- `p` は末尾の改行を 1 つ取り除く(`pastedValue`)。コマンドの出力は改行で終わり、値の一部ではない。VisiData も取り除くが、前後の空白も
+  すべて消すので、そこは合わせない。`y` でコピーした値と同じなら、セル自身の改行なので残す
 - **クリップボードは Neovim と同じく、コピーは裏で動かし、貼り付けは待つ。どちらも時間切れで諦める**
   (`internal/clip`、`internal/tui/clipboard.go`、#3)。
   以前は `atotto/clipboard` を `Update` の中で時間制限なしに呼んでいたため、ヘルパー
