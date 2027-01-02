@@ -72,8 +72,8 @@ func TestEntry_AnyTextInAnyFormat(t *testing.T) {
 			continue
 		}
 		got, err := strconv.ParseFloat(wb.EnteredValue(0, row, 0, 0, text), 64)
-		const millisecond = 1.0 / 86400 / 1000
-		if near := math.Abs(got - v); err != nil || near > millisecond || wb.entries.of(wb.xf, row).kind != dateEntry && near > 1e-10 {
+		// Two in the last of the 15 digits a number is kept to.
+		if near := 2 * math.Pow(10, math.Floor(math.Log10(math.Max(math.Abs(v), 1e-9)))-14); err != nil || math.Abs(got-v) > near {
 			t.Errorf("row %d: %v is edited as %q, and read back as %v", row, v, text, got)
 		}
 	}
