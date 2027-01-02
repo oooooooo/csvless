@@ -75,10 +75,10 @@ func TestFailedEdit_AtEveryWidth(t *testing.T) {
 
 // TestFailedEdit_LeavesNoFileOfNothingWritten: vim's :cq, or an editor
 // that isn't there. One that only changed the line breaks wrote nothing
-// either.
+// either, and there is nothing to keep of a cell emptied.
 func TestFailedEdit_LeavesNoFileOfNothingWritten(t *testing.T) {
-	crlf := "1\r\n"
-	for name, text := range map[string]*string{"untouched": nil, "line breaks": &crlf} {
+	crlf, empty, lineBreak := "1\r\n", "", "\n"
+	for name, text := range map[string]*string{"untouched": nil, "line breaks": &crlf, "emptied": &empty, "emptied, by vim": &lineBreak} {
 		t.Run(name, func(t *testing.T) {
 			_, m := newTestModelAt(t, "t.csv", "a\n1\n")
 			m.width, m.height = 200, 10

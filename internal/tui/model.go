@@ -2990,7 +2990,7 @@ func (m *Model) keepEditFile() (kept string) {
 		return ""
 	}
 	text, err := readEditTempFile(m.editPath, m.editSeed)
-	if errors.Is(err, fs.ErrNotExist) || err == nil && text == m.editSeed {
+	if errors.Is(err, fs.ErrNotExist) || err == nil && (text == "" || text == m.editSeed) {
 		m.removeEditFile()
 		return ""
 	}
