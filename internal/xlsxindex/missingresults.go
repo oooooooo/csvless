@@ -2,6 +2,7 @@ package xlsxindex
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/xuri/excelize/v2"
 )
@@ -74,19 +75,23 @@ func fillResults(record []string, results []rowResult) []string {
 		for len(record) < r.col {
 			record = append(record, "")
 		}
-		if record[r.col-1] == "" {
+		if readsEmpty(record[r.col-1]) {
 			record[r.col-1] = r.value
 		}
 	}
 	return record
 }
 
+// readsEmpty reports whether v is what excelize reads an empty cell as:
+// nothing, or the blanks an accounting format puts around a text.
+func readsEmpty(v string) bool { return strings.Trim(v, " ") == "" }
+
 // holdsEmptyFormula reports whether a cell in record, worksheet row row,
 // that reads as empty holds a formula. Cells with a value skip the lookup,
 // so a densely filled sheet pays nothing for it.
 func holdsEmptyFormula(xf *excelize.File, sheet string, row int, record []string) bool {
 	for i, v := range record {
-		if v != "" {
+		if !readsEmpty(v) {
 			continue
 		}
 		formula, err := xf.GetCellFormula(sheet, gridCell{i + 1, row}.String())

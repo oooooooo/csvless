@@ -2076,14 +2076,14 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.sheetOverlays[msg.sheet] = ov
 			}
 			row, col := m.editHome(msg.sheet, msg.row, msg.col)
-			ov.Set(row, col, msg.value)
+			ov.Set(row, col, m.enteredValue(msg.sheet, row, col, msg.value))
 			m.sheetDirty[msg.sheet] = true
 			m.autosaveDue[msg.sheet] = true
 			m.setStatus(statusNeutral, "edit kept on %q, not saved yet", m.sheetNames[msg.sheet])
 			return m, nil
 		}
 		row, col := m.editHome(msg.sheet, msg.row, msg.col)
-		m.overlay.Set(row, col, msg.value)
+		m.overlay.Set(row, col, m.enteredValue(msg.sheet, row, col, msg.value))
 		m.dirty = true
 		m.invalidateRow(row)
 		// $EDITOR's own save (":wq" or equivalent) already carries the
@@ -2680,10 +2680,13 @@ func (m *Model) scanEdits() (edited *edits.Overlay, ready bool) {
 	if !m.previewReady() {
 		return nil, false
 	}
-	if computed == nil {
+	if m.workbook == nil || m.shownEdits().Len() == 0 {
 		return m.shownEdits().Clone(), true
 	}
-	c := computed.Clone()
+	c := edits.New()
+	if computed != nil {
+		c = computed.Clone()
+	}
 	m.shownEdits().Each(func(row, col int, v string) { c.Set(row, col, m.previewOverlayValue(row, col, v)) })
 	return c, true
 }
@@ -2740,7 +2743,7 @@ func (m *Model) pasteFromClipboard() tea.Cmd {
 		return nil
 	}
 	dr, col := m.editHome(m.sheetIndex, m.dataRow(m.row), m.col)
-	m.overlay.Set(dr, col, value)
+	m.overlay.Set(dr, col, m.enteredValue(m.sheetIndex, dr, col, value))
 	m.dirty = true
 	m.invalidateRow(dr)
 	m.setStatus(statusSuccess, "pasted from clipboard")
@@ -6592,14 +6595,31 @@ func (m *Model) cellFormula(dr, col int) (string, bool) {
 // column col's starting content: the formula behind the cell, if it has
 // one, so it can actually be seen and edited — cellValue alone only ever
 // has the computed result, with no way to tell it apart from a plain value
-// cell holding that same string. Falls back to cellValue for every other
-// cell, exactly as before this existed. ok is false when the cell can't be
+// cell holding that same string — and the whole number behind one in a
+// number format, which may show it rounded (see xlsxindex.Workbook.EditText).
+// Falls back to cellValue for every other cell. ok is false when the cell can't be
 // read.
 func (m *Model) editSeedValue(dr, col int) (value string, ok bool) {
 	if formula, ok := m.cellFormula(dr, col); ok {
 		return formula, true
 	}
+	if m.workbook != nil {
+		edit, edited := m.shownEdits().Get(dr, col)
+		if text, ok := m.workbook.EditText(m.sheetIndex, dr, col, m.headerRows, edit, edited); ok {
+			return text, true
+		}
+	}
 	return m.cellValue(dr, col)
+}
+
+// enteredValue is the edit that typed typed into data row dr, column col of
+// sheet makes: in an xlsx cell with a number format, the number it means
+// there (see xlsxindex.Workbook.EnteredValue).
+func (m *Model) enteredValue(sheet, dr, col int, typed string) string {
+	if m.workbook == nil {
+		return typed
+	}
+	return m.workbook.EnteredValue(sheet, dr, col, m.headerRows, typed)
 }
 
 // renderExpandedCell shows a cell's full content (per AGENTS.md, "v/Enter:

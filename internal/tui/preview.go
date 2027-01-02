@@ -48,7 +48,8 @@ func (m *Model) computedValue(dr, col int) (value string, ok bool) {
 }
 
 // previewOverlayValue is cellValue's and preparedRow's shared resolution
-// for a raw overlay value at data row dr, column col: an xlsx edit
+// for a raw overlay value at data row dr, column col: an xlsx edit that is
+// a number shows in the cell's number format, as it will once saved, and one
 // starting with "=" shows what it calculates to, not the "=..." text, so
 // a formula typed into a cell visibly became a calculation. While it is
 // being calculated it shows previewPendingText. It falls back to the raw
@@ -56,8 +57,11 @@ func (m *Model) computedValue(dr, col int) (value string, ok bool) {
 // formula that failed to calculate: better to show what was typed than
 // nothing.
 func (m *Model) previewOverlayValue(dr, col int, raw string) string {
-	if m.workbook == nil || !strings.HasPrefix(raw, "=") {
+	if m.workbook == nil {
 		return raw
+	}
+	if !strings.HasPrefix(raw, "=") {
+		return m.workbook.ShownEdit(m.sheetIndex, dr, col, m.headerRows, raw)
 	}
 	if !m.previewReady() {
 		return previewPendingText

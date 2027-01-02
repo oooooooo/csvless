@@ -58,6 +58,8 @@ type Workbook struct {
 	sharedMu sync.Mutex
 	shared   map[int]*sharedFormulas // see sharedFormulaAt
 
+	entries entryFormats
+
 	// calcMissing is calculateMissing, run once, when a sheet needs it.
 	calcMissing func() ([]map[int][]rowResult, error)
 
@@ -305,7 +307,8 @@ func (wb *Workbook) sheetToCSV(i int) (content []byte, merges []cellRange, fille
 // written as a number, since SUM leaves out numbers stored as texts; what
 // may be a code rather than a number stays a text, exactly as typed: a
 // postal code with a zero in front, or anything in a cell that holds or is
-// formatted as text (see isNumberEdit).
+// formatted as text (see isNumberEdit). What is typed into a cell with a
+// number format is made a number before (see EnteredValue).
 //
 // A text a cell can't hold fails it with an *UnsavableTextError.
 func (wb *Workbook) Save(w io.Writer, overlays map[int]*edits.Overlay, headerRows int) error {
@@ -436,17 +439,21 @@ func isNumberIn(xf *excelize.File, sheet string, e cellEdit, headerRows int, mer
 			ref = m.GetStartAxis() // where the edit is written
 		}
 	}
-	kind, err := xf.GetCellType(sheet, ref)
-	if err != nil {
+	if text, err := holdsText(xf, sheet, ref); err != nil || text {
 		return false, err
-	}
-	if kind == excelize.CellTypeSharedString || kind == excelize.CellTypeInlineString || kind == excelize.CellTypeFormula {
-		if text, err := xf.GetCellValue(sheet, ref, excelize.Options{RawCellValue: true}); err != nil || text != "" {
-			return false, err
-		}
 	}
 	style, err := xf.GetCellStyle(sheet, ref)
 	return err == nil && !isTextStyle(xf, style), err
+}
+
+// holdsText reports whether the cell at ref holds a text that isn't empty.
+func holdsText(xf *excelize.File, sheet, ref string) (bool, error) {
+	kind, err := xf.GetCellType(sheet, ref)
+	if err != nil || kind != excelize.CellTypeSharedString && kind != excelize.CellTypeInlineString && kind != excelize.CellTypeFormula {
+		return false, err
+	}
+	text, err := xf.GetCellValue(sheet, ref, excelize.Options{RawCellValue: true})
+	return text != "", err
 }
 
 // nameCalcChainSheets writes out the sheet of every entry in xf's list of
