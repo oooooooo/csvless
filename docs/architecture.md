@@ -1332,16 +1332,22 @@
   micro(zyedidia/clipper)は両方とも待つ。`atotto/clipboard` も止める手段を持たない。そこで
   Neovim の形に、時間切れだけを足した:
   - ヘルパーの選び方は `atotto/clipboard` v0.1.4 の順(pbcopy、Wayland なら wl-copy、xclip、
-    xsel、Termux、WSL の clip.exe)で、自前で `exec.CommandContext` で起動する
+    xsel、Termux、WSL なら Windows のもの)で、自前で `exec.CommandContext` で起動する
     (`clip.Write`/`clip.Read`)。atotto と Neovim・Helix が違う所は Neovim・Helix に倣う:
     xclip・xsel は `$DISPLAY` があるときだけ選ぶ(X サーバーの無い WSL で失敗する xclip ではなく
-    clip.exe を選ぶ)、wl-copy には `--type text/plain` を付ける(付けないと中身から型を推測し、
+    powershell.exe を選ぶ)、wl-copy には `--type text/plain` を付ける(付けないと中身から型を推測し、
     `<html>` のようなセルを HTML として渡す)、powershell.exe には `-NoProfile -NoLogo` を付ける
   - macOS の pbcopy・pbpaste は文字コードをロケールで決めるので、Neovim に倣い `LC_ALL` を外して `LC_CTYPE=UTF-8` で動かす。以前は
     `LANG` が無いか UTF-8 でないと、日本語が化けてコピーされ、`?` になって貼られた
   - Helix と同じく別セッション(`setsid`)で起動するので端末のシグナルは届かず、時間切れや終了時
     にはプロセスグループごと kill する(ヘルパーを包むシェルスクリプトが起動した xclip も止まる)。
     ヘルパーが返った後に、残った子がパイプを持っていても、期限が来たらグループごと kill する
+  - WSL では、`powershell.exe` の `Get-Clipboard -Raw`・`Set-Clipboard` と、UTF-8 を Base64 にした文字列でやり取りする
+    (`windowsHelper`)。以前の `Get-Clipboard` の出力は Windows のコードページ(日本語版は CP932)なので、日本語が化け(または
+    断られ)、CP932 に無い文字は `?` になり、改行も書き換わった。Base64 で読むのは pyperclip と同じ。コピーに `clip.exe` を
+    使わないのは Codex と同じ: 文字コードを推測で決め、改行も変える。`[Console]::OutputEncoding` を UTF-8 に変える案は、
+    端末のコンソールの設定まで変えるので採らない。画像などテキストでないものは `the clipboard has no text` と断る
+    (以前は空文字列が貼られ、セルが空になった)。空のセルを `y` でコピーした後の `p` も、区別できないので断る
     (os/exec はヘルパーが返った後は止めず、`WaitDelay` まで待つので、期限を過ぎていた)。
     期限を過ぎて返った結果は使わない。子が自分で別のセッションに移ってパイプを持っていると
     グループの kill は届かず、`WaitDelay`(500ms)まで期限を過ぎる

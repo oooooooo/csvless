@@ -5,6 +5,7 @@ package clip
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -22,11 +23,9 @@ import (
 // helper is the clipboard's helper programs, as argv.
 type helper struct {
 	copy, paste []string
-	// trimCRLF drops the line break powershell.exe's Get-Clipboard adds
-	// to what it prints. atotto drops the last two bytes whatever they
-	// are; only a CRLF is dropped here, so text ending in a bare LF keeps
-	// its last character.
-	trimCRLF bool
+	// base64 marks a helper that takes and prints the text, in UTF-8, as
+	// base64 (see windowsHelper).
+	base64 bool
 	// x11 marks a helper that needs an X server ($DISPLAY).
 	x11 bool
 }
@@ -41,10 +40,10 @@ var detect = sync.OnceValues(find)
 
 // find chooses the helper in atotto/clipboard v0.1.4's order: pbcopy on
 // macOS; otherwise wl-copy under Wayland, xclip, xsel, Termux's, and last
-// clip.exe with powershell.exe (WSL). Where atotto's choices differ from
-// Neovim's and Helix's, theirs are followed: xclip and xsel only with a
-// display to talk to (WSL with no X server then gets clip.exe, not an
-// xclip that fails), wl-copy told the text is text/plain (left to guess,
+// Windows' clipboard by powershell.exe (WSL). Where atotto's choices differ
+// from Neovim's and Helix's, theirs are followed: xclip and xsel only with
+// a display to talk to (WSL with no X server then gets powershell.exe, not
+// an xclip that fails), wl-copy told the text is text/plain (left to guess,
 // it runs xdg-mime on the text and can offer a cell such as "<html>" as
 // HTML), and powershell.exe kept from loading the user's profile, which
 // is slow and can print into what it returns.
@@ -68,7 +67,7 @@ func find() (*helper, error) {
 		{copy: []string{"xclip", "-in", "-selection", "clipboard"}, paste: []string{"xclip", "-out", "-selection", "clipboard"}, x11: true},
 		{copy: []string{"xsel", "--input", "--clipboard"}, paste: []string{"xsel", "--output", "--clipboard"}, x11: true},
 		{copy: []string{"termux-clipboard-set"}, paste: []string{"termux-clipboard-get"}},
-		{copy: []string{"clip.exe"}, paste: []string{"powershell.exe", "-NoProfile", "-NoLogo", "-Command", "Get-Clipboard"}, trimCRLF: true},
+		windowsHelper(),
 	} {
 		if (display || !h.x11) && found(h.copy[0], h.paste[0]) {
 			return h, nil
@@ -77,11 +76,40 @@ func find() (*helper, error) {
 	return nil, errNoHelper
 }
 
+// windowsHelper is powershell.exe, run from WSL. What it prints is in the
+// code page of Windows, CP932 on a Japanese one, and a character that isn't
+// there is lost ("?"). So the text goes in base64, as pyperclip reads it,
+// with -Raw: Get-Clipboard alone gives lines, and the line breaks are its
+// own. clip.exe, which atotto, Neovim and micro copy with, guesses at the
+// encoding and rewrites line breaks; Codex uses Set-Clipboard instead, for
+// that reason.
+func windowsHelper() *helper {
+	command := func(script string) []string {
+		return []string{"powershell.exe", "-NoProfile", "-NoLogo", "-Command", script}
+	}
+	return &helper{copy: command(windowsCopy), paste: command(windowsPaste), base64: true}
+}
+
+// The messages are csvless's: PowerShell's are in the language and code
+// page of Windows. Get-Clipboard gives $null for an image, or nothing at
+// all, which is no text to paste.
+const (
+	windowsCopy = "try { Set-Clipboard -Value ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd()))) -ErrorAction Stop } " +
+		"catch { [Console]::Error.Write('could not write the Windows clipboard'); exit 1 }"
+	windowsPaste = "try { $t = Get-Clipboard -Raw -ErrorAction Stop } " +
+		"catch { [Console]::Error.Write('could not read the Windows clipboard'); exit 1 }; " +
+		"if ($null -eq $t) { [Console]::Error.Write('the clipboard has no text'); exit 1 }; " +
+		"[Console]::Out.Write([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($t)))"
+)
+
 // Write puts text on the clipboard.
 func Write(ctx context.Context, text string) error {
 	h, err := detect()
 	if err != nil {
 		return err
+	}
+	if h.base64 {
+		text = base64.StdEncoding.EncodeToString([]byte(text))
 	}
 	_, err = run(ctx, h.copy, strings.NewReader(text))
 	return err
@@ -97,11 +125,12 @@ func Read(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	s := string(out)
-	if h.trimCRLF {
-		s = strings.TrimSuffix(s, "\r\n")
+	if h.base64 {
+		if out, err = base64.StdEncoding.DecodeString(string(out)); err != nil { // line breaks are skipped
+			return "", fmt.Errorf("%s: %w", filepath.Base(h.paste[0]), err)
+		}
 	}
-	return s, nil
+	return string(out), nil
 }
 
 // environ is the helper's environment; nil is csvless's own. pbcopy and
