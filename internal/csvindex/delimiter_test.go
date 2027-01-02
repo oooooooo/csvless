@@ -97,11 +97,11 @@ func TestDetectDelimiter_ConsistencyStillBeatsRawFrequency(t *testing.T) {
 }
 
 func TestDetectDelimiter_OnlySniffsLeadingLines(t *testing.T) {
-	// The first sniffLines lines are comma-delimited; a huge run of
+	// The first SniffLines lines are comma-delimited; a huge run of
 	// semicolon-only "noise" after that must not affect the result, since
 	// DetectDelimiter is meant to be O(sample), not O(file).
 	var data []byte
-	for range sniffLines + 5 {
+	for range SniffLines + 5 {
 		data = append(data, []byte("a,b,c\n")...)
 	}
 	for range 100000 {
@@ -109,5 +109,29 @@ func TestDetectDelimiter_OnlySniffsLeadingLines(t *testing.T) {
 	}
 	if got := DetectDelimiter(data); got != ',' {
 		t.Errorf("DetectDelimiter = %q, want ',' (later semicolon-heavy content shouldn't matter)", got)
+	}
+}
+
+// A delimiter inside quotes separates nothing, and a quote that opens no
+// cell hides nothing.
+func TestDetectDelimiter_Quotes(t *testing.T) {
+	for _, tc := range []struct {
+		name, data string
+		want       byte
+	}{
+		{"only inside quotes", "a\n\"x;y;z\"\nc\n", ','},
+		{"more inside than outside", "a,b\n\"x;y;z;w;v\",2\n", ','},
+		{"line breaks inside", "a,b\n\"x;y\nz;w\nv;u\",2\n", ','},
+		{"doubled quotes inside", "a,b\n\"x\"\";y;z;w;v\",2\n", ','},
+		{"at the end without a line break", "\"x;y;z\"", ','},
+		{"CRLF after", "a\r\n\"x;y;z\"\r\n", ','},
+		{"the real one around", "\"a,b,c,d\";2\n\"e,f,g,h\";4\n", ';'},
+		{"inches", "5\" pipe;1\n6\" pipe;2\n", ';'},
+		{"never closed", "\"a;1\nb;2\nc;3\n", ';'},
+		{"closed in the middle of a cell", "\"a\" x;1\n\"b\" y;2\n", ';'},
+	} {
+		if got := DetectDelimiter([]byte(tc.data)); got != tc.want {
+			t.Errorf("%s: DetectDelimiter(%q) = %q, want %q", tc.name, tc.data, got, tc.want)
+		}
 	}
 }

@@ -221,6 +221,13 @@ func (e *CellError) Error() string {
 
 func (e *CellError) Unwrap() error { return e.Err }
 
+// delimiterSniffer is a RawSource that can tell which delimiter a file that
+// starts with the given rows is detected with (see
+// csvindex.File.SniffDelimiter).
+type delimiterSniffer interface {
+	SniffDelimiter(head []byte) rune
+}
+
 // WriteCSV writes headerRows header rows (file rows [0, headerRows), never
 // edited) followed by dataRows data rows to w, in the source's original byte
 // order. A row with no recorded edit is copied out verbatim from src.RawRow —
@@ -237,6 +244,10 @@ func (e *CellError) Unwrap() error { return e.Err }
 // one Shift_JIS code, or bytes that decode to no character, stay as they
 // were outside the edited cells. The caller writes any BOM (see
 // csvindex.File.Preamble).
+//
+// An edited cell among the first rows is quoted for another delimiter in it
+// too, if the file would be detected with that one without the quotes, as
+// DuckDB quotes the '#' its own detection would take for a comment.
 func WriteCSV(w io.Writer, src RawSource, headerRows, dataRows int, overlay *Overlay) error {
 	rawRow := src.RawRow
 	if rows, ok := src.(rawRowsSource); ok {
@@ -245,7 +256,6 @@ func WriteCSV(w io.Writer, src RawSource, headerRows, dataRows int, overlay *Ove
 	editedRows := make(map[int]bool, overlay.Len())
 	overlay.Each(func(row, _ int, _ string) { editedRows[row] = true })
 
-	bw := bufio.NewWriter(w)
 	var sb strings.Builder
 
 	writeRow := func(w io.Writer, fileRow int) (bool, error) {
@@ -262,30 +272,84 @@ func WriteCSV(w io.Writer, src RawSource, headerRows, dataRows int, overlay *Ove
 	if rows, ok := src.(rowWriterSource); ok {
 		writeRow = rows.RowWriter()
 	}
-	writeVerbatim := func(fileRow int) error {
-		ok, err := writeRow(bw, fileRow)
-		if !ok {
-			return fmt.Errorf("row %d unavailable for save", fileRow)
-		}
-		return err
-	}
-
-	for fileRow := range headerRows {
-		if err := writeVerbatim(fileRow); err != nil {
-			return err
-		}
-	}
-	for dataRow := range dataRows {
-		fileRow := dataRow + headerRows
-		if editedRows[dataRow] {
-			if err := writeSpliced(bw, src, rawRow, fileRow, dataRow, overlay, &sb); err != nil {
+	writeRows := func(w io.Writer, from, to int, quoteAll bool) error {
+		bw := bufio.NewWriter(w)
+		for fileRow := from; fileRow < to; fileRow++ {
+			if dataRow := fileRow - headerRows; dataRow >= 0 && editedRows[dataRow] {
+				if err := writeSpliced(bw, src, rawRow, fileRow, dataRow, overlay, quoteAll, &sb); err != nil {
+					return err
+				}
+				continue
+			}
+			ok, err := writeRow(bw, fileRow)
+			if !ok {
+				return fmt.Errorf("row %d unavailable for save", fileRow)
+			}
+			if err != nil {
 				return err
 			}
-		} else if err := writeVerbatim(fileRow); err != nil {
+		}
+		return bw.Flush()
+	}
+
+	rows := headerRows + dataRows
+	head := min(rows, csvindex.SniffLines)
+	quoteAll := false
+	if sniffer, ok := src.(delimiterSniffer); ok && hasOtherDelimiter(overlay, head-headerRows, src.Delimiter()) {
+		detected := func(quoteAll bool) (rune, error) {
+			start := &limitedBuffer{limit: csvindex.SniffBytes}
+			if err := writeRows(start, 0, head, quoteAll); err != nil && !errors.Is(err, errBufferFull) {
+				return 0, err
+			}
+			return sniffer.SniffDelimiter(start.Bytes()), nil
+		}
+		d, err := detected(false)
+		if err == nil && d != src.Delimiter() {
+			d, err = detected(true)
+			quoteAll = d == src.Delimiter()
+		}
+		if err != nil {
 			return err
 		}
 	}
-	return bw.Flush()
+	if err := writeRows(w, 0, head, quoteAll); err != nil {
+		return err
+	}
+	return writeRows(w, head, rows, false)
+}
+
+// hasOtherDelimiter reports whether an edit of the first rows data rows has
+// a delimiter in it that a file can be detected with, other than delimiter.
+func hasOtherDelimiter(overlay *Overlay, rows int, delimiter rune) bool {
+	found := false
+	overlay.Each(func(row, _ int, value string) {
+		found = found || row < rows && mayReadAsDelimiter(value, delimiter)
+	})
+	return found
+}
+
+func mayReadAsDelimiter(value string, delimiter rune) bool {
+	return strings.ContainsFunc(value, func(r rune) bool {
+		return r != delimiter && csvindex.IsCandidateDelimiter(r)
+	})
+}
+
+// errBufferFull is a write to a limitedBuffer that holds all it takes.
+var errBufferFull = errors.New("buffer full")
+
+// limitedBuffer keeps the first limit bytes written to it.
+type limitedBuffer struct {
+	bytes.Buffer
+	limit int
+}
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	room := b.limit - b.Len()
+	if len(p) <= room {
+		return b.Buffer.Write(p)
+	}
+	n, _ := b.Buffer.Write(p[:room])
+	return n, errBufferFull
 }
 
 // ErrBytesNotKept is a save of an edited row that couldn't keep the
@@ -307,7 +371,7 @@ var ErrBytesNotKept = errors.New("its original bytes can't be kept in the edited
 // when the delimiter has no code) is written anew (see writeWhole). A
 // cell EncodeField can't encode fails the save with a *CellError naming
 // it, rather than writing something else.
-func writeSpliced(bw *bufio.Writer, src RawSource, rawRow func(int) ([]byte, []byte, bool), fileRow, dataRow int, overlay *Overlay, sb *strings.Builder) error {
+func writeSpliced(bw *bufio.Writer, src RawSource, rawRow func(int) ([]byte, []byte, bool), fileRow, dataRow int, overlay *Overlay, quoteAll bool, sb *strings.Builder) error {
 	raw, term, ok := rawRow(fileRow)
 	if !ok {
 		return fmt.Errorf("row %d unavailable for save", fileRow)
@@ -367,7 +431,7 @@ func writeSpliced(bw *bufio.Writer, src RawSource, rawRow func(int) ([]byte, []b
 		if nothingToKeep := len(raw) == 0 || shown == 1 && overlay.Has(dataRow, 0); !nothingToKeep {
 			return notKept(fileRow, width, dataRow, overlay)
 		}
-		return writeWhole(bw, src, fileRow, overlay.Apply(dataRow, make([]string, shown)), term, sb)
+		return writeWhole(bw, src, fileRow, overlay.Apply(dataRow, make([]string, shown)), term, quoteAll, sb)
 	}
 	// Pieces of raw, so that a huge cell isn't copied again.
 	var pieces [][]byte
@@ -386,7 +450,7 @@ func writeSpliced(bw *bufio.Writer, src RawSource, rawRow func(int) ([]byte, []b
 			}
 			continue
 		}
-		quoted, err := serializeField(sb, src.ReadBack(cell), width, src.Delimiter())
+		quoted, err := serializeField(sb, src.ReadBack(cell), width, src.Delimiter(), quoteAll)
 		if err != nil {
 			return err
 		}
@@ -531,19 +595,18 @@ func checkEncodable(src RawSource, fileRow int, fields []string, check func(col 
 // encoding, and term: how an edited row is written when it has no
 // original bytes to keep. A cell EncodeField can't encode fails the save
 // with a *CellError naming it.
-func writeWhole(bw *bufio.Writer, src RawSource, fileRow int, fields []string, term []byte, sb *strings.Builder) error {
+func writeWhole(bw *bufio.Writer, src RawSource, fileRow int, fields []string, term []byte, quoteAll bool, sb *strings.Builder) error {
 	if err := checkEncodable(src, fileRow, fields, func(int) bool { return true }); err != nil {
 		return err
 	}
-	readBack := make([]string, len(fields))
+	quoted := make([]string, len(fields))
 	for i, f := range fields {
-		readBack[i] = src.ReadBack(f)
+		var err error
+		if quoted[i], err = serializeField(sb, src.ReadBack(f), len(fields), src.Delimiter(), quoteAll); err != nil {
+			return err
+		}
 	}
-	record, err := serializeRecord(sb, readBack, src.Delimiter())
-	if err != nil {
-		return err
-	}
-	encoded, err := src.EncodeField(record)
+	encoded, err := src.EncodeField(strings.Join(quoted, string(src.Delimiter())))
 	if err != nil {
 		return err
 	}
@@ -589,8 +652,17 @@ func serializeRecord(sb *strings.Builder, fields []string, delimiter rune) (stri
 // fields, quoted as serializeRecord quotes it there: alone, an empty cell
 // is `""`; in a wider record a second, empty field stands in for the
 // rest, so an empty cell stays unquoted, and the delimiter it leaves
-// after cell is cut off.
-func serializeField(sb *strings.Builder, cell string, fieldCount int, delimiter rune) (string, error) {
+// after cell is cut off. quoteAll quotes a cell with any delimiter a file
+// can be detected with in it, not only its own.
+func serializeField(sb *strings.Builder, cell string, fieldCount int, delimiter rune, quoteAll bool) (string, error) {
+	quoted, err := serializeCell(sb, cell, fieldCount, delimiter)
+	if err == nil && quoteAll && !strings.HasPrefix(quoted, `"`) && mayReadAsDelimiter(cell, delimiter) {
+		quoted = `"` + quoted + `"` // without a quote in it, or it would have them
+	}
+	return quoted, err
+}
+
+func serializeCell(sb *strings.Builder, cell string, fieldCount int, delimiter rune) (string, error) {
 	if fieldCount == 1 {
 		return serializeRecord(sb, []string{cell}, delimiter)
 	}
