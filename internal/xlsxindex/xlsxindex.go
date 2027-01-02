@@ -10,6 +10,7 @@ package xlsxindex
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/csv"
 	"encoding/xml"
 	"fmt"
@@ -315,34 +316,51 @@ func (wb *Workbook) Save(w io.Writer, overlays map[int]*edits.Overlay, headerRow
 	if err := checkTexts(overlays, headerRows); err != nil {
 		return err
 	}
-	edited := map[int]bool{}
+	sheets := map[int][]byte{}
 	for i, ov := range overlays {
-		if ov != nil && ov.Len() > 0 {
-			if i < 0 || i >= len(wb.names) {
-				return fmt.Errorf("sheet index %d out of range", i)
-			}
-			edited[i] = true
+		if ov == nil || ov.Len() == 0 {
+			continue
 		}
-	}
-	// Before the workbook is in memory as well: this reads the sheets' XML.
-	kw, err := wb.keptParts(edited)
-	if err != nil {
-		return err
+		if i < 0 || i >= len(wb.names) {
+			return fmt.Errorf("sheet index %d out of range", i)
+		}
+		// Before the workbook is in memory as well.
+		var err error
+		if sheets[i], _, err = wb.sheetXML(i, "<"); err != nil {
+			return err
+		}
 	}
 	// A workbook of its own, read from the file as opened: writing the
 	// edits into wb.xf instead kept them there, so a later save after U
 	// still wrote an undone edit.
-	xf, err := wb.withEdits(overlays, headerRows)
+	xf, edited, err := wb.withEdits(overlays, headerRows, sheets)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = xf.Close() }()
+	kw, err := wb.keptParts(edited, sheets)
+	if err != nil {
+		return err
+	}
 	return writeKeeping(w, xf, kw)
 }
 
+// mergesOf is the merged ranges of a sheet, which MergeHome goes by.
+func (wb *Workbook) mergesOf(sheet int) ([]cellRange, error) {
+	wb.mu.RLock()
+	merges, loaded := wb.merges[sheet], wb.ready[sheet] && wb.errs[sheet] == nil
+	wb.mu.RUnlock()
+	if loaded {
+		return merges, nil
+	}
+	return sheetMerges(wb.xf, wb.names[sheet])
+}
+
 // withEdits opens a workbook of its own from the file as opened (see
-// source) and writes overlays into it: what Save writes out.
-func (wb *Workbook) withEdits(overlays map[int]*edits.Overlay, headerRows int) (*excelize.File, error) {
+// source) and writes overlays into it: what Save writes out. places is where,
+// by sheet, in order by row and column: for any cell of a merged range, its
+// top left one, as MergeHome says. sheets is for prepareForEdits.
+func (wb *Workbook) withEdits(overlays map[int]*edits.Overlay, headerRows int, sheets map[int][]byte) (xf *excelize.File, places map[int][]gridCell, err error) {
 	var cells []cellEdit
 	for sheetIdx, ov := range overlays {
 		if ov == nil {
@@ -352,7 +370,36 @@ func (wb *Workbook) withEdits(overlays map[int]*edits.Overlay, headerRows int) (
 			cells = append(cells, cellEdit{PreviewCell{sheetIdx, row, col}, value})
 		})
 	}
-	return wb.withCellEdits(cells, headerRows)
+	slices.SortFunc(cells, func(a, b cellEdit) int { return a.cell.compare(b.cell) })
+	merges := map[int][]cellRange{}
+	for i := range sheets {
+		if merges[i], err = wb.mergesOf(i); err != nil {
+			return nil, nil, fmt.Errorf("sheet %q: %w", wb.names[i], err)
+		}
+	}
+	places = map[int][]gridCell{}
+	for i := range cells {
+		c := &cells[i].cell
+		at := gridCell{c.Col + 1, c.Row + headerRows + 1}
+		if m := slices.IndexFunc(merges[c.Sheet], at.in); m >= 0 {
+			at = gridCell{merges[c.Sheet][m].c1, merges[c.Sheet][m].r1}
+			c.Row, c.Col = at.row-headerRows-1, at.col-1
+		}
+		places[c.Sheet] = append(places[c.Sheet], at)
+	}
+	for i := range places {
+		places[i] = inOrder(places[i])
+	}
+	xf, err = wb.withCellEdits(cells, headerRows, sheets)
+	return xf, places, err
+}
+
+// inOrder is cells by row and column, each once.
+func inOrder(cells []gridCell) []gridCell {
+	slices.SortFunc(cells, func(a, b gridCell) int {
+		return cmp.Or(cmp.Compare(a.row, b.row), cmp.Compare(a.col, b.col))
+	})
+	return slices.Compact(cells)
 }
 
 // cellEdit is one edited cell's new content.
@@ -367,21 +414,22 @@ type cellEdit struct {
 // them sorted by sheet, row and column, so that edits which touch the same underlying
 // cell (a merged range's cells, a shared formula's master and followers)
 // always end the same way, for a save and a preview alike.
-func (wb *Workbook) withCellEdits(cells []cellEdit, headerRows int) (*excelize.File, error) {
-	slices.SortFunc(cells, func(a, b cellEdit) int { return a.cell.compare(b.cell) })
+func (wb *Workbook) withCellEdits(cells []cellEdit, headerRows int, sheets map[int][]byte) (*excelize.File, error) {
+	// Stable, for the last of those withEdits has given the same cell.
+	slices.SortStableFunc(cells, func(a, b cellEdit) int { return a.cell.compare(b.cell) })
 	for _, e := range cells {
 		if e.cell.Sheet < 0 || e.cell.Sheet >= len(wb.names) {
 			return nil, fmt.Errorf("sheet index %d out of range", e.cell.Sheet)
 		}
 	}
-	xf, err := wb.src.open()
+	xf, err := wb.src.openWithStrings()
 	if err != nil {
 		return nil, err
 	}
 	// Write picks .xlsx or .xlsm framing (macros kept) from Path's
 	// extension; source.open's /dev/fd/N has none.
 	xf.Path = wb.xf.Path
-	err = wb.prepareForEdits(xf, cells, headerRows)
+	err = wb.prepareForEdits(xf, cells, headerRows, sheets)
 	if err == nil {
 		err = wb.applyCellEdits(xf, cells, headerRows)
 	}
@@ -394,9 +442,8 @@ func (wb *Workbook) withCellEdits(cells []cellEdit, headerRows int) (*excelize.F
 
 // applyCellEdits writes cells, in order, into xf (see Save).
 func (wb *Workbook) applyCellEdits(xf *excelize.File, cells []cellEdit, headerRows int) error {
-	// Before any is written: two may be for the same merged range.
+	// Before any is written: two may be for the same cell.
 	numbers := make([]bool, len(cells))
-	merges := map[int][]excelize.MergeCell{}
 	for i, e := range cells {
 		if e.cell.Sheet < 0 || e.cell.Sheet >= len(wb.names) {
 			return fmt.Errorf("sheet index %d out of range", e.cell.Sheet)
@@ -404,21 +451,18 @@ func (wb *Workbook) applyCellEdits(xf *excelize.File, cells []cellEdit, headerRo
 		if !isNumberEdit(e.value, false, false) {
 			continue
 		}
-		_, known := merges[e.cell.Sheet]
 		var err error
-		if !known {
-			merges[e.cell.Sheet], err = xf.GetMergeCells(wb.names[e.cell.Sheet], true)
-		}
-		if err == nil {
-			numbers[i], err = isNumberIn(xf, wb.names[e.cell.Sheet], e, headerRows, merges[e.cell.Sheet])
-		}
-		if err != nil {
+		if numbers[i], err = isNumberIn(xf, wb.names[e.cell.Sheet], e, headerRows); err != nil {
 			return fmt.Errorf("sheet %q: %w", wb.names[e.cell.Sheet], err)
 		}
 	}
 	for i, e := range cells {
 		sheetName := wb.names[e.cell.Sheet]
 		ref, err := CellRef(e.cell.Col, e.cell.Row, headerRows)
+		bare := false
+		if err == nil {
+			_, bare, err = cellStyle(xf, sheetName, ref)
+		}
 		if err == nil {
 			if strings.HasPrefix(e.value, "=") {
 				err = setFormula(xf, sheetName, ref, e.value)
@@ -433,6 +477,9 @@ func (wb *Workbook) applyCellEdits(xf *excelize.File, cells []cellEdit, headerRo
 				}
 			}
 		}
+		if err == nil && bare { // excelize has given it one
+			err = xf.SetCellStyle(sheetName, ref, ref, 0)
+		}
 		if err != nil {
 			return fmt.Errorf("sheet %q: %w", sheetName, err)
 		}
@@ -442,21 +489,15 @@ func (wb *Workbook) applyCellEdits(xf *excelize.File, cells []cellEdit, headerRo
 
 // isNumberIn reports whether e is to be written into xf, where formulas
 // have no results left, as a number.
-func isNumberIn(xf *excelize.File, sheet string, e cellEdit, headerRows int, merges []excelize.MergeCell) (bool, error) {
+func isNumberIn(xf *excelize.File, sheet string, e cellEdit, headerRows int) (bool, error) {
 	ref, err := CellRef(e.cell.Col, e.cell.Row, headerRows)
 	if err != nil {
 		return false, err
 	}
-	at := gridCell{e.cell.Col + 1, e.cell.Row + headerRows + 1}
-	for _, m := range merges {
-		if r, ok := parseRange(m[0]); ok && at.in(r) {
-			ref = m.GetStartAxis() // where the edit is written
-		}
-	}
 	if text, err := holdsText(xf, sheet, ref); err != nil || text {
 		return false, err
 	}
-	style, err := xf.GetCellStyle(sheet, ref)
+	style, _, err := cellStyle(xf, sheet, ref)
 	return err == nil && !isTextStyle(xf, style), err
 }
 
@@ -545,8 +586,34 @@ func openArchive(path string) (xf *excelize.File, src source, info os.FileInfo, 
 		_ = xf.Close()
 		return nil, source{}, nil, err
 	}
+	zr, err := src.archive()
+	if err == nil {
+		err = findStrings(xf, zr)
+	}
+	if err != nil {
+		_ = xf.Close()
+		_ = src.close()
+		return nil, source{}, nil, err
+	}
 	xf.Path = path
 	return xf, src, info, nil
+}
+
+// openWithStrings is open, and findStrings.
+func (s source) openWithStrings() (*excelize.File, error) {
+	xf, err := s.open()
+	if err != nil {
+		return nil, err
+	}
+	zr, err := s.archive()
+	if err == nil {
+		err = findStrings(xf, zr)
+	}
+	if err != nil {
+		_ = xf.Close()
+		return nil, err
+	}
+	return xf, nil
 }
 
 // OpenedInfo is the workbook file as Open found it (see

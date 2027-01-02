@@ -27,8 +27,10 @@ import (
 //
 // It must run before anything reads the sheets from xf, which takes the new
 // XML only until then. A sheet no edit is on is not read by excelize at
-// all, so the rest of its XML is saved as it is.
-func (wb *Workbook) prepareForEdits(xf *excelize.File, cells []cellEdit, headerRows int) error {
+// all, so the rest of its XML is saved as it is. Those in sheets, by index,
+// get that XML there too, and are read by excelize without their merged
+// ranges: cells are where they are to be written.
+func (wb *Workbook) prepareForEdits(xf *excelize.File, cells []cellEdit, headerRows int, sheets map[int][]byte) error {
 	if len(cells) == 0 {
 		return nil
 	}
@@ -37,7 +39,7 @@ func (wb *Workbook) prepareForEdits(xf *excelize.File, cells []cellEdit, headerR
 		edited[e.cell.Sheet] = append(edited[e.cell.Sheet], gridCell{e.cell.Col + 1, e.cell.Row + headerRows + 1})
 	}
 	for i, name := range wb.names {
-		if err := wb.prepareSheet(xf, i, edited[i]); err != nil {
+		if err := wb.prepareSheet(xf, i, edited[i], sheets); err != nil {
 			var syntax *xml.SyntaxError
 			if edited[i] == nil && (errors.As(err, &syntax) || errors.Is(err, fs.ErrNotExist) || errors.Is(err, errNoPart)) {
 				continue // no program can read this sheet; saved as it is
@@ -48,10 +50,25 @@ func (wb *Workbook) prepareForEdits(xf *excelize.File, cells []cellEdit, headerR
 	return nil
 }
 
-func (wb *Workbook) prepareSheet(xf *excelize.File, sheetIdx int, edited []gridCell) error {
+func (wb *Workbook) prepareSheet(xf *excelize.File, sheetIdx int, edited []gridCell, sheets map[int][]byte) error {
 	data, part, err := wb.sheetXML(sheetIdx, "<f", ":f")
-	if err != nil || data == nil {
+	if err != nil {
 		return err
+	}
+	whole := sheets[sheetIdx]
+	if data == nil {
+		if whole == nil {
+			return nil
+		}
+		zr, err := wb.src.archive()
+		if err != nil {
+			return err
+		}
+		if part, err = sheetPart(zr, wb.names[sheetIdx]); err != nil {
+			return err
+		}
+		xf.Pkg.Store(part, withoutMerges(whole))
+		return nil
 	}
 	sf, err := readSharedFormulas(data)
 	if err != nil {
@@ -64,6 +81,10 @@ func (wb *Workbook) prepareSheet(xf *excelize.File, sheetIdx int, edited []gridC
 	}
 	if data, err = dropResults(data, sf, formulas); err != nil {
 		return err
+	}
+	if whole != nil {
+		sheets[sheetIdx] = data
+		data = withoutMerges(data)
 	}
 	xf.Pkg.Store(part, data)
 	if edited == nil {

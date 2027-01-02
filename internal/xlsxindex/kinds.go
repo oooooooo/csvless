@@ -86,12 +86,7 @@ func readStringKinds(zr *zip.Reader, stop func() bool) ([]cellKind, error) {
 	if err != nil {
 		return nil, err
 	}
-	part := ""
-	for _, r := range rels {
-		if strings.HasSuffix(r.Type, "/sharedStrings") {
-			part = r.part(path.Dir(bookPart(zr)))
-		}
-	}
+	part := stringsIn(rels, path.Dir(bookPart(zr)))
 	if part == "" {
 		return nil, nil
 	}

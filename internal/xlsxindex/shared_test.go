@@ -81,7 +81,7 @@ const (
 		`<row r="4"><c r="B4" t="e"><f t="shared" si="0"></f><v>#N/A</v></c></row>`
 
 	b2Kept = `<c r="B2"><f>Sheet2!A2*2+$A$1</f></c>`
-	b3Kept = `<c r="B3"><f ca="true">Sheet2!A3*2+$A$1</f></c>`
+	b3Kept = `<c r="B3"><f ca="1">Sheet2!A3*2+$A$1</f></c>`
 	b4Kept = `<c r="B4"><f>Sheet2!A4*2+$A$1</f></c>`
 )
 
@@ -179,7 +179,10 @@ func TestSave_CellsWithoutReferences(t *testing.T) {
 	wb := sharedBook(t, `<row><c><v>1</v></c><c><f t="shared" ref="B1:B2" si="0">A1*2</f></c></row><row><c><v>3</v></c><c><f t="shared" si="0"/></c></row>`, "")
 	ov := edits.New()
 	ov.Set(0, 1, "x")
-	checkCells(t, cellsXML(t, saveTo(t, wb, ov)), map[string]string{"B2": `<c r="B2"><f>A2*2</f></c>`})
+	const want = `<sheetData><row><c><v>1</v></c><c t="s"><v>1</v></c></row><row><c><v>3</v></c><c><f>A2*2</f></c></row></sheetData>`
+	if got := sheetDataXML.FindString(partOf(t, saveTo(t, wb, ov), "xl/worksheets/sheet1.xml")); got != want {
+		t.Errorf("saved as %s\nwant %s", got, want)
+	}
 }
 
 // TestSave_RefusesWhatItCannotUnshare covers formulas that would be lost
