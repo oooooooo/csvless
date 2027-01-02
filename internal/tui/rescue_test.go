@@ -88,6 +88,23 @@ func TestKeepUnsaved(t *testing.T) {
 			t.Errorf("left %q", got)
 		}
 	})
+	t.Run("undone during its autosave", func(t *testing.T) {
+		m := open(t)
+		m.row = 1
+		save := typeCell(t, m, "EDIT")
+		if save == nil {
+			t.Fatal("no autosave")
+		}
+		m.handleKey(key("U"))
+		save() // lands, but the session ends before its result arrives
+		said := endUnasked(m)
+		if got := readFile(t, "t.csv"); got != want {
+			t.Errorf("t.csv is %q, want %q", got, want)
+		}
+		if got, _ := os.ReadFile("t.csv.save"); string(got) != "h\r\na\r\nb\r\n" {
+			t.Errorf("t.csv.save is %q, want the file without the edit (%s)", got, said)
+		}
+	})
 	t.Run("a folder that is gone", func(t *testing.T) {
 		m := open(t)
 		t.Setenv("TMPDIR", t.TempDir())

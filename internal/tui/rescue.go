@@ -121,16 +121,16 @@ func (m *Model) unsavedAtEnd(sheet int, overlay *edits.Overlay) int {
 	if sheet == m.sheetIndex {
 		dirty = m.dirty
 	}
-	if !dirty {
-		return 0
-	}
 	if m.saveRunning != nil {
 		m.saves.runMu.Lock()
 		landed := m.saves.landed[sheet]
 		m.saves.runMu.Unlock()
-		if landed != nil {
+		if landed != nil { // even if not dirty: with "U", the file has an edit undone since
 			return overlay.Changes(landed)
 		}
+	}
+	if !dirty {
+		return 0
 	}
 	return max(overlay.Changes(m.saved[sheet]), 1) // 1: its file was written over
 }

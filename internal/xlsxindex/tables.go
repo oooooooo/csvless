@@ -164,10 +164,10 @@ func renameColumnsIn(data []byte, edited map[gridCell]string) ([]byte, []renamed
 		col++
 		name := attr(se, "name")
 		switch value, ok := edited[cell]; {
-		case ok && value == unescapeName(name):
+		case ok && value == unescapeText(name):
 			at = append(at, renamed{at: cell})
 		case ok:
-			at = append(at, renamed{cell, unescapeName(name)})
+			at = append(at, renamed{cell, unescapeText(name)})
 			if value == "" || strings.HasPrefix(value, "=") || utf8.RuneCountInString(value) > longestColumnName {
 				return nil, at, &badHeader{cell, fmt.Sprintf(" heads a table column: it needs a text of 1 to %d characters", longestColumnName)}
 			}
@@ -194,12 +194,10 @@ func renameColumnsIn(data []byte, edited map[gridCell]string) ([]byte, []renamed
 }
 
 var lineBreakNames = strings.NewReplacer("\n", "_x000a_", "\r", "_x000d_", "\t", "_x0009_")
-var lineBreaksNamed = strings.NewReplacer("_x000a_", "\n", "_x000A_", "\n", "_x000d_", "\r", "_x000D_", "\r", "_x0009_", "\t")
 
 // escapeName is s as the name of a column: as the text of a cell, with its
 // line breaks escaped too, as Excel does it.
-func escapeName(s string) string   { return lineBreakNames.Replace(escapeText(s)) }
-func unescapeName(s string) string { return lineBreaksNamed.Replace(s) }
+func escapeName(s string) string { return lineBreakNames.Replace(escapeText(s)) }
 
 // namedInFormula reports whether a formula may name the table column name,
 // as in Table1[name] or [@name], with the edits in values, by sheet, made:
@@ -224,10 +222,11 @@ func (wb *Workbook) namedInFormula(zr *zip.Reader, name string, values map[int]m
 	if err != nil {
 		return true
 	}
+	inXML := strings.NewReplacer("&", "&amp;", "<", "&lt;")
 	sheets := map[string]map[gridCell]string{}
 	for sheet, edited := range values {
 		for _, value := range edited {
-			if strings.HasPrefix(value, "=") && used.MatchString(value) {
+			if strings.HasPrefix(value, "=") && used.MatchString(inXML.Replace(value)) {
 				return true
 			}
 		}

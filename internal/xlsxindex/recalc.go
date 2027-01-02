@@ -35,9 +35,9 @@ type recalc struct {
 	alone bool
 	// results holds what the formulas in order came to, by node.
 	results map[int]string
-	// raw gives the number behind a result shown in a number format;
-	// numbers holds them, by node.
-	raw     func(sheet int, at gridCell) (number string, style int)
+	// raw gives the number behind a result shown in a number format, and
+	// that number so shown; numbers holds them, by node.
+	raw     func(sheet int, at gridCell) (number string, style int, shown string)
 	numbers map[int]PreviewValue
 	// checks are the cells beside the sheets' own that hold the formulas'
 	// errorCheck, by node.
@@ -704,8 +704,13 @@ func (rc *recalc) calculate(calc func(sheet int, at gridCell) (string, error), s
 		}
 		rc.results[i] = v
 		if rc.raw != nil && err == nil && !n.reads.givesText && v != "TRUE" && v != "FALSE" {
-			if number, style := rc.raw(n.sheet, n.at); number != "" {
+			// A text it may pass on is one, with more digits than a number has.
+			number, style, shown := rc.raw(n.sheet, n.at)
+			if number != "" && (!n.readsNumericText || keepsDigits(number)) {
 				rc.numbers[i] = PreviewValue{number: number, style: style}
+				if !n.readsNumericText {
+					rc.results[i] = shown // not v: RANDBETWEEN gives another number each time
+				}
 			}
 		}
 	}
