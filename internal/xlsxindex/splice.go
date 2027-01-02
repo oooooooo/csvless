@@ -332,8 +332,9 @@ func (s *splicer) replace(t xmlTag, c editedCell) error {
 	}
 	// Only a cell that held nothing has another style now, that of its row
 	// or column (see cellStyle).
-	style, _ := attrOf(s.data[t.start:t.end], "s")
-	if given, ok := attrOf([]byte("<c"+c.attrs+">"), "s"); ok && (style == "" || style == "0") {
+	styled, _ := attrOf(s.data[t.start:t.end], "s")
+	style, _ := strconv.Atoi(styled)
+	if given, ok := attrOf([]byte("<c"+c.attrs+">"), "s"); ok && style == 0 {
 		tag = withoutAttrs(tag, "s") + ` s="` + given + `"`
 	}
 	s.changes = append(s.changes, change{t.start, end.end, tag + ">" + inPrefix(c.content, s.prefix) + extension + "</" + t.name + ">"})

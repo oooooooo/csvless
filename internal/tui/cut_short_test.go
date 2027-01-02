@@ -521,13 +521,14 @@ func TestCutShort_WhileIndexing(t *testing.T) {
 	t.Chdir(t.TempDir())
 	content := "h\n" + strings.Repeat("1234567\n", 4_000_000)
 	var m *Model
+	var f *csvindex.File
+	t.Cleanup(func() { _ = f.Close() })
 	for try := 1; ; try++ {
 		writeSJIS(t, "t.csv", content)
-		f, err := csvindex.Open("t.csv", csvindex.Options{})
-		if err != nil {
+		var err error
+		if f, err = csvindex.Open("t.csv", csvindex.Options{}); err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = f.Close() })
 		m = New("t.csv", "t.csv", f, true, false, false, false)
 		m.width, m.height = 80, 10
 		m.Init()
@@ -544,6 +545,7 @@ func TestCutShort_WhileIndexing(t *testing.T) {
 		if try == 20 {
 			t.Skip("the file is always indexed before it is cut")
 		}
+		_ = f.Close()
 		if err := os.Remove("t.csv"); err != nil {
 			t.Fatal(err)
 		}

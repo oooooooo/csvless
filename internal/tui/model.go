@@ -3686,6 +3686,9 @@ func lastParts(path string, n int) (string, bool) {
 func (m *Model) handleSaveResult(msg saveResultMsg) (tea.Model, tea.Cmd) {
 	key := msg.req.key
 	if msg.err != nil {
+		if msg.req.toOpened {
+			delete(m.failed, key) // "w" asks about the last failure
+		}
 		var maybe *csvindex.MaybeUTF16Error
 		switch {
 		case errors.As(msg.err, &maybe):

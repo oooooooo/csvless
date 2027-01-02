@@ -3,6 +3,7 @@ package xlsxindex
 import (
 	"bytes"
 	"cmp"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -126,7 +127,7 @@ func (n *Numbers) read(wb *Workbook, data []byte, stop func() bool) (finished bo
 				continue
 			}
 			text, _, _ := bytes.Cut(data[v.end:], []byte("<"))
-			if f, err := strconv.ParseFloat(strings.TrimSpace(string(text)), 64); err == nil {
+			if f, err := strconv.ParseFloat(strings.TrimSpace(string(text)), 64); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) {
 				n.add(place.row-1, place.col-1, f, kind == dateEntry)
 			}
 		}
@@ -192,4 +193,11 @@ func (wb *Workbook) CalculatedNumber(v PreviewValue) (number float64, date, ok b
 	}
 	number, err := strconv.ParseFloat(v.number, 64)
 	return number, wb.entries.of(wb.xf, v.style).kind == dateEntry, err == nil
+}
+
+// keepsDigits reports whether s is a number that is written the same once
+// read: no more digits than a float64 has, and no zero in front.
+func keepsDigits(s string) bool {
+	f, err := strconv.ParseFloat(s, 64)
+	return err == nil && strconv.FormatFloat(f, 'f', -1, 64) == s
 }

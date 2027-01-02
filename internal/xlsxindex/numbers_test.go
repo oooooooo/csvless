@@ -40,6 +40,9 @@ func TestNumbers(t *testing.T) {
 			}
 			return strings.ReplaceAll(s, `"`, "'")
 		},
+		"with one that is none": func(s string) string {
+			return strings.Replace(s, `<c r="A4" s="1"`, `<c r="A4" s="1"><v>nan</v></c><c r="Z4"`, 1)
+		},
 		"without references": func(s string) string {
 			return strings.NewReplacer(`<c r="A2"`, "<c", `<c r="B2"`, "<c").Replace(s)
 		},
@@ -64,5 +67,49 @@ func TestNumbers(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestPreviewer_Numbers covers the number a calculated cell in a number
+// format goes with: the one it shows, and none for a text of more digits
+// than a number has.
+func TestPreviewer_Numbers(t *testing.T) {
+	path := buildWorkbook(t, func(xf *excelize.File) {
+		money := `"$"#,##0`
+		style, err := xf.NewStyle(&excelize.Style{CustomNumFmt: &money})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := xf.SetCellStyle("Sheet1", "B1", "B9", style); err != nil {
+			t.Fatal(err)
+		}
+		for at, v := range map[string]string{"A1": "9007199254740993", "A2": "60"} {
+			if err := xf.SetCellStr("Sheet1", at, v); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	wb, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = wb.Close() })
+	p := newTestPreviewer(t, wb)
+	values := map[PreviewCell]string{
+		{Row: 0, Col: 1}: "=A1", {Row: 1, Col: 1}: "=A2*20",
+		{Row: 2, Col: 1}: "=RANDBETWEEN(1,1000000000)", {Row: 3, Col: 1}: "=1234.5",
+	}
+	p.Request(PreviewSnapshot{Edits: values}, 1)
+	got := nextResult(t, p).Values
+	for row, want := range []float64{0, 1200, -1, 1234.5} {
+		v := got[PreviewCell{Row: row, Col: 1}]
+		number, _, ok := wb.CalculatedNumber(v)
+		if want < 0 {
+			if shown := wb.entries.show(wb.entries.of(wb.xf, v.style), v.number); !ok || shown != v.Value {
+				t.Errorf("B%d shows %q, and its number is %v, %v", row+1, v.Value, number, ok)
+			}
+		} else if ok != (want > 0) || ok && number != want {
+			t.Errorf("B%d = %+v, number %v, %v, want %v", row+1, v, number, ok, want)
+		}
 	}
 }

@@ -135,8 +135,10 @@ type sharedString struct {
 }
 
 // String is the text with its _xHHHH_ escapes decoded, as excelize reads it.
-func (s sharedString) String() string {
-	return stringEscape.ReplaceAllStringFunc(s.T+strings.Join(s.R, ""), func(esc string) string {
+func (s sharedString) String() string { return unescapeText(s.T + strings.Join(s.R, "")) }
+
+func unescapeText(s string) string {
+	return stringEscape.ReplaceAllStringFunc(s, func(esc string) string {
 		n, _ := strconv.ParseUint(esc[2:6], 16, 16)
 		return string(rune(n))
 	})

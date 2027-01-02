@@ -79,7 +79,7 @@ func (wb *Workbook) prepareSheet(xf *excelize.File, sheetIdx int, edited []gridC
 	if err != nil {
 		return err
 	}
-	if data, err = dropResults(data, sf, formulas); err != nil {
+	if data, err = dropResults(data, sf, formulas, edited); err != nil {
 		return err
 	}
 	if whole != nil {
@@ -141,8 +141,9 @@ var resultAttrs = regexp.MustCompile(`\s+([^\s=]+)\s*=\s*(?:"[^"]*"|'[^']*')`)
 // dropResults returns a sheet's XML, data, without the results of its
 // formulas, and with formulas in place of the shared ones. The results are
 // also in cells that have no formula: those an array formula or a data
-// table fills.
-func dropResults(data []byte, sf *sharedFormulas, formulas map[gridCell]string) ([]byte, error) {
+// table fills. Of these, one in edited keeps its own, which tells what the
+// edit is saved as (see cellStyle and holdsText) and then goes with it.
+func dropResults(data []byte, sf *sharedFormulas, formulas map[gridCell]string, edited []gridCell) ([]byte, error) {
 	var out bytes.Buffer
 	out.Grow(len(data) + len(data)/8)
 	var last int64
@@ -176,7 +177,7 @@ func dropResults(data []byte, sf *sharedFormulas, formulas map[gridCell]string) 
 			if s.place != cellPlace {
 				continue
 			}
-			if hasFormula || slices.ContainsFunc(filled, s.at.in) {
+			if hasFormula || slices.ContainsFunc(filled, s.at.in) && !slices.Contains(edited, s.at) {
 				replace(tag.start, tag.end, tag.text)
 				for _, c := range changes {
 					replace(c.start, c.end, c.text)

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -63,6 +64,28 @@ func TestFailedSave_OffersACopy(t *testing.T) {
 		if _, asked := m.startSaveOrPrompt(); !asked || m.mode != modeNormal {
 			t.Errorf("w still asks once a save has landed (mode %v)", m.mode)
 		}
+	}
+}
+
+// TestFailedSave_ForAnotherReason covers a save that fails for its folder and
+// then for something else: "w" asked about the folder still.
+func TestFailedSave_ForAnotherReason(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeSJIS(t, "t.csv", "h\na\n")
+	m := openWithOptions(t, "t.csv", csvindex.Options{}, false)
+	m.Init()
+	resize(m, 80, 10)
+	why := error(&os.PathError{Op: "sync", Path: "t.csv", Err: os.ErrPermission})
+	setForTest(t, &syncFile, func(*os.File) error { return why })
+	runCmd(t, m, typeCell(t, m, "EDIT"))
+	m.Update(key("w"))
+	if m.mode != modeConfirmConflict {
+		t.Fatalf("w asks nothing (mode %v, %s)", m.mode, m.statusMsg)
+	}
+	why = errors.New("something else")
+	pressSave(t, m, "w")
+	if _, asked := m.startSaveOrPrompt(); !asked || m.mode != modeNormal {
+		t.Errorf("w asks about %q after another failure", m.questionFailed)
 	}
 }
 

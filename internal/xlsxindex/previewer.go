@@ -275,16 +275,17 @@ func (wb *Workbook) run(rc *recalc, stop func() bool, beforeBuild, afterCalc fun
 	for part, data := range rc.sheetsXML() {
 		xf.Pkg.Store(part, data)
 	}
-	rc.raw = func(sheet int, at gridCell) (number string, style int) {
+	rc.raw = func(sheet int, at gridCell) (number string, style int, shown string) {
 		style = rc.book.sheets[sheet].styleOf(at)
-		if style == 0 || wb.entries.of(wb.xf, style).kind == generalEntry {
-			return "", 0
+		format := wb.entries.of(wb.xf, style)
+		if style == 0 || format.kind == generalEntry {
+			return "", 0, ""
 		}
 		number, err := xf.CalcCellValue(wb.names[sheet], at.String(), excelize.Options{RawCellValue: true})
 		if err != nil || kindOfText(number) != numericText {
-			return "", 0
+			return "", 0, ""
 		}
-		return number, style
+		return number, style, wb.entries.show(format, number)
 	}
 	return rc.calculate(func(sheet int, at gridCell) (string, error) {
 		v, err := xf.CalcCellValue(wb.names[sheet], at.String())

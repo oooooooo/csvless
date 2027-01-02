@@ -3,6 +3,7 @@ package xlsxindex
 import (
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -74,10 +75,12 @@ func TestSave_TableHeader(t *testing.T) {
 			}
 			path := saveTo(t, wb, ov)
 			table := partOf(t, path, "xl/tables/table1.xml")
-			for _, n := range tc.names {
-				if !strings.Contains(table, `name="`+n+`"`) {
-					t.Errorf("no column %s in %s", n, table)
-				}
+			var names []string
+			for _, m := range regexp.MustCompile(`<tableColumn [^>]*?\bname="([^"]*)"`).FindAllStringSubmatch(table, -1) {
+				names = append(names, m[1])
+			}
+			if !slices.Equal(names, tc.names) {
+				t.Errorf("the columns are %q, want %q", names, tc.names)
 			}
 			for c := range tc.edits {
 				if at := cellsXML(t, path)[c.String()]; c.row == 2 && !strings.Contains(at, `t="s"`) && !strings.Contains(at, `t="inlineStr"`) {
@@ -165,6 +168,36 @@ func TestSave_TableHeaderNamedByAnEdit(t *testing.T) {
 			err := wb.Save(&strings.Builder{}, map[int]*edits.Overlay{0: ov}, 0)
 			if refused := errors.As(err, &bad); refused != tc.refused || !refused && err != nil {
 				t.Errorf("Save = %v, want refused %v", err, tc.refused)
+			}
+		})
+	}
+}
+
+// TestSave_TableHeaderSpecialName covers columns whose names are written
+// otherwise in the table's XML than in a formula.
+func TestSave_TableHeaderSpecialName(t *testing.T) {
+	for _, name := range []string{"A&B", "a<b", `a"b`, "a>b", "_x000a_", "_x0041_b", "a\nb"} {
+		t.Run(name, func(t *testing.T) {
+			first, ov := tableBook(t, ""), edits.New()
+			ov.Set(1, 2, name)
+			path := saveTo(t, first, ov)
+			for what, edit := range map[string]func(*edits.Overlay){
+				"as it was": func(ov *edits.Overlay) { ov.Set(1, 2, name) },
+				"renamed":   func(ov *edits.Overlay) { ov.Set(1, 2, "Sum") },
+			} {
+				wb, err := Open(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = wb.Close() })
+				ov := edits.New()
+				ov.Set(4, 4, "=SUM(T["+name+"])")
+				edit(ov)
+				var bad *UnsavableTextError
+				err = wb.Save(&strings.Builder{}, map[int]*edits.Overlay{0: ov}, 0)
+				if refused := errors.As(err, &bad); refused != (what == "renamed") || !refused && err != nil {
+					t.Errorf("%s: Save = %v", what, err)
+				}
 			}
 		})
 	}

@@ -322,6 +322,8 @@ func TestSave_WhatHasNoStyleOfItsOwn(t *testing.T) {
 		`<c r="A1" t="s"><v>2</v></c>`:                   "5", // ""
 		`<c r="A1" s="1"><v>0.30000000000000004</v></c>`: own,
 		`<c r="A1"/>`:            own,
+		`<c r="A1" s="0"/>`:      own,
+		`<c r="A1" s="00"/>`:     own,
 		`<c r="A1"><v/></c>`:     own,
 		`<c r="B1"><v>1</v></c>`: own,
 	} {
@@ -360,6 +362,45 @@ func TestSave_WhatHasNoStyleOfItsOwn(t *testing.T) {
 			if now, later := wb.ShownEdit(0, 0, 0, 0, got), shown(t, saveTo(t, wb, ov))[0][0]; now != later {
 				t.Errorf("%s in a %s: shown as %s, and reopened as %s", cell, in, now, later)
 			}
+		}
+	}
+}
+
+// TestSave_ArrayResultHasNoStyleOfItsOwn covers the same for a cell that an
+// array formula of another fills.
+func TestSave_ArrayResultHasNoStyleOfItsOwn(t *testing.T) {
+	for cell, want := range map[string]string{
+		`<c r="B2"><v>3</v></c>`:         `<c r="B2"><v>5</v></c>`,
+		`<c r="B2" t="str"><v>a</v></c>`: "5", // a text, which stays one
+	} {
+		src := buildWorkbook(t, func(xf *excelize.File) {
+			style, err := xf.NewStyle(&excelize.Style{NumFmt: 9})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := xf.SetColStyle("Sheet1", "B", style); err != nil {
+				t.Fatal(err)
+			}
+			set(t, xf, "A2", "PLACEHOLDER")
+		})
+		path := t.TempDir() + "/array.xlsx"
+		rewriteArchive(t, src, path, func(s string) string {
+			return sheetDataXML.ReplaceAllLiteralString(s, `<sheetData><row r="1"><c r="B1"><f t="array" ref="B1:B2">{2;3}</f><v>2</v></c></row><row r="2">`+cell+`</row></sheetData>`)
+		})
+		wb, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = wb.Close() })
+		ov := edits.New()
+		ov.Set(1, 1, wb.EnteredValue(0, 1, 1, 0, "5"))
+		saved := saveTo(t, wb, ov)
+		if got := shown(t, saved)[1][1]; got != "5" {
+			t.Errorf("%s: 5 typed is %s once reopened", cell, got)
+		}
+		got := cellsXML(t, saved)["B2"]
+		if want == "5" && !strings.Contains(got, `t="`) || want != "5" && got != want {
+			t.Errorf("%s: saved as %s, want %s", cell, got, want)
 		}
 	}
 }
