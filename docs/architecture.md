@@ -1245,6 +1245,11 @@
   閉じて戻る。Esc は特別扱いしない(エディタ自身の操作に委ねる。保存せず終了すれば元の内容のままなので実質キャンセルと同じ)。キーは元々 `e` だったが
   、less のページング/検索キーを重ねた際に `v` へ移し、代わりに全体表示(旧 `v`/`Enter`)を読み取り専用の `V` に分け、
   `Enter` はセルではなく `less` 同様に1行下へ移動するキーに変えた(`keymap.Vi`)
+- **エディタが失敗したら(0 以外で終わる、シグナルで終わる)、セルは変えず、書かれた文章の一時ファイルを残す**(`keepEditFile`)。
+  以前は一時ファイルごと消していた。kubectl の `edit` と sudoedit もファイルを残して場所を知らせる。VisiData は終了コードを見ずに
+  値を取り込むが、vim の `:cq` は「取り消し」の意味で使われ、git もそう扱うので倣わない。何も書かれていなければ残さない。
+  場所はフッターに出し(途中で切れたパスは使えないので、入るときだけ)、次のキーで消えるので終了時にも標準エラー出力へ出す
+  (`KeptEdits`)。csvless がシグナルで終わり、エディタの結果が届かなかったときも同じ
 - **Windows の `$EDITOR`**(`editor_windows.go`): `vi` が無いので、未設定なら Windows 11 の端末用エディタ `edit`(less の Windows 版の既定も
   `edit`)、無ければ `notepad`(ov の既定)。ただし Windows 11 で `edit` が無いときは `notepad` を使わず、`EDITOR` を設定するよう表示する。
   Windows 11 のメモ帳は 1 つのウィンドウにタブで開くので、閉じる前に起動したプロセスが終わり、入力が失われるおそれがある(実機では未確認)。値は Windows のコマンドラインの規則で分けるので、`"C:\Program Files\...\x.exe" --wait` と
@@ -1332,11 +1337,17 @@
   micro(zyedidia/clipper)は両方とも待つ。`atotto/clipboard` も止める手段を持たない。そこで
   Neovim の形に、時間切れだけを足した:
   - ヘルパーの選び方は `atotto/clipboard` v0.1.4 の順(pbcopy、Wayland なら wl-copy、xclip、
-    xsel、Termux、WSL の clip.exe)で、自前で `exec.CommandContext` で起動する
+    xsel、Termux、WSL なら Windows のもの)で、自前で `exec.CommandContext` で起動する
     (`clip.Write`/`clip.Read`)。atotto と Neovim・Helix が違う所は Neovim・Helix に倣う:
     xclip・xsel は `$DISPLAY` があるときだけ選ぶ(X サーバーの無い WSL で失敗する xclip ではなく
-    clip.exe を選ぶ)、wl-copy には `--type text/plain` を付ける(付けないと中身から型を推測し、
+    powershell.exe を選ぶ)、wl-copy には `--type text/plain` を付ける(付けないと中身から型を推測し、
     `<html>` のようなセルを HTML として渡す)、powershell.exe には `-NoProfile -NoLogo` を付ける
+  - WSL では、`powershell.exe` の `Get-Clipboard -Raw`・`Set-Clipboard` と、UTF-8 を Base64 にした文字列でやり取りする
+    (`windowsHelper`)。以前の `Get-Clipboard` の出力は Windows のコードページ(日本語版は CP932)なので、日本語が化け(または
+    断られ)、CP932 に無い文字は `?` になり、改行も書き換わった。Base64 で読むのは pyperclip と同じ。コピーに `clip.exe` を
+    使わないのは Codex と同じ: 文字コードを推測で決め、改行も変える。`[Console]::OutputEncoding` を UTF-8 に変える案は、
+    端末のコンソールの設定まで変えるので採らない。画像などテキストでないものは `the clipboard has no text` と断る
+    (以前は空文字列が貼られ、セルが空になった)。空のセルを `y` でコピーした後の `p` も、区別できないので断る
   - macOS の pbcopy・pbpaste は文字コードをロケールで決めるので、Neovim に倣い `LC_ALL` を外して `LC_CTYPE=UTF-8` で動かす。以前は
     `LANG` が無いか UTF-8 でないと、日本語が化けてコピーされ、`?` になって貼られた
   - Helix と同じく別セッション(`setsid`)で起動するので端末のシグナルは届かず、時間切れや終了時
@@ -1433,12 +1444,12 @@
     Ctrl-\ では Go のスタックを出して即座に落ち、どちらも未保存の編集が全部消えた。git の `launch_editor` は
     両方を無視し、Bubble Tea 自身の処理もコマンドの実行中は SIGINT・SIGTERM を無視する(csvless はその処理を
     外しているので効かなかった)。無視(`signal.Ignore`)ではなく受け取って捨てるのは、無視はエディタに
-    引き継がれるため。エディタが Ctrl-C で終わったときは、その編集だけを捨てる
+    引き継がれるため。エディタが Ctrl-C で終わったときは、その編集だけをやめる
   - `$EDITOR` の実行中に SIGTERM・SIGHUP が来たら、エディタの終了を待ってから端末を戻して終わる(crush の
     `openEditor` と同じ。Bubble Tea の `ExecProcess` は実行中のコマンドを待つ)。端末を閉じたときは
     エディタにも SIGHUP が届くので普通はすぐ終わる。`kill` で csvless にだけ送ったときは、エディタを
     閉じるまで終わらない。エディタの結果のメッセージは届かない(Bubble Tea が終了中に捨てる)ので、
-    編集は確定しない。一時ファイルは `Close` が消す(`Model.editPath`)
+    編集は確定しない。一時ファイルは、文章が書かれていれば残して場所を知らせ、無ければ `Close` が消す(`keepEditFile`)
   - 無視した状態で起動されたシグナル(nohup の SIGHUP、`&` で起動したときの SIGINT)は登録しない
     (Go の `signal.Notify` は無視を解く)。Bubble Tea 自身の処理も外したので、表示中も無視のまま残る
     (main では Bubble Tea が SIGINT を登録していたので、無視していても終わった)。無視かどうかは

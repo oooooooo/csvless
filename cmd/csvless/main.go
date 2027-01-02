@@ -688,7 +688,12 @@ func withoutColumns(row []string, cols []int) []string {
 // too, and could end Run before ctx kept the signal, and csvless then
 // exited 0 (SIGTERM) or 1 (SIGINT) instead of by the signal.
 func runProgram(ctx context.Context, model *tui.Model) error {
-	defer model.Close(ctx)
+	defer func() {
+		model.Close(ctx)
+		for _, path := range model.KeptEdits() {
+			fmt.Fprintln(os.Stderr, "csvless: the text of an edit not made is in", layout.EscapeControls(path, ""))
+		}
+	}()
 	if err := ctx.Err(); err != nil {
 		return err
 	}

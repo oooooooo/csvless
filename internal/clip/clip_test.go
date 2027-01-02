@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -212,11 +213,11 @@ func TestAHelperLeftRunningKeepsTheCopy(t *testing.T) {
 
 // TestDetect follows Neovim's and Helix's choices where atotto's differ:
 // X11's helpers only with a display to talk to (WSL with no X server then
-// gets clip.exe), wl-copy told the text is text, and powershell.exe kept
+// gets powershell.exe), wl-copy told the text is text, and powershell.exe kept
 // from loading the user's profile.
 func TestDetect(t *testing.T) {
 	bin := t.TempDir()
-	for _, name := range []string{"wl-copy", "wl-paste", "xclip", "clip.exe", "powershell.exe"} {
+	for _, name := range []string{"wl-copy", "wl-paste", "xclip", "powershell.exe"} {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -234,7 +235,7 @@ func TestDetect(t *testing.T) {
 	}{
 		{"wayland-0", "", []string{"wl-copy", "--type", "text/plain"}, []string{"wl-paste", "--no-newline"}},
 		{"", ":0", []string{"xclip", "-in", "-selection", "clipboard"}, []string{"xclip", "-out", "-selection", "clipboard"}},
-		{"", "", []string{"clip.exe"}, []string{"powershell.exe", "-NoProfile", "-NoLogo", "-Command", "Get-Clipboard"}},
+		{"", "", []string{"powershell.exe", "-NoProfile", "-NoLogo", "-Command", windowsCopy}, []string{"powershell.exe", "-NoProfile", "-NoLogo", "-Command", windowsPaste}},
 	} {
 		t.Setenv("WAYLAND_DISPLAY", tc.wayland)
 		t.Setenv("DISPLAY", tc.display)
@@ -324,5 +325,90 @@ func TestAPasteHelperThatCantStartIsAnError(t *testing.T) {
 	h.paste = []string{"true"}
 	if _, err := Read(ctx); err == nil {
 		t.Error("Read with an ended context: no error")
+	}
+}
+
+// awkwardTexts are what powershell.exe's own output and clip.exe changed:
+// the code page of a Japanese Windows has no "é" or emoji, and line breaks
+// were rewritten or dropped.
+var awkwardTexts = []string{"", "a", "Bush hid the facts", "日本語", "é😀", "a\nb", "a\r\nb\n", "\n", " x\t", "'\"$a`", "\ufeffx", strings.Repeat("品名,数量\n", 20000)}
+
+// TestWindowsClipboardFromWSL runs what powershell.exe is given, with its
+// clipboard commands replaced by ones that keep the text in a file as
+// UTF-16: the user's clipboard isn't touched.
+func TestWindowsClipboardFromWSL(t *testing.T) {
+	if _, err := exec.LookPath("powershell.exe"); err != nil {
+		t.Skip("not in WSL")
+	}
+	dir := t.TempDir()
+	out, err := exec.Command("wslpath", "-w", dir).Output()
+	if err != nil {
+		t.Skip(err)
+	}
+	file := strings.TrimSpace(string(out)) + `\board`
+	stand := "function Set-Clipboard($Value) { [IO.File]::WriteAllText('" + file + "', $Value, [Text.Encoding]::Unicode) }; " +
+		"function Get-Clipboard([switch]$Raw) { if (-not $Raw) { throw 'not raw' }; [IO.File]::ReadAllText('" + file + "', [Text.Encoding]::Unicode) }; "
+	h := windowsHelper()
+	h.copy[len(h.copy)-1] = stand + h.copy[len(h.copy)-1]
+	h.paste[len(h.paste)-1] = stand + h.paste[len(h.paste)-1]
+	useHelperArgv(t, h)
+	// WSL itself fails to start a Windows program now and then, on a busy
+	// machine.
+	skipIfWSLFailed := func(err error) {
+		if err != nil && strings.Contains(err.Error(), "UtilAcceptVsock") {
+			t.Skip(err)
+		}
+	}
+	for _, text := range []string{"", "Bush hid the facts", strings.Join(awkwardTexts, "|")} { // each starts two programs
+		err := Write(context.Background(), text)
+		skipIfWSLFailed(err)
+		if err != nil {
+			t.Fatalf("%.20q: Write: %v", text, err)
+		}
+		got, err := Read(context.Background())
+		skipIfWSLFailed(err)
+		if err != nil || got != text {
+			t.Errorf("Read = %.40q, %v; want %.40q", got, err, text)
+		}
+	}
+
+	// An image, or nothing: an empty cell would take the place of the text
+	// there.
+	for name, get := range map[string]string{"no text": "$null", "could not read": "throw 'in use'"} {
+		h.paste[len(h.paste)-1] = "function Get-Clipboard([switch]$Raw) { " + get + " }; " + windowsPaste
+		got, err := Read(context.Background())
+		skipIfWSLFailed(err)
+		if err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("Read = %q, %v; want an error with %q", got, err, name)
+		}
+	}
+	h.copy[len(h.copy)-1] = "function Set-Clipboard($Value) { throw 'in use' }; " + windowsCopy
+	err = Write(context.Background(), "x")
+	skipIfWSLFailed(err)
+	if err == nil || !strings.Contains(err.Error(), "could not write") {
+		t.Errorf("Write: %v", err)
+	}
+}
+
+// TestBase64Helper is the same exchange with a stand-in for the helper,
+// for where there is no powershell.exe.
+func TestBase64Helper(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "board")
+	h := &helper{copy: []string{"sh", "-c", "cat > " + file}, paste: []string{"sh", "-c", "cat " + file + "; printf '\\r\\n'"}, base64: true}
+	useHelperArgv(t, h)
+	for _, text := range awkwardTexts {
+		if err := Write(context.Background(), text); err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := os.ReadFile(file); strings.Trim(string(b), "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=") != "" {
+			t.Errorf("%.20q went as %.40q", text, b)
+		}
+		if got, err := Read(context.Background()); err != nil || got != text {
+			t.Errorf("Read = %.40q, %v; want %.40q", got, err, text)
+		}
+	}
+	h.paste = []string{"echo", "Get-Clipboard: no"}
+	if got, err := Read(context.Background()); err == nil {
+		t.Errorf("Read of what isn't base64 = %q", got)
 	}
 }

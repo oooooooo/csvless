@@ -274,6 +274,8 @@ func TestEditorSignals_OthersStillEnd(t *testing.T) {
 			time.Sleep(50 * time.Millisecond)
 			s.finishEditor("x")
 			s.ended(sig)
+			// The text goes unused; where it is stays in the terminal.
+			s.waitScreen("the text of an edit not made is in " + s.dir + "/csvless-cell-")
 		})
 	}
 }
