@@ -349,10 +349,12 @@ type Model struct {
 	// deferred quit checks this too (see quitBlocked): quitting before
 	// the editor's result arrives would drop the edit.
 	editing bool
-	// editPath is the temp file $EDITOR runs on, while editing. Close
-	// removes it: a signal ends the program with the editor's result
-	// dropped, and the callback that removes it may not run by then.
-	editPath string
+	// editPath is the temp file $EDITOR runs on, while editing, and
+	// editSeed the value it was given. Close sees to the file if a signal
+	// ends the program with the editor's result dropped.
+	editPath, editSeed string
+	// keptEdits are the temp files left for the user (see KeptEdits).
+	keptEdits []string
 
 	// onEditor is called as $EDITOR starts, and what it returns once that
 	// ended; see OnEditor.
@@ -537,7 +539,7 @@ type Model struct {
 	statusMsg   string
 	statusKind  statusKind // meaningful only alongside statusMsg; see setStatus
 	// statusWordings, if any, are statusMsg said in fewer and fewer words:
-	// the first that fits has the whole footer (see refuseMaybeUTF16).
+	// the first that fits has the whole footer (see setWordings).
 	statusWordings []string
 
 	// skippedRows counts the rows View just dropped because they couldn't
@@ -2045,11 +2047,11 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case editorFinishedMsg:
 		m.mode = modeNormal
 		m.editing = false
-		m.editPath = ""
 		if msg.err != nil {
-			m.setStatus(statusError, "edit failed: %v", msg.err)
+			m.editFailed(msg.err, m.keepEditFile())
 			return m, nil
 		}
+		m.removeEditFile() // the text is in msg
 		if msg.value == msg.original {
 			// Quitting $EDITOR without touching the content (or saving it
 			// back unchanged) is not an edit — committing it as one anyway
@@ -2926,7 +2928,7 @@ func (m *Model) startExternalEdit() tea.Cmd {
 	cmd := exec.Command(name, append(args, path)...)
 
 	m.editing = true
-	m.editPath = path
+	m.editPath, m.editSeed = path, value
 	done := m.editorDone(path, dr, col, value)
 	if m.onEditor != nil {
 		ended, finish := m.onEditor(), done
@@ -2954,11 +2956,11 @@ func (m *Model) quitBlocked() bool {
 
 // editorDone builds the callback bubbletea runs once $EDITOR exits on the
 // temp file at path, seeded with value from data row dr, column col of the
-// sheet on screen now.
+// sheet on screen now. The file stays until its result has arrived: it may
+// not, when a signal ends the program meanwhile.
 func (m *Model) editorDone(path string, dr, col int, value string) tea.ExecCallback {
 	sheet := m.sheetIndex
 	return func(err error) tea.Msg {
-		defer func() { _ = os.Remove(path) }()
 		if err != nil {
 			return editorFinishedMsg{sheet: sheet, row: dr, col: col, err: err}
 		}
@@ -2969,6 +2971,56 @@ func (m *Model) editorDone(path string, dr, col int, value string) tea.ExecCallb
 		return editorFinishedMsg{sheet: sheet, row: dr, col: col, value: newValue, original: value}
 	}
 }
+
+// removeEditFile removes the temp file of the edit that ended.
+func (m *Model) removeEditFile() {
+	if m.editPath != "" {
+		_ = os.Remove(m.editPath)
+	}
+	m.editPath, m.editSeed = "", ""
+}
+
+// keepEditFile is removeEditFile for an edit that isn't made, as its editor
+// failed or csvless is ending: a text written there stays, and kept is its
+// path, as kubectl and sudoedit keep theirs. The cell isn't given it, as
+// VisiData would: an editor that fails can mean not to (vim's :cq), and git
+// takes it so.
+func (m *Model) keepEditFile() (kept string) {
+	if m.editPath == "" {
+		return ""
+	}
+	text, err := readEditTempFile(m.editPath, m.editSeed)
+	if errors.Is(err, fs.ErrNotExist) || err == nil && text == m.editSeed {
+		m.removeEditFile()
+		return ""
+	}
+	kept = m.editPath
+	m.editPath, m.editSeed = "", ""
+	m.keptEdits = append(m.keptEdits, kept)
+	return kept
+}
+
+// editFailed says that an edit isn't made, and where its text is, if kept.
+// The path is shown whole or not at all, for which it gets the whole
+// footer.
+func (m *Model) editFailed(err error, kept string) {
+	m.setStatus(statusError, "edit failed: %v", err)
+	if kept == "" {
+		return
+	}
+	m.setWordings(
+		fmt.Sprintf("edit failed: %v; your text is in %s", err, kept),
+		"edit failed; your text is in "+kept,
+		"your text is in "+kept,
+		"edit failed; quit to see where your text is",
+		"edit failed",
+	)
+}
+
+// KeptEdits are the files that hold the text of edits that weren't made,
+// for csvless to name as it ends: the footer's notice is gone with the next
+// key. Call it after Close.
+func (m *Model) KeptEdits() []string { return m.keptEdits }
 
 // startSaveOrPrompt is "w": save now. With a default path (a normal file —
 // every edit already autosaves there, see editorFinishedMsg's handling,
@@ -3320,6 +3372,13 @@ func (m *Model) refuseMaybeUTF16(from csvindex.Encoding, path string) {
 	}
 	wordings = append([]string{wordings[0] + "  (if it is UTF-8: -encoding=utf8)"}, wordings...)
 	m.setStatus(statusError, "%s", wordings[0])
+	m.setWordings(wordings...)
+}
+
+// setWordings has the status just set take the whole footer, in the first
+// of wordings that fits.
+func (m *Model) setWordings(wordings ...string) {
+	m.statusWordings = nil
 	for _, w := range wordings {
 		m.statusWordings = append(m.statusWordings, layout.Inert(w))
 	}
